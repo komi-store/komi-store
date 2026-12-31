@@ -1556,6 +1556,27 @@ class UpdateTasksTest {
         }
 
     @Test
+    fun a_refresh_started_by_the_user_ends_with_failures_when_the_network_stays_down() =
+        withTasks { scope ->
+            val gateway = newGateway(scope)
+            gateway.connectivity.offlineSuspended = true
+            val checker = RecordingChecker { WindowCheckOutcome.Failed(TaskFailure(FailureCode.NetworkUnreachable)) }
+            val packages = (0 until 5).map { PackageTarget("com.example.offline$it") }
+            val tasks = newTasks(scope, checker, packages, gateway = gateway)
+
+            val handle = tasks.checkAll(TaskDemand.ForegroundNeeded, userInitiated = true)
+
+            val summary = assertIs<TaskOutcome.Completed<UpdateSummary>>(withTimeout(10_000L) { handle.await() }).value
+            assertEquals(5, summary.failed)
+            assertTrue(
+                summary.results.all {
+                    (it.outcome as? TaskOutcome.Failed)?.error?.code == FailureCode.NetworkUnreachable
+                },
+            )
+            assertEquals(1, checker.calls.size, "one app is tried, the rest is not sent into a dead connection")
+        }
+
+    @Test
     fun online_check_all_fails_only_the_remaining_targets_of_an_attempted_suspended_source() =
         withTasks { scope ->
             val gateway = newGateway(scope)

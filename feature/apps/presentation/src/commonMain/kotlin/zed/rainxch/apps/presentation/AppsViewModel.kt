@@ -78,10 +78,12 @@ import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.ReviewsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.settlePendingInstall
+import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.scheduling.TaskOutcome
+import zed.rainxch.core.domain.scheduling.UpdateSummary
 import zed.rainxch.core.domain.scheduling.UpdateTasks
 import zed.rainxch.core.domain.system.DownloadOrchestrator
 import zed.rainxch.core.domain.system.DownloadSpec
@@ -529,6 +531,7 @@ class AppsViewModel(
                         logger.info("Library update check cancelled")
                     }
                 }
+                if (userInitiated) reportBlockedCheck(outcome)
                 settlement.updatedLastCheckedTimestamp?.let { ts ->
                     _state.update { it.copy(lastCheckedTimestamp = ts) }
                 }
@@ -574,6 +577,7 @@ class AppsViewModel(
                         logger.info("Refresh cancelled")
                     }
                 }
+                reportBlockedCheck(outcome)
                 settlement.updatedLastCheckedTimestamp?.let { ts ->
                     _state.update { it.copy(lastCheckedTimestamp = ts) }
                 }
@@ -585,6 +589,16 @@ class AppsViewModel(
                 _state.update { it.copy(isRefreshing = false) }
             }
         }
+    }
+
+    private suspend fun reportBlockedCheck(outcome: TaskOutcome<UpdateSummary>) {
+        val message =
+            when (AppsUpdateCheckPolicy.blockedReason(outcome)) {
+                FailureCode.NetworkUnreachable -> Res.string.reviews_error_network
+                FailureCode.CooldownActive -> Res.string.gateway_cooldown_active_message_short
+                else -> return
+            }
+        _events.send(AppsEvent.ShowError(getString(message)))
     }
 
     fun onAction(action: AppsAction) {

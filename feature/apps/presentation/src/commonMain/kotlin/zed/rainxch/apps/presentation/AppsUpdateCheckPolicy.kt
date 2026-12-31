@@ -30,6 +30,14 @@ internal object AppsUpdateCheckPolicy {
         return nowMs - lastCheck >= UPDATE_CHECK_COOLDOWN_MS
     }
 
+    // Null when at least one app got an answer, so a check that worked in part stays silent.
+    fun blockedReason(outcome: TaskOutcome<UpdateSummary>): FailureCode? {
+        val summary = (outcome as? TaskOutcome.Completed)?.value
+        if (summary == null || summary.completed > 0) return null
+        val codes = summary.results.mapNotNull { (it.outcome as? TaskOutcome.Failed)?.error?.code }
+        return listOf(FailureCode.NetworkUnreachable, FailureCode.CooldownActive).firstOrNull { it in codes }
+    }
+
     fun settleOutcome(
         outcome: TaskOutcome<UpdateSummary>,
         completedAtMs: Long,

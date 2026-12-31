@@ -163,29 +163,7 @@ internal class CheckAllRunner(
         }
         val shouldPark = gateway.isOfflineSuspended() || !state.hasCompletedPackage()
         if (!shouldPark) {
-            val drainedBySource =
-                state.drainSuspendedBlockedBuckets(
-                    effectiveCapOf = ::effectiveCapOf,
-                    isSourceSuspended = ctx.isSourceSuspended,
-                    failureFor = { packageName ->
-                        state.requeuedFailure(packageName) ?: TaskFailure(FailureCode.NetworkUnreachable)
-                    },
-                )
-            drainedBySource.forEach { (sourceKey, drainedCount) ->
-                reporter.report(
-                    SchedulingFallbackEvent(
-                        fallbackKind = "SuspendedSourceTailDrained",
-                        severity = DiagnosticSeverity.WARN,
-                        stage = "check-all-drain",
-                        host = GatewayNetworkRunner.sanitizeDiagnosticHost(sourceKey),
-                        operationId = ctx.operationId,
-                        taskKey = CHECK_ALL_TASK_KEY,
-                        detailCode = FailureCode.NetworkUnreachable.wireName,
-                        outcome = "failed",
-                        extraData = mapOf("drainedCount" to drainedCount.toString()),
-                    ),
-                )
-            }
+            failBlockedTargets(state, ctx, ctx.isSourceSuspended)
             ctx.onStageChange(TaskStage.Running(state.resultsByPackage.size, state.scheduledPackages.size))
             if (!state.hasPendingTargets()) return
             refillWindow(state, ctx)
@@ -205,6 +183,46 @@ internal class CheckAllRunner(
         parkUntilWake(state, ctx, TaskWaitReason.WaitingCooldown)
     }
 
+    private fun failBlockedTargets(
+        state: RunState,
+        ctx: RunContext,
+        shouldFail: (String) -> Boolean,
+    ) {
+        val drainedBySource =
+            state.drainSuspendedBlockedBuckets(
+                effectiveCapOf = ::effectiveCapOf,
+                isSourceSuspended = shouldFail,
+                failureFor = { sourceKey, packageName ->
+                    state.requeuedFailure(packageName) ?: TaskFailure(blockedCodeOf(sourceKey, ctx))
+                },
+            )
+        drainedBySource.forEach { (sourceKey, drainedCount) ->
+            reporter.report(
+                SchedulingFallbackEvent(
+                    fallbackKind = "SuspendedSourceTailDrained",
+                    severity = DiagnosticSeverity.WARN,
+                    stage = "check-all-drain",
+                    host = GatewayNetworkRunner.sanitizeDiagnosticHost(sourceKey),
+                    operationId = ctx.operationId,
+                    taskKey = CHECK_ALL_TASK_KEY,
+                    detailCode = blockedCodeOf(sourceKey, ctx).wireName,
+                    outcome = "failed",
+                    extraData = mapOf("drainedCount" to drainedCount.toString()),
+                ),
+            )
+        }
+    }
+
+    private fun blockedCodeOf(
+        sourceKey: String,
+        ctx: RunContext,
+    ): FailureCode =
+        if (ctx.gateway?.isOfflineSuspended() == true || ctx.isSourceSuspended(sourceKey)) {
+            FailureCode.NetworkUnreachable
+        } else {
+            FailureCode.CooldownActive
+        }
+
     @Suppress("LongMethod")
     private suspend fun parkUntilWake(
         state: RunState,
@@ -219,6 +237,12 @@ internal class CheckAllRunner(
             val subscription =
                 launch(start = CoroutineStart.UNDISPATCHED) {
                     gateway.availabilitySignals.collect { availability.trySend(Unit) }
+                }
+            val patienceEnded = Channel<Unit>(Channel.CONFLATED)
+            val patience =
+                launch {
+                    delay(USER_PARK_LIMIT_MS)
+                    patienceEnded.trySend(Unit)
                 }
             try {
                 ctx.onStageChange(TaskStage.Queued(reason))
@@ -245,22 +269,7 @@ internal class CheckAllRunner(
                     ),
                 )
                 val parkedAt = TimeSource.Monotonic.markNow()
-                var refreshed = false
-                var continueParking = true
-                while (continueParking) {
-                    val refreshRequested =
-                        select<Boolean> {
-                            availability.onReceive { false }
-                            ctx.refreshPackagesSignal.onReceive { true }
-                        }
-                    if (refreshRequested) {
-                        refreshed = true
-                        continueParking = false
-                    } else {
-                        state.syncNetworkRound(gateway.networkGeneration)
-                        continueParking = !parkShouldReturnImmediately(state, ctx, reason)
-                    }
-                }
+                val parkEnd = awaitParkEnd(state, ctx, reason, availability, patienceEnded)
                 reporter.report(
                     SchedulingFallbackEvent(
                         fallbackKind = "CheckAllResumed",
@@ -268,7 +277,7 @@ internal class CheckAllRunner(
                         stage = "check-all-park",
                         operationId = ctx.operationId,
                         taskKey = CHECK_ALL_TASK_KEY,
-                        detailCode = if (refreshed) "refresh" else "availability",
+                        detailCode = parkEnd.wireName,
                         outcome = "resumed",
                         extraData =
                             mapOf(
@@ -277,13 +286,50 @@ internal class CheckAllRunner(
                             ),
                     ),
                 )
-                if (refreshed) {
+                if (parkEnd == ParkEnd.Refresh) {
                     state.beginNewRound()
                     state.enqueueDelta(enabledPackages())
+                } else if (parkEnd == ParkEnd.PatienceEnded) {
+                    failBlockedTargets(state, ctx, shouldFail = { true })
                 }
             } finally {
                 subscription.cancel()
+                patience.cancel()
             }
+        }
+    }
+
+    // Background runs may wait for the network as long as it takes. A person who pulled to refresh gets an answer.
+    private suspend fun awaitParkEnd(
+        state: RunState,
+        ctx: RunContext,
+        reason: TaskWaitReason,
+        availability: Channel<Unit>,
+        patienceEnded: Channel<Unit>,
+    ): ParkEnd {
+        while (true) {
+            val signal =
+                select<ParkEnd> {
+                    availability.onReceive { ParkEnd.Availability }
+                    ctx.refreshPackagesSignal.onReceive { ParkEnd.Refresh }
+                    patienceEnded.onReceive { ParkEnd.PatienceEnded }
+                }
+            val ends =
+                when (signal) {
+                    ParkEnd.Refresh -> {
+                        true
+                    }
+
+                    ParkEnd.PatienceEnded -> {
+                        reason == TaskWaitReason.WaitingCooldown && ctx.isUserInitiated()
+                    }
+
+                    ParkEnd.Availability -> {
+                        state.syncNetworkRound(ctx.gateway?.networkGeneration ?: 0L)
+                        parkShouldReturnImmediately(state, ctx, reason)
+                    }
+                }
+            if (ends) return signal
         }
     }
 
@@ -449,6 +495,14 @@ internal class CheckAllRunner(
         val isUserInitiated: () -> Boolean,
         val isSourceSuspended: (String) -> Boolean,
     )
+
+    private enum class ParkEnd(
+        val wireName: String,
+    ) {
+        Availability("availability"),
+        Refresh("refresh"),
+        PatienceEnded("patienceEnded"),
+    }
 
     private sealed interface LoopEvent {
         data class PackageDone(
@@ -626,7 +680,7 @@ internal class CheckAllRunner(
         fun drainSuspendedBlockedBuckets(
             effectiveCapOf: (String) -> Int,
             isSourceSuspended: (String) -> Boolean,
-            failureFor: (String) -> TaskFailure,
+            failureFor: (String, String) -> TaskFailure,
         ): Map<String, Int> {
             val drained = mutableMapOf<String, Int>()
             val keys = pendingBuckets.keys.toList()
@@ -638,7 +692,7 @@ internal class CheckAllRunner(
                     resultsByPackage[target.packageName] =
                         PackageCheckResult(
                             packageName = target.packageName,
-                            outcome = TaskOutcome.Failed(failureFor(target.packageName)),
+                            outcome = TaskOutcome.Failed(failureFor(key, target.packageName)),
                         )
                 }
             }
@@ -678,6 +732,9 @@ internal class CheckAllRunner(
 
     private companion object {
         const val CHECK_ALL_TASK_KEY = "update-check-all"
+
+        // Longer than the 2 s the gateway takes to find out whether the connection is back.
+        const val USER_PARK_LIMIT_MS = 3_000L
         val RETRYABLE_FAILURE_CODES = setOf(FailureCode.NetworkUnreachable, FailureCode.CooldownActive)
     }
 }
