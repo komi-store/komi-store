@@ -20,4 +20,5 @@ data class ForgejoRepoNetworkModel(
     @SerialName("pushed_at") val pushedAt: String? = null,
     @SerialName("open_issues_count") val openIssuesCount: Int = 0,
     @SerialName("has_issues") val hasIssues: Boolean = true,
+    @SerialName("private") val private: Boolean = false,
 )

@@ -1201,7 +1201,7 @@
         <item quantity="one">%1$d app</item>
         <item quantity="other">%1$d apps</item>
     </plurals>
-    <string name="translation_auto_subtitle">Traduce el README y las notas de versión automáticamente al abrir un repositorio. Usa el idioma de la app como destino.</string>
+    <string name="translation_auto_subtitle">Traduce README, notas de versión y descripciones. Las descripciones que ves se envían a tu servicio de traducción.</string>
     <string name="translation_auto_target_followup">Sigue el idioma de la app (%1$s)</string>
     <string name="translation_auto_target_label">Traducir a</string>
     <string name="translation_auto_title">Traducir repositorios automáticamente</string>
@@ -1211,6 +1211,7 @@
     <string name="translation_card_retry">Reintentar</string>
     <string name="translation_card_show_original">Ver original</string>
     <string name="translation_card_show_translation">Ver traducción</string>
+    <string name="details_automatic_translation">Traducción automática</string>
     <string name="translation_card_subtitle_idle">Muestra esta página en otro idioma.</string>
     <string name="translation_card_subtitle_original">Mostrando el original</string>
     <string name="translation_card_subtitle_translated">Traducido al %1$s</string>

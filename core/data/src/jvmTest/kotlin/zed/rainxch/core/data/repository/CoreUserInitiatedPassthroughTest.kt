@@ -80,6 +80,8 @@ class CoreUserInitiatedPassthroughTest {
 
                         override fun getPrimaryLanguageCode(): String = "en"
 
+                        override fun getSystemLanguageTag(): String = "en-US"
+
                         override fun setActiveLanguageTag(tag: String?) = Unit
                     }
                 val appVersion =

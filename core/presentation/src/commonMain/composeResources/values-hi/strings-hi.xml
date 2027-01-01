@@ -1224,7 +1224,7 @@
     <string name="section_installs_and_updates">इंस्टॉल और अपडेट</string>
     <string name="section_look_and_feel">रूप और अनुभव</string>
     <string name="section_privacy_and_data">गोपनीयता और डेटा</string>
-    <string name="translation_auto_subtitle">रिपॉजिटरी खोलने पर README और रिलीज़ नोट्स स्वचालित रूप से अनुवाद करें। आपकी ऐप भाषा को लक्ष्य के रूप में उपयोग करता है।</string>
+    <string name="translation_auto_subtitle">README, रिलीज़ नोट्स और ऐप विवरण का अनुवाद करता है। आप जो विवरण देखते हैं, वे आपकी अनुवाद सेवा को भेजे जाते हैं।</string>
     <string name="translation_auto_target_followup">ऐप भाषा का अनुसरण करें (%1$s)</string>
     <string name="translation_auto_target_label">अनुवाद करें</string>
     <string name="translation_auto_title">रिपॉजिटरी स्वतः-अनुवाद करें</string>
@@ -1234,6 +1234,7 @@
     <string name="translation_card_retry">पुनः प्रयास करें</string>
     <string name="translation_card_show_original">मूल दिखाएँ</string>
     <string name="translation_card_show_translation">अनुवाद दिखाएँ</string>
+    <string name="details_automatic_translation">स्वचालित अनुवाद</string>
     <string name="translation_card_subtitle_idle">इस पृष्ठ को किसी अन्य भाषा में देखें।</string>
     <string name="translation_card_subtitle_original">मूल दिखाया जा रहा है</string>
     <string name="translation_card_subtitle_translated">%1$s में अनुवादित</string>

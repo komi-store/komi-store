@@ -758,6 +758,7 @@ class HomeRepositoryImpl(
             topics = topics.orEmpty(),
             releasesUrl = "https://api.github.com/repos/$fullName/releases{/id}",
             updatedAt = updatedAt,
+            isPrivate = private,
         )
 
     private companion object {

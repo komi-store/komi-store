@@ -72,6 +72,8 @@ import zed.rainxch.core.presentation.icons.filled.UnfoldMore
 import zed.rainxch.core.presentation.icons.filled.Verified
 import zed.rainxch.core.presentation.icons.outlined.History
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.locals.isBeingTranslated
+import zed.rainxch.core.presentation.locals.translatedDescription
 import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.core.presentation.personality.manga.decoration.hardShadow
 import zed.rainxch.core.presentation.spacing.Spacing
@@ -215,11 +217,21 @@ private fun HeaderBody(
                 LastPush(repository = repository)
             }
         }
+        val description = translatedDescription(repository.description, canRequest = !repository.isPrivate)
+        var showsOriginal by rememberSaveable(repository.id) { mutableStateOf(false) }
         KomiText(
-            text = repository.description ?: stringResource(Res.string.no_description),
+            text = (if (showsOriginal) repository.description else description) ?: stringResource(Res.string.no_description),
             role = KomiTextRole.Body,
             color = personality.colors.onSurfaceVariant,
         )
+        val isTranslating = isBeingTranslated(repository.description)
+        if (isTranslating || description != repository.description) {
+            TranslatedDescriptionLine(
+                isTranslating = isTranslating,
+                showsOriginal = showsOriginal,
+                onToggle = { showsOriginal = !showsOriginal },
+            )
+        }
         chips()
     }
 }

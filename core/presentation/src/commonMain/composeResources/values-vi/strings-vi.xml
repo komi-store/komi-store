@@ -1059,6 +1059,7 @@
     <string name="translation_card_translate_to">Dịch sang %1$s</string>
     <string name="translation_card_show_original">Hiện bản gốc</string>
     <string name="translation_card_show_translation">Hiện bản dịch</string>
+    <string name="details_automatic_translation">Bản dịch tự động</string>
     <string name="translation_card_cancel">Hủy</string>
     <string name="translation_card_retry">Thử lại</string>
     <string name="translation_card_detected_source">Ngôn ngữ nguồn đã phát hiện: %1$s</string>
@@ -1218,7 +1219,7 @@
     <string name="skipped_updates_unskip_failure">Không cập nhật được tùy chọn bỏ qua</string>
 
     <string name="translation_auto_title">Tự động dịch kho lưu trữ</string>
-    <string name="translation_auto_subtitle">Tự động dịch README và ghi chú phát hành khi mở một kho lưu trữ. Dùng ngôn ngữ ứng dụng của bạn làm ngôn ngữ đích.</string>
+    <string name="translation_auto_subtitle">Dịch README, ghi chú phát hành và mô tả ứng dụng. Các mô tả bạn xem được gửi đến dịch vụ dịch của bạn.</string>
     <string name="translation_auto_target_label">Dịch sang</string>
     <string name="translation_auto_target_followup">Theo ngôn ngữ ứng dụng (%1$s)</string>
 

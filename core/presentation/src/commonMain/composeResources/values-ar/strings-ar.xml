@@ -1266,7 +1266,7 @@
         <item quantity="many">%1$d تطبيقاً</item>
         <item quantity="other">%1$d تطبيق</item>
     </plurals>
-    <string name="translation_auto_subtitle">ترجمة README وملاحظات الإصدار تلقائياً عند فتح مستودع. تستخدم لغة التطبيق كهدف.</string>
+    <string name="translation_auto_subtitle">ترجمة README وملاحظات الإصدار وأوصاف التطبيقات. تُرسل الأوصاف التي تراها إلى خدمة الترجمة الخاصة بك.</string>
     <string name="translation_auto_target_followup">اتباع لغة التطبيق (%1$s)</string>
     <string name="translation_auto_target_label">الترجمة إلى</string>
     <string name="translation_auto_title">ترجمة المستودعات تلقائياً</string>
@@ -1276,6 +1276,7 @@
     <string name="translation_card_retry">إعادة المحاولة</string>
     <string name="translation_card_show_original">عرض النص الأصلي</string>
     <string name="translation_card_show_translation">عرض الترجمة</string>
+    <string name="details_automatic_translation">ترجمة تلقائية</string>
     <string name="translation_card_subtitle_idle">اعرض هذه الصفحة بلغة أخرى.</string>
     <string name="translation_card_subtitle_original">عرض النص الأصلي</string>
     <string name="translation_card_subtitle_translated">تمت الترجمة إلى %1$s</string>

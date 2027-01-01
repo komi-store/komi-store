@@ -36,8 +36,10 @@ import zed.rainxch.core.data.network.DiscoveryAuxClientProvider
 import zed.rainxch.core.data.network.ForgejoClientRegistry
 import zed.rainxch.core.data.network.GitHubClientProvider
 import zed.rainxch.core.domain.network.LocalNetworkAccessGate
+import zed.rainxch.core.domain.repository.DescriptionTranslator
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.details.data.di.detailsModule
+import zed.rainxch.details.domain.repository.TranslationRepository
 import zed.rainxch.details.presentation.DetailsViewModel
 import zed.rainxch.details.presentation.about.DetailsAboutViewModel
 import zed.rainxch.details.presentation.markdownviewer.MarkdownViewerViewModel
@@ -160,6 +162,8 @@ class ViewModelsKoinGraphSmokeTest {
     }
 
     private fun verifyDetailViewModels(koin: Koin) {
+        assertNotNull(koin.get<DescriptionTranslator>())
+        assertNotNull(koin.get<TranslationRepository>())
         // 3 detail pane ViewModels migrated from params[0..5] to typed route objects
         val detailsArgs =
             GithubStoreGraph.DetailsScreen(

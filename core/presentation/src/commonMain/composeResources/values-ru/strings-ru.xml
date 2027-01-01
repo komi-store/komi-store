@@ -1234,7 +1234,7 @@
         <item quantity="many">%1$d приложений</item>
         <item quantity="other">%1$d приложения</item>
     </plurals>
-    <string name="translation_auto_subtitle">Автоматически переводить README и заметки о выпуске при открытии репозитория. В качестве цели используется язык приложения.</string>
+    <string name="translation_auto_subtitle">Переводит README, заметки о выпуске и описания. Показанные описания отправляются в ваш сервис перевода.</string>
     <string name="translation_auto_target_followup">Следовать языку приложения (%1$s)</string>
     <string name="translation_auto_target_label">Переводить на</string>
     <string name="translation_auto_title">Автоперевод репозиториев</string>
@@ -1244,6 +1244,7 @@
     <string name="translation_card_retry">Повторить</string>
     <string name="translation_card_show_original">Показать оригинал</string>
     <string name="translation_card_show_translation">Показать перевод</string>
+    <string name="details_automatic_translation">Автоматический перевод</string>
     <string name="translation_card_subtitle_idle">Покажи эту страницу на другом языке.</string>
     <string name="translation_card_subtitle_original">Показан оригинал</string>
     <string name="translation_card_subtitle_translated">Переведено на %1$s</string>

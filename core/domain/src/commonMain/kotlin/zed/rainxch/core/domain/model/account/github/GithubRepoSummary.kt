@@ -30,4 +30,5 @@ data class GithubRepoSummary(
     val topicCodes: List<String> = emptyList(),
     val rating: RepoRating? = null,
     val hasIssues: Boolean = true,
+    val isPrivate: Boolean = false,
 )

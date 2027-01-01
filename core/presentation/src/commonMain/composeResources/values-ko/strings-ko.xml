@@ -1219,7 +1219,7 @@
     <plurals name="skipped_updates_count">
         <item quantity="other">%1$d개 앱</item>
     </plurals>
-    <string name="translation_auto_subtitle">저장소를 열 때 README와 릴리스 노트를 자동으로 번역합니다. 앱 언어가 대상으로 사용됩니다.</string>
+    <string name="translation_auto_subtitle">README, 릴리스 노트, 앱 설명을 번역합니다. 화면에 표시된 설명은 번역 서비스로 전송됩니다.</string>
     <string name="translation_auto_target_followup">앱 언어 따름 (%1$s)</string>
     <string name="translation_auto_target_label">번역 대상</string>
     <string name="translation_auto_title">저장소 자동 번역</string>
@@ -1229,6 +1229,7 @@
     <string name="translation_card_retry">다시 시도</string>
     <string name="translation_card_show_original">원문 보기</string>
     <string name="translation_card_show_translation">번역 보기</string>
+    <string name="details_automatic_translation">자동 번역</string>
     <string name="translation_card_subtitle_idle">이 페이지를 다른 언어로 표시합니다.</string>
     <string name="translation_card_subtitle_original">원문 표시 중</string>
     <string name="translation_card_subtitle_translated">%1$s(으)로 번역됨</string>

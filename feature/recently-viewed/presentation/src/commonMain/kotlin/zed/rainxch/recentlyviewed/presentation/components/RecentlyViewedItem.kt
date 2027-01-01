@@ -35,6 +35,7 @@ import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.icons.filled.Code
 import zed.rainxch.core.presentation.icons.filled.Schedule
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.locals.translatedDescription
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.recently_viewed_remove_cd
 import zed.rainxch.recentlyviewed.presentation.model.RecentlyViewedRepo
@@ -101,7 +102,7 @@ fun RecentlyViewedItem(
                         overflow = TextOverflow.Ellipsis,
                     )
 
-                    repo.repoDescription?.let {
+                    translatedDescription(repo.repoDescription, canRequest = false)?.let {
                         Spacer(Modifier.height(4.dp))
 
                         KomiText(

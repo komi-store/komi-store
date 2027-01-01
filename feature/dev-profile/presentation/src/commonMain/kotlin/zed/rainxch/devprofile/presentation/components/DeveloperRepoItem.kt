@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
+import zed.rainxch.core.presentation.components.cards.TranslatingCircle
 import zed.rainxch.core.presentation.components.chips.KomiChip
 import zed.rainxch.core.presentation.components.chips.KomiChipKind
 import zed.rainxch.core.presentation.components.chips.KomiChipSize
@@ -40,6 +41,8 @@ import zed.rainxch.core.presentation.icons.outlined.Code
 import zed.rainxch.core.presentation.icons.outlined.StarOutline
 import zed.rainxch.core.presentation.icons.outlined.WarningAmber
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.locals.isBeingTranslated
+import zed.rainxch.core.presentation.locals.translatedDescription
 import zed.rainxch.core.presentation.personality.utils.PersonalityPreview
 import zed.rainxch.core.presentation.utils.formatCount
 import zed.rainxch.core.presentation.utils.formatRelativeLong
@@ -100,15 +103,22 @@ fun DeveloperRepoItem(
                 )
             }
 
-            repository.description?.takeIf { it.isNotBlank() }?.let { description ->
+            translatedDescription(repository.description, canRequest = true)?.takeIf { it.isNotBlank() }?.let { description ->
                 Spacer(Modifier.height(8.dp))
-                KomiText(
-                    text = description,
-                    maxLines = 2,
-                    role = KomiTextRole.Body,
-                    color = colors.onSurfaceVariant,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    KomiText(
+                        text = description,
+                        maxLines = 2,
+                        role = KomiTextRole.Body,
+                        color = colors.onSurfaceVariant,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (isBeingTranslated(repository.description)) TranslatingCircle()
+                }
             }
 
             Spacer(Modifier.height(10.dp))

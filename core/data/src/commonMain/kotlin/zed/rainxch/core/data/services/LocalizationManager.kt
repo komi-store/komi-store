@@ -5,5 +5,7 @@ interface LocalizationManager {
 
     fun getPrimaryLanguageCode(): String
 
+    fun getSystemLanguageTag(): String
+
     fun setActiveLanguageTag(tag: String?)
 }

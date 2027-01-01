@@ -36,6 +36,7 @@ import zed.rainxch.core.presentation.icons.filled.Code
 import zed.rainxch.core.presentation.icons.filled.NewReleases
 import zed.rainxch.core.presentation.icons.filled.Verified
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.locals.translatedDescription
 import zed.rainxch.favourites.presentation.model.FavouriteRepository
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.remove_from_favourites
@@ -112,7 +113,7 @@ fun FavouriteRepositoryItem(
                         overflow = TextOverflow.Ellipsis,
                     )
 
-                    favouriteRepository.repoDescription?.let {
+                    translatedDescription(favouriteRepository.repoDescription, canRequest = false)?.let {
                         Spacer(Modifier.height(4.dp))
 
                         KomiText(

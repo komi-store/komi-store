@@ -1193,6 +1193,7 @@
     <string name="translation_card_translate_to">Translate to %1$s</string>
     <string name="translation_card_show_original">Show original</string>
     <string name="translation_card_show_translation">Show translation</string>
+    <string name="details_automatic_translation">Automatic translation</string>
     <string name="translation_card_cancel">Cancel</string>
     <string name="translation_card_retry">Retry</string>
     <string name="translation_card_detected_source">Detected source: %1$s</string>
@@ -1355,7 +1356,7 @@
 
     <!-- Auto-translate -->
     <string name="translation_auto_title">Auto-translate repositories</string>
-    <string name="translation_auto_subtitle">Translate README and release notes automatically when opening a repository. Uses your app language as the target.</string>
+    <string name="translation_auto_subtitle">Translate README, release notes and app descriptions. Descriptions you see are sent to your translation service.</string>
     <string name="translation_auto_target_label">Translate into</string>
     <string name="translation_auto_target_followup">Following app language (%1$s)</string>
 

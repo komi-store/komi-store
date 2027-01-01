@@ -32,6 +32,7 @@ import zed.rainxch.core.presentation.components.overlays.KomiSheetPlacement
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.locals.translatedDescription
 import zed.rainxch.core.presentation.model.GithubRepoSummaryUi
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.hide_repository
@@ -73,7 +74,7 @@ fun RepositoryActionsSheet(
                     overflow = TextOverflow.Ellipsis,
                 )
 
-                repository.description?.let {
+                translatedDescription(repository.description, canRequest = !repository.isPrivate)?.let {
                     KomiText(
                         text = it,
                         role = KomiTextRole.Body,

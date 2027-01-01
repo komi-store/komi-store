@@ -354,6 +354,7 @@ class SearchRepositoryImpl(
                     updatedAt = repo.updatedAt ?: "",
                     isFork = false,
                     sourceHost = host,
+                    isPrivate = repo.private,
                 )
             }
         send(
