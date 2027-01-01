@@ -947,7 +947,6 @@ class DetailsRepositoryImpl internal constructor(
                         openIssues = backendRepo.openIssuesCount,
                         license = backendRepo.license?.spdxId ?: backendRepo.license?.name,
                         totalDownloads = backendRepo.downloadCount,
-                        hasIssues = backendRepo.hasIssues,
                     )
                 cacheManager.put(cacheKey, result, REPO_STATS)
                 return result
@@ -983,7 +982,6 @@ class DetailsRepositoryImpl internal constructor(
                     openIssues = info.openIssues,
                     license = info.license?.spdxId ?: info.license?.name,
                     totalDownloads = 0,
-                    hasIssues = info.hasIssues,
                 )
 
             cacheManager.put(cacheKey, result, REPO_STATS)
@@ -1250,7 +1248,6 @@ class DetailsRepositoryImpl internal constructor(
                     openIssues = info.openIssuesCount,
                     license = license,
                     totalDownloads = downloads,
-                    hasIssues = info.hasIssues,
                 )
             cacheManager.put(cacheKey, result, REPO_STATS)
             result

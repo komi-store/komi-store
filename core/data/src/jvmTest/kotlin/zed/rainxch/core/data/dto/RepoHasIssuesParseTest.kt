@@ -10,23 +10,6 @@ class RepoHasIssuesParseTest {
     private val json = gitHubJson
 
     @Test
-    fun github_repo_info_parses_has_issues_and_defaults_to_true() {
-        val disabled =
-            json.decodeFromString(
-                RepoInfoNetwork.serializer(),
-                """{"stargazers_count":10,"forks_count":2,"open_issues_count":0,"has_issues":false}""",
-            )
-        val omitted =
-            json.decodeFromString(
-                RepoInfoNetwork.serializer(),
-                """{"stargazers_count":10,"forks_count":2,"open_issues_count":0}""",
-            )
-
-        assertFalse(disabled.hasIssues)
-        assertTrue(omitted.hasIssues)
-    }
-
-    @Test
     fun github_repo_by_id_parses_has_issues_and_defaults_to_true() {
         val payload =
             """
@@ -45,7 +28,9 @@ class RepoHasIssuesParseTest {
             """.trimIndent()
 
         val parsed = json.decodeFromString(RepoByIdNetwork.serializer(), payload)
+        val omitted = json.decodeFromString(RepoByIdNetwork.serializer(), payload.replace("has_issues", "other"))
         assertFalse(parsed.hasIssues)
+        assertTrue(omitted.hasIssues)
     }
 
     @Test
@@ -67,6 +52,9 @@ class RepoHasIssuesParseTest {
         val dto = json.decodeFromString(BackendRepoResponse.serializer(), payload)
         assertFalse(dto.hasIssues)
         assertFalse(dto.toSummary().hasIssues)
+
+        val omitted = json.decodeFromString(BackendRepoResponse.serializer(), payload.replace("hasIssues", "other"))
+        assertTrue(omitted.toSummary().hasIssues)
     }
 
     @Test

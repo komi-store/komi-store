@@ -76,7 +76,7 @@ private fun StatsGrid(
                 label = stringResource(Res.string.issues),
                 stat = repoStats.openIssues,
                 modifier = Modifier.weight(1f).fillMaxHeight(),
-                onClick = onOpenIssues.takeIf { repoStats.hasIssues },
+                onClick = onOpenIssues,
             )
         }
         Row(
