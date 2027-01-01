@@ -54,6 +54,7 @@ import zed.rainxch.repopages.presentation.pulls.PullsViewModel
 import zed.rainxch.repopages.presentation.security.SecurityViewModel
 import zed.rainxch.reviews.presentation.ReviewsViewModel
 import zed.rainxch.search.data.di.searchModule
+import zed.rainxch.search.presentation.SearchViewModel
 import zed.rainxch.tweaks.presentation.TweaksViewModel
 import zed.rainxch.tweaks.presentation.hosttokens.HostTokensViewModel
 import zed.rainxch.tweaks.presentation.mirror.MirrorPickerViewModel
@@ -147,6 +148,9 @@ class ViewModelsKoinGraphSmokeTest {
 
         val devProfileHandle = SavedStateHandle(mapOf("username" to "octocat"))
         assertNotNull(koin.get<DeveloperProfileViewModel> { parametersOf(devProfileHandle) })
+
+        val searchVm = koin.get<SearchViewModel> { parametersOf(null, "Komi") }
+        assertEquals("Komi", searchVm.state.value.query)
 
         resources.githubClientProvider = koin.getOrNull()
         resources.backendApiClient = koin.getOrNull()

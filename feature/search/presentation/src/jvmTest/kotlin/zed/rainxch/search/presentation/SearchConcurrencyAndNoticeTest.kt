@@ -539,6 +539,64 @@ class SearchConcurrencyAndNoticeTest {
             }
         }
 
+    @Test
+    fun anInitialQueryIsThereFromTheStartAndSearchedOnceWithoutBeingRemembered() =
+        runBlocking {
+            val searchedQueries = CopyOnWriteArrayList<String>()
+            val rememberedSearches = CopyOnWriteArrayList<String>()
+            val searchRepo =
+                object : SearchRepository {
+                    override fun searchRepositories(
+                        query: String,
+                        platform: DiscoveryPlatform,
+                        language: ProgrammingLanguage,
+                        sortBy: SortBy,
+                        sortOrder: SortOrder,
+                        page: Int,
+                        source: SearchSource,
+                    ): Flow<PaginatedDiscoveryRepositories> =
+                        flow {
+                            searchedQueries += query
+                            emit(
+                                PaginatedDiscoveryRepositories(
+                                    repos = listOf(sampleRepo(1L)),
+                                    hasMore = false,
+                                    nextPageIndex = 2,
+                                ),
+                            )
+                        }
+
+                    override suspend fun exploreFromGithub(
+                        query: String,
+                        platform: DiscoveryPlatform,
+                        page: Int,
+                    ): ExploreResult = ExploreResult(emptyList(), page = page, hasMore = false)
+                }
+            val observer =
+                object : GatewayStatusObserver {
+                    override val statusFlow: StateFlow<GatewayUiStatus> = MutableStateFlow(GatewayUiStatus())
+                }
+            val vm =
+                createSearchViewModel(
+                    searchRepo = searchRepo,
+                    observer = observer,
+                    initialQuery = "Organic Maps",
+                    rememberedSearches = rememberedSearches,
+                )
+            val store = attachToStore(vm)
+            assertEquals("Organic Maps", vm.state.value.query)
+            vm.onSceneVisible()
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { vm.state.first { !it.isLoading && it.repositories.isNotEmpty() } }
+                assertEquals(listOf("Organic Maps"), searchedQueries.toList())
+                assertEquals(emptyList(), rememberedSearches.toList())
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
     private fun sampleRepo(id: Long) =
         GithubRepoSummary(
             id = id,
@@ -575,6 +633,8 @@ class SearchConcurrencyAndNoticeTest {
                 }
             },
         sceneRegistry: SceneRegistry? = null,
+        initialQuery: String? = null,
+        rememberedSearches: MutableList<String> = mutableListOf(),
     ): SearchViewModel {
         val installedRepo =
             Proxy.newProxyInstance(
@@ -647,7 +707,9 @@ class SearchConcurrencyAndNoticeTest {
             object : SearchHistoryRepository {
                 override fun getRecentSearches(): Flow<List<String>> = MutableStateFlow(emptyList())
 
-                override suspend fun addSearch(query: String) = Unit
+                override suspend fun addSearch(query: String) {
+                    rememberedSearches += query
+                }
 
                 override suspend fun removeSearch(query: String) = Unit
 
@@ -736,6 +798,7 @@ class SearchConcurrencyAndNoticeTest {
             hiddenReposRepository = hiddenRepo,
             browseFilterStore = filterStore,
             initialPlatform = DiscoveryPlatform.All,
+            initialQuery = initialQuery,
             gatewayStatusObserver = observer,
             sceneRegistry = sceneRegistry,
         )

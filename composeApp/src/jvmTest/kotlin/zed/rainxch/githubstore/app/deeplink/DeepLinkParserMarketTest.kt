@@ -26,5 +26,6 @@ class DeepLinkParserMarketTest {
         assertEquals(DeepLinkDestination.None, DeepLinkParser.parse("market://details?id="))
         assertEquals(DeepLinkDestination.None, DeepLinkParser.parse("market://details?id=notapackage"))
         assertEquals(DeepLinkDestination.None, DeepLinkParser.parse("market://details?id=a.b/../c"))
+        assertEquals(DeepLinkDestination.None, DeepLinkParser.parse("market://details?id=a" + ".b".repeat(5_000)))
     }
 }
