@@ -13,14 +13,15 @@ import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Sort
+import zed.rainxch.core.presentation.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.rounded.PersonAdd
+import zed.rainxch.core.presentation.icons.rounded.PersonAdd
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -56,6 +57,7 @@ fun FavouritesRoot(
     viewModel: FavouritesViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val uriHandler = LocalUriHandler.current
 
     FavouritesScreen(
         state = state,
@@ -76,7 +78,13 @@ fun FavouritesRoot(
                 }
 
                 is FavouritesAction.OnDeveloperProfileClick -> {
-                    onNavigateToDeveloperProfile(action.username)
+                    val repo = action.favouriteRepository
+                    val forgeOwnerUrl = RepoIdCodec.forgeOwnerUrlOf(repo.repoId, repo.repoUrl)
+                    if (forgeOwnerUrl != null) {
+                        val _ = runCatching { uriHandler.openUri(forgeOwnerUrl) }
+                    } else {
+                        onNavigateToDeveloperProfile(repo.repoOwner)
+                    }
                 }
 
                 FavouritesAction.OnImportStarsClick -> {
@@ -151,7 +159,7 @@ fun FavouritesScreen(
                                     onAction(FavouritesAction.OnRepositoryClick(repo))
                                 },
                                 onDevProfileClick = {
-                                    onAction(FavouritesAction.OnDeveloperProfileClick(repo.repoOwner))
+                                    onAction(FavouritesAction.OnDeveloperProfileClick(repo))
                                 },
                                 modifier = Modifier.animateItem(),
                             )

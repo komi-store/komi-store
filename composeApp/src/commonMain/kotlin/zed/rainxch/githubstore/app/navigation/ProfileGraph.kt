@@ -13,6 +13,7 @@ import zed.rainxch.core.presentation.components.bars.KomiTabCardState
 import zed.rainxch.core.presentation.components.bars.LocalTabCardSlot
 import zed.rainxch.core.presentation.locals.LocalAnimatedVisibilityScope
 import zed.rainxch.core.presentation.locals.LocalSharedTransitionScope
+import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.profile.presentation.ProfileRoot
 
 fun NavGraphBuilder.profileGraph(

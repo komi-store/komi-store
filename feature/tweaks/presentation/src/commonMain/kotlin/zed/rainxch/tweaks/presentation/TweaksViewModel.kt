@@ -6,6 +6,7 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toImmutableMap
 import kotlinx.collections.immutable.toImmutableSet
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.getString
 import zed.rainxch.core.domain.diagnostics.DiagnosticSessionController
@@ -29,20 +31,27 @@ import zed.rainxch.core.domain.model.installation.InstallerType
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.model.settings.ProxyScope
 import zed.rainxch.core.domain.model.settings.TranslationProvider
+import zed.rainxch.core.domain.network.DownloadArchiveExporter
+import zed.rainxch.core.domain.network.DownloadTargetResolver
 import zed.rainxch.core.domain.network.ProxyTestOutcome
 import zed.rainxch.core.domain.network.ProxyTester
 import zed.rainxch.core.domain.repository.CacheRepository
 import zed.rainxch.core.domain.repository.ExternalInstallerRepository
+import zed.rainxch.core.domain.repository.MAX_CONCURRENT_REQUESTS
+import zed.rainxch.core.domain.repository.MIN_CONCURRENT_REQUESTS
 import zed.rainxch.core.domain.repository.ProxyRepository
 import zed.rainxch.core.domain.repository.SeenReposRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
+import zed.rainxch.core.domain.scheduling.UpdateTasks
 import zed.rainxch.core.domain.system.AggressiveOemDetector
 import zed.rainxch.core.domain.system.AppVersionInfo
+import zed.rainxch.core.domain.system.FileLocationsProvider
 import zed.rainxch.core.domain.system.InstallerStatusProvider
 import zed.rainxch.core.domain.system.UpdateScheduleManager
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_save_proxy_settings
 import zed.rainxch.githubstore.core.presentation.res.invalid_proxy_port
+import zed.rainxch.githubstore.core.presentation.res.local_network_access_denied
 import zed.rainxch.githubstore.core.presentation.res.proxy_host_invalid
 import zed.rainxch.githubstore.core.presentation.res.proxy_host_required
 import zed.rainxch.githubstore.core.presentation.res.proxy_test_error_auth_required
@@ -52,13 +61,17 @@ import zed.rainxch.githubstore.core.presentation.res.proxy_test_error_timeout
 import zed.rainxch.githubstore.core.presentation.res.proxy_test_error_unknown
 import zed.rainxch.githubstore.core.presentation.res.proxy_test_error_unreachable
 import zed.rainxch.githubstore.core.presentation.res.tweaks_clear_downloads_failed
+import zed.rainxch.githubstore.core.presentation.res.tweaks_clear_downloads_some_left
 import zed.rainxch.githubstore.core.presentation.res.tweaks_custom_forge_invalid_hostname
 import zed.rainxch.githubstore.core.presentation.res.tweaks_custom_forge_remove_failed
 import zed.rainxch.githubstore.core.presentation.res.tweaks_custom_forge_save_failed
+import zed.rainxch.githubstore.core.presentation.res.tweaks_storage_download_dir_pick_title
+import zed.rainxch.tweaks.presentation.components.desktop.DesktopSection
 import zed.rainxch.tweaks.presentation.connection.parseProxyUrl
 import zed.rainxch.tweaks.presentation.model.ProxyScopeFormState
 import zed.rainxch.tweaks.presentation.model.ProxyType
 import zed.rainxch.tweaks.presentation.utils.TweaksDeepLinkBus
+import java.io.File
 import kotlin.time.Duration.Companion.milliseconds
 
 @Suppress("LongParameterList")
@@ -76,6 +89,10 @@ class TweaksViewModel(
     private val cacheRepository: CacheRepository,
     private val diagnosticSession: DiagnosticSessionController,
     private val shareManager: ShareManager,
+    private val updateTasks: UpdateTasks,
+    private val downloadTargetResolver: DownloadTargetResolver? = null,
+    private val downloadArchiveExporter: DownloadArchiveExporter? = null,
+    private val fileLocationsProvider: FileLocationsProvider? = null,
 ) : ViewModel() {
     private companion object {
         private const val BATTERY_OPT_PREF_READ_TIMEOUT_MS: Long = 1_000
@@ -98,6 +115,8 @@ class TweaksViewModel(
 
     private var hasLoadedInitialData = false
     private var cacheSizeJob: Job? = null
+    private var masterProxyTestJob: Job? = null
+    private val scopeProxyTestJobs = mutableMapOf<ProxyScope, Job>()
 
     private val _state = MutableStateFlow(TweaksState())
     val state =
@@ -106,6 +125,8 @@ class TweaksViewModel(
                 if (!hasLoadedInitialData) {
                     loadCurrentTheme()
                     loadRepoLayout()
+                    loadDownloadDirectory()
+                    loadDetailsSeedColors()
                     loadVersionName()
                     loadProxyConfig()
                     loadInstallerPreference()
@@ -115,6 +136,8 @@ class TweaksViewModel(
                     loadIncludePreReleases()
                     loadHideSeenEnabled()
                     loadScrollbarEnabled()
+                    loadDetailAutoLoadSections()
+                    loadMaxConcurrentRequests()
                     loadContentWidth()
                     loadDisplayModeId()
                     loadTranslationSettings()
@@ -124,10 +147,18 @@ class TweaksViewModel(
                     observeShizukuStatus()
                     observeDhizukuStatus()
                     observeRootStatus()
+                    _state.update {
+                        it.copy(
+                            supportsUnattendedDefaultUpdates =
+                                installerStatusProvider.supportsUnattendedDefaultUpdates,
+                        )
+                    }
                     observeInstallerAttribution()
                     observeMasterProxyConfig()
                     observeUseMasterFlags()
                     observeFeedbackDeepLink()
+                    observeConnectivityDeepLink()
+                    observeDownloadDirectory()
 
                     hasLoadedInitialData = true
                 }
@@ -152,8 +183,18 @@ class TweaksViewModel(
         }
     }
 
+    private fun observeConnectivityDeepLink() {
+        viewModelScope.launch {
+            TweaksDeepLinkBus.openConnectivityRequests.collect {
+                _state.update { it.copy(desktopSection = DesktopSection.CONNECTIVITY) }
+                _events.send(TweaksEvent.OnScrollToConnectivity)
+                TweaksDeepLinkBus.consumeConnectivity()
+            }
+        }
+    }
+
     private fun refreshCacheSize() {
-        if (cacheSizeJob?.isActive == true) return
+        cacheSizeJob?.cancel()
         cacheSizeJob =
             viewModelScope.launch {
                 cacheRepository.observeCacheSize().collect { sizeBytes ->
@@ -162,6 +203,234 @@ class TweaksViewModel(
                     }
                 }
             }
+    }
+
+    private fun observeDownloadDirectory() {
+        _state.update { it.copy(archiveDestinationUri = loadArchiveDestinationUri()) }
+        viewModelScope.launch {
+            tweaksRepository.getInternalDownloadFallbackActive().collect {
+                refreshDownloadDirectoryStatus()
+            }
+        }
+        val resolver = downloadTargetResolver ?: return
+        viewModelScope.launch {
+            resolver.observeDownloadDirectoryStatus().collect { status ->
+                _state.update {
+                    it.copy(
+                        downloadDirectoryStatus = status,
+                        downloadDirectoryError = directoryErrorFor(status),
+                    )
+                }
+            }
+        }
+        refreshDownloadDirectoryStatus()
+    }
+
+    private fun refreshDownloadDirectoryStatus() {
+        val resolver = downloadTargetResolver ?: return
+        viewModelScope.launch {
+            try {
+                resolver.resolveForNewDownload()
+                val status = resolver.observeDownloadDirectoryStatus().first()
+                _state.update {
+                    it.copy(
+                        downloadDirectoryStatus = status,
+                        downloadDirectoryError = directoryErrorFor(status),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.warn("Failed to resolve download directory status: ${e.message}")
+            }
+        }
+    }
+
+    private fun directoryErrorFor(status: zed.rainxch.core.domain.network.DownloadDirectoryStatus): DownloadDirectoryError? {
+        val reason = status.fallbackReason ?: return null
+        return if (reason.contains("writable", ignoreCase = true) || reason.contains("exist", ignoreCase = true)) {
+            DownloadDirectoryError.NotWritable
+        } else {
+            DownloadDirectoryError.InvalidDirectory
+        }
+    }
+
+    private fun setDownloadDirectory(path: String) {
+        val normalized = path.trim()
+        if (normalized.isEmpty()) return
+        if (normalized.contains("://") || normalized.startsWith("content:", ignoreCase = true)) {
+            _state.update { it.copy(downloadDirectoryError = DownloadDirectoryError.InvalidDirectory) }
+            return
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(isSavingDownloadDirectory = true, downloadDirectoryError = null) }
+            try {
+                withContext(Dispatchers.IO) {
+                    val directory = File(normalized)
+                    if (directory.isAbsolute && !directory.exists()) {
+                        directory.mkdirs()
+                    }
+                }
+                tweaksRepository.setCustomDownloadDirectory(normalized)
+                val resolver = downloadTargetResolver
+                if (resolver != null) {
+                    resolver.resolveForNewDownload()
+                    val status = resolver.observeDownloadDirectoryStatus().first()
+                    _state.update {
+                        it.copy(
+                            downloadDirectoryStatus = status,
+                            downloadDirectoryError = directoryErrorFor(status),
+                            isSavingDownloadDirectory = false,
+                        )
+                    }
+                } else {
+                    _state.update { it.copy(isSavingDownloadDirectory = false) }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.error("Failed to set custom download directory: ${e.message}")
+                _state.update {
+                    it.copy(
+                        isSavingDownloadDirectory = false,
+                        downloadDirectoryError = DownloadDirectoryError.SaveFailed,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun resetDownloadDirectory() {
+        viewModelScope.launch {
+            _state.update { it.copy(isSavingDownloadDirectory = true, downloadDirectoryError = null) }
+            try {
+                tweaksRepository.resetDownloadDirectoryToDefault()
+                refreshAfterDirectorySetting()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.error("Failed to reset download directory: ${e.message}")
+                _state.update {
+                    it.copy(
+                        isSavingDownloadDirectory = false,
+                        downloadDirectoryError = DownloadDirectoryError.SaveFailed,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun exitInternalDownloadFallback() {
+        viewModelScope.launch {
+            _state.update { it.copy(isSavingDownloadDirectory = true, downloadDirectoryError = null) }
+            try {
+                tweaksRepository.setInternalDownloadFallbackActive(false)
+                refreshAfterDirectorySetting()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.error("Failed to exit internal download fallback: ${e.message}")
+                _state.update {
+                    it.copy(
+                        isSavingDownloadDirectory = false,
+                        downloadDirectoryError = DownloadDirectoryError.SaveFailed,
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun refreshAfterDirectorySetting() {
+        val resolver = downloadTargetResolver
+        if (resolver == null) {
+            _state.update { it.copy(isSavingDownloadDirectory = false) }
+            return
+        }
+        resolver.resolveForNewDownload()
+        val status = resolver.observeDownloadDirectoryStatus().first()
+        _state.update {
+            it.copy(
+                downloadDirectoryStatus = status,
+                downloadDirectoryError = directoryErrorFor(status),
+                isSavingDownloadDirectory = false,
+            )
+        }
+    }
+
+    private fun setArchiveDestination(uri: String?) {
+        val normalized = uri?.trim()?.takeIf { it.isNotEmpty() }
+        if (normalized != null && !isSupportedArchiveDestination(normalized)) {
+            _state.update { it.copy(downloadDirectoryError = DownloadDirectoryError.InvalidArchiveDestination) }
+            return
+        }
+        saveArchiveDestinationUri(normalized)
+        _state.update { it.copy(archiveDestinationUri = normalized, downloadDirectoryError = null) }
+    }
+
+    private fun isSupportedArchiveDestination(value: String): Boolean =
+        value.startsWith("content://") || value.startsWith("file:") || File(value).isAbsolute
+
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "ReturnCount")
+    private fun exportCompletedDownloads() {
+        val uri = _state.value.archiveDestinationUri
+        val exporter = downloadArchiveExporter
+        val resolver = downloadTargetResolver
+        if (uri == null) {
+            _state.update { it.copy(downloadDirectoryError = DownloadDirectoryError.InvalidArchiveDestination) }
+            return
+        }
+        if (exporter == null || resolver == null) {
+            _state.update { it.copy(downloadDirectoryError = DownloadDirectoryError.ArchiveExportFailed) }
+            return
+        }
+        if (_state.value.isExportingArchive) return
+        viewModelScope.launch {
+            _state.update { it.copy(isExportingArchive = true, downloadDirectoryError = null) }
+            try {
+                val snapshot = resolver.resolveForNewDownload()
+                val directories =
+                    listOfNotNull(
+                        snapshot.directoryPath,
+                        fileLocationsProvider?.externalDownloadsDir(),
+                        fileLocationsProvider?.internalDownloadsDir(),
+                    ).distinct()
+                val files = collectCompletedDownloads(directories)
+                if (files.isEmpty()) {
+                    _state.update {
+                        it.copy(
+                            isExportingArchive = false,
+                            downloadDirectoryError = DownloadDirectoryError.NoCompletedDownloads,
+                        )
+                    }
+                    return@launch
+                }
+                var exported = 0
+                for (file in files) {
+                    val destination = archiveDocumentFor(uri, file.name) ?: continue
+                    if (exporter.exportCompletedDownload(file.absolutePath, destination).isSuccess) {
+                        exported += 1
+                    }
+                }
+                _state.update { it.copy(isExportingArchive = false) }
+                if (exported > 0) {
+                    _events.send(TweaksEvent.OnArchiveExportFinished(exported = exported, total = files.size))
+                } else {
+                    _state.update {
+                        it.copy(downloadDirectoryError = DownloadDirectoryError.ArchiveExportFailed)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.error("Failed to export completed downloads: ${e.message}")
+                _state.update {
+                    it.copy(
+                        isExportingArchive = false,
+                        downloadDirectoryError = DownloadDirectoryError.ArchiveExportFailed,
+                    )
+                }
+            }
+        }
     }
 
     private fun formatCacheSize(bytes: Long): String {
@@ -188,6 +457,33 @@ class TweaksViewModel(
         viewModelScope.launch {
             tweaksRepository.getRepoGridLayout().collect { grid ->
                 _state.update { it.copy(isRepoGridLayout = grid) }
+            }
+        }
+    }
+
+    private fun loadDownloadDirectory() {
+        _state.update { it.copy(canPickDownloadDirectory = shareManager.canPickDirectory) }
+        viewModelScope.launch {
+            tweaksRepository.getDownloadDirectory().collect { path ->
+                val isUnavailable = path != null && !cacheRepository.canSaveArchivesTo(path)
+                _state.update { it.copy(downloadDirectory = path, isDownloadDirectoryUnavailable = isUnavailable) }
+            }
+        }
+    }
+
+    private fun loadDetailsSeedColors() {
+        viewModelScope.launch {
+            tweaksRepository.getDetailsSeedColorsEnabled().collect { enabled ->
+                _state.update { it.copy(detailsSeedColorsEnabled = enabled) }
+            }
+        }
+    }
+
+    private fun pickDownloadDirectory() {
+        viewModelScope.launch {
+            val title = getString(Res.string.tweaks_storage_download_dir_pick_title)
+            shareManager.pickDirectory(title) { path ->
+                if (path != null) viewModelScope.launch { tweaksRepository.setDownloadDirectory(path) }
             }
         }
     }
@@ -439,6 +735,20 @@ class TweaksViewModel(
                 }
             }
         }
+        viewModelScope.launch {
+            tweaksRepository.getDefaultInstallerAutoUpdateEnabled().collect { enabled ->
+                _state.update {
+                    it.copy(defaultInstallerAutoUpdateEnabled = enabled)
+                }
+            }
+        }
+        viewModelScope.launch {
+            tweaksRepository.getAutoUpdateAllowMetered().collect { enabled ->
+                _state.update {
+                    it.copy(autoUpdateAllowMetered = enabled)
+                }
+            }
+        }
     }
 
     private fun loadUpdateCheckInterval() {
@@ -477,6 +787,25 @@ class TweaksViewModel(
                 _state.update {
                     it.copy(isScrollbarEnabled = enabled)
                 }
+            }
+        }
+    }
+
+    private fun loadDetailAutoLoadSections() {
+        viewModelScope.launch {
+            tweaksRepository.getDetailAutoLoadSections().collect { enabled ->
+                _state.update {
+                    it.copy(isDetailAutoLoadSectionsEnabled = enabled)
+                }
+            }
+        }
+    }
+
+    private fun loadMaxConcurrentRequests() {
+        viewModelScope.launch {
+            tweaksRepository.getMaxConcurrentRequests().collect { count ->
+                val clamped = count.coerceIn(MIN_CONCURRENT_REQUESTS, MAX_CONCURRENT_REQUESTS)
+                _state.update { it.copy(maxConcurrentRequests = clamped) }
             }
         }
     }
@@ -645,6 +974,12 @@ class TweaksViewModel(
                 }
             }
 
+            is TweaksAction.OnDetailsSeedColorsToggled -> {
+                viewModelScope.launch {
+                    tweaksRepository.setDetailsSeedColorsEnabled(action.enabled)
+                }
+            }
+
             is TweaksAction.OnDarkThemeChange -> {
                 viewModelScope.launch {
                     tweaksRepository.setDarkTheme(action.isDarkTheme)
@@ -660,6 +995,20 @@ class TweaksViewModel(
             is TweaksAction.OnScrollbarToggled -> {
                 viewModelScope.launch {
                     tweaksRepository.setScrollbarEnabled(action.enabled)
+                }
+            }
+
+            is TweaksAction.OnDetailAutoLoadSectionsToggled -> {
+                viewModelScope.launch {
+                    tweaksRepository.setDetailAutoLoadSections(action.enabled)
+                }
+            }
+
+            is TweaksAction.OnMaxConcurrentRequestsChanged -> {
+                val clamped = action.count.coerceIn(MIN_CONCURRENT_REQUESTS, MAX_CONCURRENT_REQUESTS)
+                _state.update { it.copy(maxConcurrentRequests = clamped) }
+                viewModelScope.launch {
+                    tweaksRepository.setMaxConcurrentRequests(clamped)
                 }
             }
 
@@ -799,22 +1148,28 @@ class TweaksViewModel(
 
             is TweaksAction.OnProxyTest -> {
                 val form = _state.value.formFor(action.scope)
-                if (form.isTestInProgress) return
+                if (form.isTestInProgress || scopeProxyTestJobs[action.scope]?.isActive == true) return
                 val config = buildProxyConfigForTest(action.scope) ?: return
                 mutateFormUi(action.scope) { it.copy(isTestInProgress = true) }
-                viewModelScope.launch {
-                    val outcome: ProxyTestOutcome =
-                        try {
-                            proxyTester.test(config)
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (e: Exception) {
-                            ProxyTestOutcome.Failure.Unknown(e.message)
-                        } finally {
-                            mutateFormUi(action.scope) { it.copy(isTestInProgress = false) }
-                        }
-                    _events.send(outcome.toEvent())
-                }
+                lateinit var testJob: Job
+                testJob =
+                    viewModelScope.launch {
+                        val outcome: ProxyTestOutcome =
+                            try {
+                                proxyTester.test(config)
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                ProxyTestOutcome.Failure.Unknown(e.message)
+                            } finally {
+                                if (scopeProxyTestJobs[action.scope] === testJob) {
+                                    scopeProxyTestJobs.remove(action.scope)
+                                }
+                                mutateFormUi(action.scope) { it.copy(isTestInProgress = false) }
+                            }
+                        _events.send(outcome.toEvent())
+                    }
+                scopeProxyTestJobs[action.scope] = testJob
             }
 
             is TweaksAction.OnExternalInstallerPickerOpenChanged -> {
@@ -923,6 +1278,19 @@ class TweaksViewModel(
                 }
             }
 
+            is TweaksAction.OnDefaultInstallerAutoUpdateToggled -> {
+                viewModelScope.launch {
+                    tweaksRepository.setDefaultInstallerAutoUpdateEnabled(action.enabled)
+                }
+            }
+
+            is TweaksAction.OnAutoUpdateAllowMeteredToggled -> {
+                viewModelScope.launch {
+                    tweaksRepository.setAutoUpdateAllowMetered(action.enabled)
+                    updateScheduleManager.applyAutoUpdateNetworkRule(action.enabled)
+                }
+            }
+
             is TweaksAction.OnUpdateCheckIntervalChanged -> {
                 viewModelScope.launch {
                     tweaksRepository.setUpdateCheckInterval(action.hours)
@@ -973,6 +1341,7 @@ class TweaksViewModel(
             }
 
             TweaksAction.OnClearCacheClick -> {
+                refreshCacheSize()
                 _state.update { it.copy(isClearDownloadsDialogVisible = true) }
             }
 
@@ -980,11 +1349,15 @@ class TweaksViewModel(
                 _state.update { it.copy(isClearDownloadsDialogVisible = false) }
                 viewModelScope.launch {
                     try {
-                        cacheRepository.clearCache()
-                        cacheSizeJob?.cancel()
-                        cacheSizeJob = null
+                        val allDeleted = cacheRepository.clearCache()
                         refreshCacheSize()
-                        _events.send(TweaksEvent.OnCacheCleared)
+                        _events.send(
+                            if (allDeleted) {
+                                TweaksEvent.OnCacheCleared
+                            } else {
+                                TweaksEvent.OnCacheClearError(getString(Res.string.tweaks_clear_downloads_some_left))
+                            },
+                        )
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -1049,14 +1422,23 @@ class TweaksViewModel(
             }
 
             TweaksAction.OnConnectionPasteSheetDismiss -> {
+                cancelAllProxyTests()
                 _state.update { it.copy(connectionPasteSheetOpen = false) }
             }
 
             TweaksAction.OnConnectionMasterExpandToggle -> {
-                _state.update { it.copy(connectionMasterExpanded = !it.connectionMasterExpanded) }
+                val willExpand = !_state.value.connectionMasterExpanded
+                if (!willExpand) {
+                    cancelMasterProxyTest()
+                }
+                _state.update { it.copy(connectionMasterExpanded = willExpand) }
             }
 
             is TweaksAction.OnProxyScopeExpandToggle -> {
+                val previousScope = _state.value.expandedProxyScope
+                if (previousScope != null) {
+                    cancelScopeProxyTest(previousScope)
+                }
                 _state.update {
                     it.copy(
                         expandedProxyScope =
@@ -1066,6 +1448,9 @@ class TweaksViewModel(
             }
 
             is TweaksAction.OnDesktopSectionSelected -> {
+                if (_state.value.desktopSection != action.section) {
+                    cancelAllProxyTests()
+                }
                 _state.update { it.copy(desktopSection = action.section) }
             }
 
@@ -1499,48 +1884,54 @@ class TweaksViewModel(
 
             TweaksAction.OnMasterProxyTest -> {
                 val form = _state.value.masterProxyForm
-                if (form.isTestInProgress) return
+                if (form.isTestInProgress || masterProxyTestJob?.isActive == true) return
                 val config = buildMasterProxyConfigForTest() ?: return
                 _state.update {
                     it.copy(masterProxyForm = it.masterProxyForm.copy(isTestInProgress = true))
                 }
-                viewModelScope.launch {
-                    val results =
-                        try {
-                            kotlinx.coroutines.coroutineScope {
-                                val search =
-                                    async {
-                                        runProbe(config, "https://api.github.com/zen")
-                                    }
-                                val download =
-                                    async {
-                                        runProbe(config, "https://github.com/robots.txt")
-                                    }
-                                val translation =
-                                    async {
-                                        runProbe(config, "https://translate.disroot.org")
-                                    }
-                                Triple(search.await(), download.await(), translation.await())
+                lateinit var testJob: Job
+                testJob =
+                    viewModelScope.launch {
+                        val results =
+                            try {
+                                kotlinx.coroutines.coroutineScope {
+                                    val search =
+                                        async {
+                                            runProbe(config, "https://api.github.com/zen")
+                                        }
+                                    val download =
+                                        async {
+                                            runProbe(config, "https://github.com/robots.txt")
+                                        }
+                                    val translation =
+                                        async {
+                                            runProbe(config, "https://translate.disroot.org")
+                                        }
+                                    Triple(search.await(), download.await(), translation.await())
+                                }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (_: Exception) {
+                                Triple<Long?, Long?, Long?>(null, null, null)
+                            } finally {
+                                if (masterProxyTestJob === testJob) {
+                                    masterProxyTestJob = null
+                                }
+                                _state.update {
+                                    it.copy(
+                                        masterProxyForm = it.masterProxyForm.copy(isTestInProgress = false),
+                                    )
+                                }
                             }
-                        } catch (e: CancellationException) {
-                            throw e
-                        } catch (_: Exception) {
-                            Triple<Long?, Long?, Long?>(null, null, null)
-                        } finally {
-                            _state.update {
-                                it.copy(
-                                    masterProxyForm = it.masterProxyForm.copy(isTestInProgress = false),
-                                )
-                            }
-                        }
-                    _events.send(
-                        TweaksEvent.OnMasterProxyTestResult(
-                            searchMs = results.first,
-                            downloadMs = results.second,
-                            translationMs = results.third,
-                        ),
-                    )
-                }
+                        _events.send(
+                            TweaksEvent.OnMasterProxyTestResult(
+                                searchMs = results.first,
+                                downloadMs = results.second,
+                                translationMs = results.third,
+                            ),
+                        )
+                    }
+                masterProxyTestJob = testJob
             }
 
             TweaksAction.OnClearSeenHistoryRequest -> {
@@ -1587,7 +1978,85 @@ class TweaksViewModel(
             TweaksAction.OnShareDiagnosticLogs -> {
                 viewModelScope.launch { shareDiagnostics() }
             }
+
+            TweaksAction.OnResetNetworkSoftState -> {
+                viewModelScope.launch { updateTasks.resetSoftState() }
+            }
+
+            TweaksAction.OnDownloadDirectoryPickRequested -> {
+                // Handled by the platform picker in the UI.
+            }
+
+            is TweaksAction.OnDownloadDirectoryPicked -> {
+                setDownloadDirectory(action.path)
+            }
+
+            TweaksAction.OnResetDownloadDirectory -> {
+                resetDownloadDirectory()
+            }
+
+            TweaksAction.OnExitInternalDownloadFallback -> {
+                exitInternalDownloadFallback()
+            }
+
+            TweaksAction.OnRefreshDownloadDirectoryStatus -> {
+                refreshDownloadDirectoryStatus()
+            }
+
+            TweaksAction.OnDismissDownloadDirectoryError -> {
+                _state.update { it.copy(downloadDirectoryError = null) }
+            }
+
+            TweaksAction.OnArchiveDestinationPickRequested -> {
+                // Handled by the platform picker in the UI.
+            }
+
+            is TweaksAction.OnArchiveDestinationPicked -> {
+                setArchiveDestination(action.uri)
+            }
+
+            TweaksAction.OnClearArchiveDestination -> {
+                setArchiveDestination(null)
+            }
+
+            TweaksAction.OnExportCompletedDownloads -> {
+                exportCompletedDownloads()
+            }
+
+            TweaksAction.OnPickDownloadDirectory -> {
+                pickDownloadDirectory()
+            }
+
+            TweaksAction.OnResetArchiveDirectory -> {
+                viewModelScope.launch { tweaksRepository.setDownloadDirectory(null) }
+            }
         }
+    }
+
+    private fun cancelMasterProxyTest() {
+        masterProxyTestJob?.cancel()
+        masterProxyTestJob = null
+        _state.update {
+            it.copy(masterProxyForm = it.masterProxyForm.copy(isTestInProgress = false))
+        }
+    }
+
+    private fun cancelScopeProxyTest(scope: ProxyScope) {
+        scopeProxyTestJobs.remove(scope)?.cancel()
+        mutateFormUi(scope) { it.copy(isTestInProgress = false) }
+    }
+
+    private fun cancelAllProxyTests() {
+        cancelMasterProxyTest()
+        val activeScopes = scopeProxyTestJobs.keys.toList()
+        for (scope in activeScopes) {
+            cancelScopeProxyTest(scope)
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        cancelAllProxyTests()
     }
 
     @Suppress("TooGenericExceptionCaught")
@@ -1872,6 +2341,10 @@ class TweaksViewModel(
 
             ProxyTestOutcome.Failure.ProxyAuthRequired -> {
                 TweaksEvent.OnProxyTestError(getString(Res.string.proxy_test_error_auth_required))
+            }
+
+            ProxyTestOutcome.Failure.LocalNetworkDenied -> {
+                TweaksEvent.OnProxyTestError(getString(Res.string.local_network_access_denied))
             }
 
             is ProxyTestOutcome.Failure.UnexpectedResponse -> {

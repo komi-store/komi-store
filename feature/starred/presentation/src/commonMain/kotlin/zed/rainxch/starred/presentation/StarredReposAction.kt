@@ -16,6 +16,8 @@ sealed interface StarredReposAction {
 
     data object OnToggleShowAllStarred : StarredReposAction
 
+    data object OnLoadMore : StarredReposAction
+
     data class OnRepositoryClick(
         val repository: StarredRepositoryUi,
     ) : StarredReposAction

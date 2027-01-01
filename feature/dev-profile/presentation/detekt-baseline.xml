@@ -4,7 +4,6 @@
   <CurrentIssues>
     <ID>CyclomaticComplexMethod:DeveloperRepoItem.kt$@OptIn(ExperimentalLayoutApi::class) @Composable fun DeveloperRepoItem( repository: DeveloperRepository, onItemClick: () -&gt; Unit, onToggleFavorite: () -&gt; Unit, modifier: Modifier = Modifier, )</ID>
     <ID>LongMethod:DeveloperProfileViewModel.kt$DeveloperProfileViewModel$fun onAction(action: DeveloperProfileAction)</ID>
-    <ID>LongMethod:DeveloperProfileViewModel.kt$DeveloperProfileViewModel$private fun loadDeveloperData()</ID>
     <ID>MagicNumber:ContributionCalendar.kt$100</ID>
     <ID>MagicNumber:ContributionCalendar.kt$12</ID>
     <ID>MagicNumber:ContributionCalendar.kt$13</ID>
@@ -15,5 +14,6 @@
     <ID>MagicNumber:ContributionCalendar.kt$7</ID>
     <ID>ReturnCount:ContributionCalendar.kt$private fun dateToDayOfWeek(iso: String): Int</ID>
     <ID>TooGenericExceptionCaught:DeveloperProfileViewModel.kt$DeveloperProfileViewModel$e: Exception</ID>
+    <ID>TooManyFunctions:DeveloperProfileViewModel.kt$DeveloperProfileViewModel : ViewModel</ID>
   </CurrentIssues>
 </SmellBaseline>

@@ -6,7 +6,6 @@ kotlin {
     sourceSets {
         commonMain {
             dependencies {
-                implementation(libs.kotlin.stdlib)
                 implementation(libs.kotlinx.coroutines.core)
 
                 implementation(projects.core.domain)
@@ -16,6 +15,13 @@ kotlin {
                 implementation(libs.bundles.ktor.common)
                 implementation(libs.bundles.koin.common)
                 implementation(libs.kotlinx.serialization.json)
+            }
+        }
+
+        jvmTest {
+            dependencies {
+                implementation(kotlin("test"))
+                implementation(libs.ktor.client.mock)
             }
         }
     }

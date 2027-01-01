@@ -1,0 +1,27 @@
+<resources>
+    <string name="tweaks_download_directory_title">Cartella di download</string>
+    <string name="tweaks_download_directory_effective">Attuale: %1$s</string>
+    <string name="tweaks_download_directory_configured">Personalizzata: %1$s</string>
+    <string name="tweaks_download_directory_default">Viene usata la cartella predefinita</string>
+    <string name="tweaks_download_directory_custom">Viene usata la tua cartella personalizzata</string>
+    <string name="tweaks_download_directory_internal_fallback">Viene usata la cartella interna di compatibilità</string>
+    <string name="tweaks_download_directory_fallback_reason">Si è tornati alla cartella predefinita. Motivo: %1$s</string>
+    <string name="tweaks_download_directory_choose">Scegli cartella</string>
+    <string name="tweaks_download_directory_reset">Ripristina predefinita</string>
+    <string name="tweaks_download_directory_exit_fallback">Esci dalla cartella interna</string>
+    <string name="tweaks_download_directory_invalid">Questa cartella non può essere usata per i download. Scegli una cartella locale scrivibile.</string>
+    <string name="tweaks_download_directory_not_writable">Questa cartella non esiste o non è scrivibile.</string>
+    <string name="tweaks_download_directory_save_failed">Impossibile salvare la cartella di download. Riprova.</string>
+    <string name="tweaks_archive_destination_title">Copia i download in una cartella</string>
+    <string name="tweaks_archive_destination_body">Scegli una cartella, poi tocca Copia ora.</string>
+    <string name="tweaks_archive_destination_none">Nessuna cartella scelta</string>
+    <string name="tweaks_archive_destination_selected">Cartella: %1$s</string>
+    <string name="tweaks_archive_destination_choose">Scegli cartella</string>
+    <string name="tweaks_archive_destination_clear">Rimuovi</string>
+    <string name="tweaks_archive_destination_export">Copia ora</string>
+    <string name="tweaks_archive_destination_exporting">Copia in corso…</string>
+    <string name="tweaks_archive_destination_invalid">Questa cartella non può essere usata. Scegline un'altra.</string>
+    <string name="tweaks_archive_destination_export_done">Download copiati: %1$d.</string>
+    <string name="tweaks_archive_destination_export_failed">Impossibile copiare i download. Riprova.</string>
+    <string name="tweaks_archive_destination_no_downloads">Nessun download completato da copiare.</string>
+</resources>

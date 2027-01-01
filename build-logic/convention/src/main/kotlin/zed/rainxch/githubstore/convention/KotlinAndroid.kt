@@ -4,19 +4,29 @@ import com.android.build.api.dsl.CommonExtension
 import com.android.build.api.dsl.Lint
 import org.gradle.api.JavaVersion
 import org.gradle.api.Project
-import org.gradle.kotlin.dsl.dependencies
 import org.gradle.kotlin.dsl.withType
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 internal fun Project.configureKotlinAndroid(commonExtension: CommonExtension) {
     with(commonExtension) {
-        compileSdk =
-            libs
-                .findVersion("projectCompileSdkVersion")
-                .get()
-                .toString()
-                .toInt()
+        compileSdk {
+            version =
+                release(
+                    libs
+                        .findVersion("projectCompileSdkVersion")
+                        .get()
+                        .toString()
+                        .toInt(),
+                ) {
+                    minorApiLevel =
+                        libs
+                            .findVersion("projectCompileSdkMinorVersion")
+                            .get()
+                            .toString()
+                            .toInt()
+                }
+        }
 
         defaultConfig.minSdk =
             libs
@@ -27,15 +37,10 @@ internal fun Project.configureKotlinAndroid(commonExtension: CommonExtension) {
 
         compileOptions.sourceCompatibility = JavaVersion.VERSION_17
         compileOptions.targetCompatibility = JavaVersion.VERSION_17
-        compileOptions.isCoreLibraryDesugaringEnabled = true
 
         configureLint(lint)
 
         configureKotlin()
-
-        dependencies {
-            "coreLibraryDesugaring"(libs.findLibrary("android-desugarJdkLibs").get())
-        }
     }
 }
 

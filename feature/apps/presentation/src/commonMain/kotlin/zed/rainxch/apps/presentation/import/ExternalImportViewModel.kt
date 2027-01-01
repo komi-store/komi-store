@@ -8,6 +8,7 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.collections.immutable.toPersistentList
 import kotlinx.collections.immutable.toPersistentSet
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,6 +31,8 @@ import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.installation.DeviceApp
 import zed.rainxch.core.domain.model.repository.RepositorySource
 import zed.rainxch.core.domain.repository.ExternalImportRepository
+import zed.rainxch.core.domain.repository.ExternalMatchSession
+import zed.rainxch.core.domain.repository.ExternalMatchSessionStatus
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.system.ExternalAppCandidate
@@ -39,6 +42,7 @@ import zed.rainxch.core.domain.system.RepoMatchResult
 import zed.rainxch.core.domain.system.RepoMatchSource
 import zed.rainxch.core.domain.system.RepoMatchSuggestion
 import zed.rainxch.core.domain.utils.RepositoryUrlParser
+import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.external_import_error_link_failed
 import zed.rainxch.githubstore.core.presentation.res.external_import_error_link_network
@@ -53,6 +57,7 @@ import zed.rainxch.githubstore.core.presentation.res.external_import_search_erro
 import zed.rainxch.githubstore.core.presentation.res.external_import_undo_failed
 import zed.rainxch.githubstore.core.presentation.res.external_import_undo_linked
 import zed.rainxch.githubstore.core.presentation.res.external_import_undo_skipped
+import kotlin.time.Clock
 
 class ExternalImportViewModel(
     private val externalImportRepository: ExternalImportRepository,
@@ -60,6 +65,7 @@ class ExternalImportViewModel(
     private val installedAppsRepository: InstalledAppsRepository,
     private val logger: KomiStoreLogger,
     private val tweaksRepository: TweaksRepository,
+    private val appScope: CoroutineScope? = null,
 ) : ViewModel() {
     private var candidatesByPackage: Map<String, ExternalAppCandidate> = emptyMap()
 
@@ -72,6 +78,7 @@ class ExternalImportViewModel(
     private var scanJob: Job? = null
     private var searchJob: Job? = null
     private var pendingUndo: PendingUndo? = null
+    private val removedDuringWaiting = mutableSetOf<String>()
 
     private val _state = MutableStateFlow(ExternalImportState())
     val state =
@@ -90,6 +97,18 @@ class ExternalImportViewModel(
 
     private val _events = Channel<ExternalImportEvent>(capacity = Channel.BUFFERED)
     val events = _events.receiveAsFlow()
+
+    init {
+        val sessionFlow =
+            runCatching { externalImportRepository.matchSession }.getOrNull()
+        if (sessionFlow != null) {
+            viewModelScope.launch {
+                sessionFlow.collect { session ->
+                    syncMatchSession(session)
+                }
+            }
+        }
+    }
 
     fun onAction(action: ExternalImportAction) {
         when (action) {
@@ -164,9 +183,7 @@ class ExternalImportViewModel(
             }
 
             ExternalImportAction.OnExit -> {
-                viewModelScope.launch {
-                    _events.send(ExternalImportEvent.NavigateBack)
-                }
+                closeMatchSessionAndSend(ExternalImportEvent.NavigateBack)
             }
 
             ExternalImportAction.OnDismissCompletionToast -> {
@@ -182,8 +199,128 @@ class ExternalImportViewModel(
             }
 
             ExternalImportAction.OnAddManually -> {
+                closeMatchSessionAndSend(ExternalImportEvent.NavigateBackAndOpenManualLink)
+            }
+
+            ExternalImportAction.OnRetryMatchSession -> {
                 viewModelScope.launch {
-                    _events.send(ExternalImportEvent.NavigateBackAndOpenManualLink)
+                    try {
+                        externalImportRepository.retryMatchSession()
+                        _state.update {
+                            it.copy(
+                                isWaitingForNetwork = true,
+                                waitingForNetworkCount = maxOf(it.waitingForNetworkCount, 1),
+                            )
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        logger.warn("Retry match session failed: ${e.message}")
+                        _events.send(
+                            ExternalImportEvent.ShowError(
+                                e.toLoadErrorMessage(Res.string.external_import_error_scan_failed_default),
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    private fun closeMatchSessionAndSend(event: ExternalImportEvent) {
+        // Closing the session hands its partial results to a running scan, which would still link them.
+        cancelScan()
+        viewModelScope.launch {
+            closeMatchSession()
+            _events.send(event)
+        }
+    }
+
+    private fun cancelScan() {
+        skipRevealJob?.cancel()
+        skipRevealJob = null
+        scanJob?.cancel()
+        scanJob = null
+    }
+
+    private suspend fun closeMatchSession() {
+        try {
+            externalImportRepository.closeMatchSession()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.warn("Closing match session failed: ${e.message}")
+        }
+    }
+
+    @Suppress("LongMethod")
+    private suspend fun syncMatchSession(session: ExternalMatchSession) {
+        if (session.candidates.isEmpty()) {
+            if (session.status == ExternalMatchSessionStatus.CLOSED ||
+                session.status == ExternalMatchSessionStatus.IDLE
+            ) {
+                if (_state.value.isWaitingForNetwork) {
+                    _state.update {
+                        it.copy(
+                            isWaitingForNetwork = false,
+                            waitingForNetworkCount = 0,
+                        )
+                    }
+                }
+            }
+            return
+        }
+        when (session.status) {
+            ExternalMatchSessionStatus.RUNNING -> {
+                if (_state.value.isWaitingForNetwork) {
+                    _state.update {
+                        it.copy(
+                            isWaitingForNetwork = false,
+                            waitingForNetworkCount = 0,
+                        )
+                    }
+                }
+            }
+
+            ExternalMatchSessionStatus.WAITING_FOR_NETWORK -> {
+                candidatesByPackage = candidatesByPackage + session.candidates.associateBy { it.packageName }
+                lastResolvedMatches =
+                    (
+                        lastResolvedMatches.associateBy { it.packageName } +
+                            session.results.associateBy { it.packageName }
+                    ).values.toList()
+                val matchesByPackage = lastResolvedMatches.associateBy { it.packageName }
+                val existingCards = _state.value.cards.associateBy { it.packageName }
+                val expectedPackages = candidatesByPackage.keys
+                val builtCards =
+                    candidatesByPackage.values
+                        .filter { it.packageName !in removedDuringWaiting }
+                        .mapNotNull { candidate ->
+                            existingCards[candidate.packageName] ?: buildCard(candidate, matchesByPackage[candidate.packageName])
+                        }.toImmutableList()
+                _state.update { current ->
+                    current.copy(
+                        isWaitingForNetwork = true,
+                        waitingForNetworkCount =
+                            session.pendingPackageNames.size.takeIf { it > 0 }
+                                ?: (expectedPackages.size - session.results.size).coerceAtLeast(0),
+                        totalCandidates = maxOf(current.totalCandidates, expectedPackages.size),
+                        cards = builtCards,
+                    )
+                }
+            }
+
+            ExternalMatchSessionStatus.COMPLETED,
+            ExternalMatchSessionStatus.CLOSED,
+            ExternalMatchSessionStatus.IDLE,
+            -> {
+                if (_state.value.isWaitingForNetwork) {
+                    _state.update {
+                        it.copy(
+                            isWaitingForNetwork = false,
+                            waitingForNetworkCount = 0,
+                        )
+                    }
                 }
             }
         }
@@ -216,6 +353,10 @@ class ExternalImportViewModel(
         if (!force && _state.value.phase != ImportPhase.Idle) return
         if (scanJob?.isActive == true) return
 
+        candidatesByPackage = emptyMap()
+        lastResolvedMatches = emptyList()
+        removedDuringWaiting.clear()
+
         skipRevealJob?.cancel()
         skipRevealJob =
             viewModelScope.launch {
@@ -229,14 +370,16 @@ class ExternalImportViewModel(
                         it.copy(
                             phase = ImportPhase.Scanning,
                             errorMessage = null,
-                            scanStartedAtMs = System.currentTimeMillis(),
+                            scanStartedAtMs = Clock.System.now().toEpochMilliseconds(),
                             isSkipAvailable = false,
+                            isWaitingForNetwork = false,
+                            waitingForNetworkCount = 0,
                         )
                     }
 
-                    externalImportRepository.runFullScan(includeUnverified = true)
+                    val removed = externalImportRepository.runFullScan(includeUnverified = true).removedCandidates
 
-                    val candidates = externalImportRepository.pendingCandidatesFlow().first()
+                    val candidates = externalImportRepository.pendingCandidatesFlow().first() + removed
                     candidatesByPackage = candidates.associateBy { it.packageName }
 
                     _state.update {
@@ -246,9 +389,11 @@ class ExternalImportViewModel(
                         )
                     }
 
-                    val matches = externalImportRepository.resolveMatches(candidates)
+                    val matches = externalImportRepository.startMatchSession(candidates)
                     lastResolvedMatches = matches
-                    val autoLinked = autoMaterialize(matches)
+                    // What the user took out of the Library comes back only when they pick it.
+                    val removedPackages = removed.map { it.packageName }.toSet()
+                    val autoLinked = autoMaterialize(matches.filterNot { it.packageName in removedPackages })
                     val autoLinkedPackages = autoLinked.toSet()
 
                     val reviewCandidates =
@@ -280,6 +425,8 @@ class ExternalImportViewModel(
                                 autoLinkedLabels = autoLinkedLabels.toPersistentList(),
                                 scanStartedAtMs = null,
                                 isSkipAvailable = false,
+                                isWaitingForNetwork = false,
+                                waitingForNetworkCount = 0,
                             )
                         }
                     } else if (cards.isEmpty()) {
@@ -291,6 +438,8 @@ class ExternalImportViewModel(
                                 showCompletionToast = true,
                                 scanStartedAtMs = null,
                                 isSkipAvailable = false,
+                                isWaitingForNetwork = false,
+                                waitingForNetworkCount = 0,
                                 confettiPlayCount = it.confettiPlayCount + 1,
                             )
                         }
@@ -302,6 +451,8 @@ class ExternalImportViewModel(
                                 autoImported = 0,
                                 scanStartedAtMs = null,
                                 isSkipAvailable = false,
+                                isWaitingForNetwork = false,
+                                waitingForNetworkCount = 0,
                             )
                         }
                     }
@@ -309,19 +460,18 @@ class ExternalImportViewModel(
                     throw e
                 } catch (e: Exception) {
                     logger.error("External import scan failed: ${e.message}")
+                    val message = e.toLoadErrorMessage(Res.string.external_import_error_scan_failed_default)
                     _state.update {
                         it.copy(
                             phase = ImportPhase.Idle,
-                            errorMessage = e.message,
+                            errorMessage = message,
                             scanStartedAtMs = null,
                             isSkipAvailable = false,
+                            isWaitingForNetwork = false,
+                            waitingForNetworkCount = 0,
                         )
                     }
-                    _events.send(
-                        ExternalImportEvent.ShowError(
-                            e.message ?: getString(Res.string.external_import_error_scan_failed_default),
-                        ),
-                    )
+                    _events.send(ExternalImportEvent.ShowError(message))
                 } finally {
                     skipRevealJob?.cancel()
                     skipRevealJob = null
@@ -330,16 +480,14 @@ class ExternalImportViewModel(
     }
 
     private fun skipLongScan() {
-        val active = scanJob ?: return
-        if (!active.isActive) return
-        scanJob = null
-        skipRevealJob?.cancel()
-        skipRevealJob = null
-        active.cancel()
+        if (scanJob?.isActive != true) return
+        cancelScan()
 
         val partialCandidates = candidatesByPackage.values.toList()
-        val partialMatchesByPkg = lastResolvedMatches.associateBy { it.packageName }
+        val partialMatchesByPkg =
+            (lastResolvedMatches + externalImportRepository.matchSession.value.results).associateBy { it.packageName }
         viewModelScope.launch {
+            closeMatchSession()
             val cards =
                 partialCandidates
                     .mapNotNull { candidate ->
@@ -354,6 +502,8 @@ class ExternalImportViewModel(
                     scanStartedAtMs = null,
                     isSkipAvailable = false,
                     errorMessage = null,
+                    isWaitingForNetwork = false,
+                    waitingForNetworkCount = 0,
                 )
             }
         }
@@ -365,8 +515,7 @@ class ExternalImportViewModel(
     ): CandidateUi? {
         val suggestionsDomain = match?.suggestions.orEmpty()
         val top = suggestionsDomain.maxByOrNull { it.confidence }
-        val preselected =
-            if (top != null && top.confidence in PRESELECT_MIN..PRESELECT_MAX) top.toUi() else null
+        val preselected = top?.takeIf { it.confidence >= PRESELECT_MIN }?.toUi()
 
         return CandidateUi(
             packageName = candidate.packageName,
@@ -437,7 +586,7 @@ class ExternalImportViewModel(
                 }
 
                 val result =
-                    runCatching { externalImportRepository.searchRepos(query) }
+                    runCatching { externalImportRepository.searchRepos(query, userInitiated = true) }
                         .getOrElse { e ->
                             if (e is CancellationException) throw e
                             Result.failure(e)
@@ -460,14 +609,14 @@ class ExternalImportViewModel(
                     onFailure = { e ->
                         if (e is CancellationException) throw e
                         logger.error("Search override failed for '$query': ${e.message}")
-                        val fallback = getString(Res.string.external_import_search_error_default)
+                        val message = e.toLoadErrorMessage(Res.string.external_import_search_error_default)
                         _state.update {
                             if (it.activeSearchPackage != packageName) {
                                 it
                             } else {
                                 it.copy(
                                     isSearching = false,
-                                    searchError = e.message ?: fallback,
+                                    searchError = message,
                                     searchResults = persistentListOf(),
                                 )
                             }
@@ -927,6 +1076,7 @@ class ExternalImportViewModel(
         packageName: String,
         tally: (ExternalImportState) -> ExternalImportState,
     ) {
+        removedDuringWaiting += packageName
         _state.update { current ->
             val newCards = current.cards.filterNot { it.packageName == packageName }.toImmutableList()
             val tallied =
@@ -995,8 +1145,15 @@ class ExternalImportViewModel(
     companion object {
         private const val AUTO_LINK_THRESHOLD = 0.85
         private const val PRESELECT_MIN = 0.5
-        private const val PRESELECT_MAX = 0.85
 
         private const val SKIP_REVEAL_DELAY_MS = 5_000L
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        scanJob?.cancel()
+        searchJob?.cancel()
+        val scope = appScope ?: return
+        scope.launch { closeMatchSession() }
     }
 }

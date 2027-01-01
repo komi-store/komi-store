@@ -9,6 +9,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.time.OffsetDateTime
 import java.time.format.DateTimeFormatter
+import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 
 internal class KermitDiagnosticLogWriter(
@@ -59,6 +60,19 @@ internal class KermitDiagnosticLogWriter(
         }
     }
 
+    // Reads on the writing thread, so everything logged before is in the text.
+    fun read(): String =
+        executor
+            .submit(Callable { runCatching { logFile.readText() }.getOrDefault("") })
+            .get()
+
+    fun clear() {
+        executor.execute {
+            closeStream()
+            val _ = logFile.delete()
+        }
+    }
+
     private fun append(record: LogRecord) {
         val output = ensureStream()
         if (output != null) {
@@ -106,21 +120,22 @@ internal class KermitDiagnosticLogWriter(
 
     private fun trim() {
         closeStream()
-        runCatching {
-            val content = logFile.readText()
-            val trimmed =
-                DiagnosticLogRing.trimOldest(
-                    content = content,
-                    maxBytes = MAX_BYTES.toInt(),
-                    targetBytes = TRIM_TARGET_BYTES,
-                )
-            logFile.writeText(trimmed)
-            bytesWritten = logFile.length()
-        }
+        val _ =
+            runCatching {
+                val content = logFile.readText()
+                val trimmed =
+                    DiagnosticLogRing.trimOldest(
+                        content = content,
+                        maxBytes = MAX_BYTES.toInt(),
+                        targetBytes = TRIM_TARGET_BYTES,
+                    )
+                logFile.writeText(trimmed)
+                bytesWritten = logFile.length()
+            }
     }
 
     private fun closeStream() {
-        runCatching { stream?.close() }
+        val _ = runCatching { stream?.close() }
         stream = null
     }
 

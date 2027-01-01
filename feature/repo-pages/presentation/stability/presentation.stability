@@ -28,13 +28,15 @@ public fun zed.rainxch.repopages.presentation.components.RepoPagesEmpty(message:
     - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
-public fun zed.rainxch.repopages.presentation.components.RepoPagesError(message: kotlin.String, onRetry: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+public fun zed.rainxch.repopages.presentation.components.RepoPagesError(message: kotlin.String, onRetry: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier, isAuthRequired: kotlin.Boolean, onSignIn: kotlin.Function0<kotlin.Unit>?): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - message: STABLE (String is immutable)
     - onRetry: STABLE (function type)
     - modifier: STABLE (marked @Stable or @Immutable)
+    - isAuthRequired: STABLE (primitive type)
+    - onSignIn: STABLE (function type)
 
 @Composable
 public fun zed.rainxch.repopages.presentation.components.RepoPagesLoading(modifier: androidx.compose.ui.Modifier): kotlin.Unit
@@ -50,6 +52,15 @@ public fun zed.rainxch.repopages.presentation.components.RepoPagesTopBar(title: 
   params:
     - title: STABLE (String is immutable)
     - onBack: STABLE (function type)
+
+@Composable
+internal fun zed.rainxch.repopages.presentation.components.issueByline(authorLogin: kotlin.String, createdAt: kotlin.String, issueNumber: kotlin.Int?): kotlin.String
+  skippable: false
+  restartable: false
+  params:
+    - authorLogin: STABLE (String is immutable)
+    - createdAt: STABLE (String is immutable)
+    - issueNumber: STABLE (class with no mutable properties)
 
 @Composable
 private fun zed.rainxch.repopages.presentation.issuedetail.CommentCard(comment: zed.rainxch.repopages.domain.model.IssueComment, isReacting: kotlin.Boolean, onReact: kotlin.Function0<kotlin.Unit>): kotlin.Unit
@@ -84,21 +95,23 @@ private fun zed.rainxch.repopages.presentation.issuedetail.IssueDetailContent(de
     - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
-public fun zed.rainxch.repopages.presentation.issuedetail.IssueDetailRoot(onNavigateBack: kotlin.Function0<kotlin.Unit>, viewModel: zed.rainxch.repopages.presentation.issuedetail.IssueDetailViewModel): kotlin.Unit
+public fun zed.rainxch.repopages.presentation.issuedetail.IssueDetailRoot(onNavigateBack: kotlin.Function0<kotlin.Unit>, viewModel: zed.rainxch.repopages.presentation.issuedetail.IssueDetailViewModel, onNavigateToAuthentication: kotlin.Function0<kotlin.Unit>?): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - onNavigateBack: STABLE (function type)
     - viewModel: UNSTABLE (has mutable properties or unstable members)
+    - onNavigateToAuthentication: STABLE (function type)
 
 @Composable
-private fun zed.rainxch.repopages.presentation.issuedetail.IssueDetailScreen(state: zed.rainxch.repopages.presentation.issuedetail.IssueDetailUiState, toastState: zed.rainxch.core.presentation.components.overlays.KomiToastState, onAction: kotlin.Function1<zed.rainxch.repopages.presentation.issuedetail.IssueDetailAction, kotlin.Unit>): kotlin.Unit
+private fun zed.rainxch.repopages.presentation.issuedetail.IssueDetailScreen(state: zed.rainxch.repopages.presentation.issuedetail.IssueDetailUiState, toastState: zed.rainxch.core.presentation.components.overlays.KomiToastState, onAction: kotlin.Function1<zed.rainxch.repopages.presentation.issuedetail.IssueDetailAction, kotlin.Unit>, onNavigateToAuthentication: kotlin.Function0<kotlin.Unit>?): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - state: UNSTABLE (has mutable properties or unstable members)
     - toastState: STABLE (marked @Stable or @Immutable)
     - onAction: STABLE (function type)
+    - onNavigateToAuthentication: STABLE (function type)
 
 @Composable
 private fun zed.rainxch.repopages.presentation.issuedetail.ThumbChip(count: kotlin.Int, enabled: kotlin.Boolean, onClick: kotlin.Function0<kotlin.Unit>): kotlin.Unit
@@ -127,22 +140,24 @@ private fun zed.rainxch.repopages.presentation.issues.IssuesList(state: zed.rain
     - onOpenIssue: STABLE (function type)
 
 @Composable
-public fun zed.rainxch.repopages.presentation.issues.IssuesRoot(onNavigateBack: kotlin.Function0<kotlin.Unit>, onOpenIssue: kotlin.Function1<@[ParameterName(name = \, viewModel: zed.rainxch.repopages.presentation.issues.IssuesViewModel): kotlin.Unit
+public fun zed.rainxch.repopages.presentation.issues.IssuesRoot(onNavigateBack: kotlin.Function0<kotlin.Unit>, onOpenIssue: kotlin.Function1<@[ParameterName(name = \, viewModel: zed.rainxch.repopages.presentation.issues.IssuesViewModel, onNavigateToAuthentication: kotlin.Function0<kotlin.Unit>?): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - onNavigateBack: STABLE (function type)
     - onOpenIssue: STABLE (function type)
     - viewModel: UNSTABLE (has mutable properties or unstable members)
+    - onNavigateToAuthentication: STABLE (function type)
 
 @Composable
-private fun zed.rainxch.repopages.presentation.issues.IssuesScreen(state: zed.rainxch.repopages.presentation.issues.IssuesUiState, toastState: zed.rainxch.core.presentation.components.overlays.KomiToastState, onAction: kotlin.Function1<zed.rainxch.repopages.presentation.issues.IssuesAction, kotlin.Unit>): kotlin.Unit
+private fun zed.rainxch.repopages.presentation.issues.IssuesScreen(state: zed.rainxch.repopages.presentation.issues.IssuesUiState, toastState: zed.rainxch.core.presentation.components.overlays.KomiToastState, onAction: kotlin.Function1<zed.rainxch.repopages.presentation.issues.IssuesAction, kotlin.Unit>, onNavigateToAuthentication: kotlin.Function0<kotlin.Unit>?): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - state: UNKNOWN (interface or non-final class; concrete implementation unknown)
     - toastState: STABLE (marked @Stable or @Immutable)
     - onAction: STABLE (function type)
+    - onNavigateToAuthentication: STABLE (function type)
 
 @Composable
 private fun zed.rainxch.repopages.presentation.issues.NewIssueSheet(state: zed.rainxch.repopages.presentation.issues.IssuesUiState, onDismiss: kotlin.Function0<kotlin.Unit>, onTitleChange: kotlin.Function1<kotlin.String, kotlin.Unit>, onBodyChange: kotlin.Function1<kotlin.String, kotlin.Unit>, onSubmit: kotlin.Function0<kotlin.Unit>): kotlin.Unit
@@ -173,21 +188,23 @@ private fun zed.rainxch.repopages.presentation.pulls.PullsList(state: zed.rainxc
     - onOpenPull: STABLE (function type)
 
 @Composable
-public fun zed.rainxch.repopages.presentation.pulls.PullsRoot(onNavigateBack: kotlin.Function0<kotlin.Unit>, onOpenPull: kotlin.Function1<@[ParameterName(name = \, viewModel: zed.rainxch.repopages.presentation.pulls.PullsViewModel): kotlin.Unit
+public fun zed.rainxch.repopages.presentation.pulls.PullsRoot(onNavigateBack: kotlin.Function0<kotlin.Unit>, onOpenPull: kotlin.Function1<@[ParameterName(name = \, viewModel: zed.rainxch.repopages.presentation.pulls.PullsViewModel, onNavigateToAuthentication: kotlin.Function0<kotlin.Unit>?): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - onNavigateBack: STABLE (function type)
     - onOpenPull: STABLE (function type)
     - viewModel: UNSTABLE (has mutable properties or unstable members)
+    - onNavigateToAuthentication: STABLE (function type)
 
 @Composable
-private fun zed.rainxch.repopages.presentation.pulls.PullsScreen(state: zed.rainxch.repopages.presentation.pulls.PullsUiState, onAction: kotlin.Function1<zed.rainxch.repopages.presentation.pulls.PullsAction, kotlin.Unit>): kotlin.Unit
+private fun zed.rainxch.repopages.presentation.pulls.PullsScreen(state: zed.rainxch.repopages.presentation.pulls.PullsUiState, onAction: kotlin.Function1<zed.rainxch.repopages.presentation.pulls.PullsAction, kotlin.Unit>, onNavigateToAuthentication: kotlin.Function0<kotlin.Unit>?): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - state: UNKNOWN (interface or non-final class; concrete implementation unknown)
     - onAction: STABLE (function type)
+    - onNavigateToAuthentication: STABLE (function type)
 
 @Composable
 private fun zed.rainxch.repopages.presentation.security.AdvisoryCard(advisory: zed.rainxch.repopages.domain.model.SecurityAdvisory): kotlin.Unit
@@ -212,20 +229,22 @@ private fun zed.rainxch.repopages.presentation.security.SecurityContent(overview
     - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
-public fun zed.rainxch.repopages.presentation.security.SecurityRoot(onNavigateBack: kotlin.Function0<kotlin.Unit>, viewModel: zed.rainxch.repopages.presentation.security.SecurityViewModel): kotlin.Unit
+public fun zed.rainxch.repopages.presentation.security.SecurityRoot(onNavigateBack: kotlin.Function0<kotlin.Unit>, viewModel: zed.rainxch.repopages.presentation.security.SecurityViewModel, onNavigateToAuthentication: kotlin.Function0<kotlin.Unit>?): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - onNavigateBack: STABLE (function type)
     - viewModel: UNSTABLE (has mutable properties or unstable members)
+    - onNavigateToAuthentication: STABLE (function type)
 
 @Composable
-private fun zed.rainxch.repopages.presentation.security.SecurityScreen(state: zed.rainxch.repopages.presentation.security.SecurityUiState, onAction: kotlin.Function1<zed.rainxch.repopages.presentation.security.SecurityAction, kotlin.Unit>): kotlin.Unit
+private fun zed.rainxch.repopages.presentation.security.SecurityScreen(state: zed.rainxch.repopages.presentation.security.SecurityUiState, onAction: kotlin.Function1<zed.rainxch.repopages.presentation.security.SecurityAction, kotlin.Unit>, onNavigateToAuthentication: kotlin.Function0<kotlin.Unit>?): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - state: UNSTABLE (has mutable properties or unstable members)
     - onAction: STABLE (function type)
+    - onNavigateToAuthentication: STABLE (function type)
 
 @Composable
 private fun zed.rainxch.repopages.presentation.security.SeverityBadge(severity: zed.rainxch.repopages.domain.model.AdvisorySeverity): kotlin.Unit

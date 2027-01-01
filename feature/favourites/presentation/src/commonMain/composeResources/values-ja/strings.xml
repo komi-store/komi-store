@@ -1,0 +1,4 @@
+<resources>
+    <string name="import_stars_load_more">さらに読み込む</string>
+    <string name="import_stars_load_more_failed">スター付きリポジトリをさらに読み込めませんでした。もう一度お試しください。</string>
+</resources>

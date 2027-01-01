@@ -3,9 +3,7 @@ package zed.rainxch.auth.data.crypto
 import java.security.MessageDigest
 import java.security.SecureRandom
 import kotlin.io.encoding.Base64
-import kotlin.io.encoding.ExperimentalEncodingApi
 
-@OptIn(ExperimentalEncodingApi::class)
 object PkceGenerator {
     private val secureRandom = SecureRandom()
     private val b64 = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)

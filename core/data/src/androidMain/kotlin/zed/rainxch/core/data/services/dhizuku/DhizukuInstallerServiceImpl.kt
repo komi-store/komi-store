@@ -8,10 +8,14 @@ import android.content.IntentFilter
 import android.content.pm.PackageInstaller
 import android.os.Build
 import android.os.ParcelFileDescriptor
-import java.util.UUID
+import androidx.core.app.PendingIntentCompat
+import androidx.core.content.ContextCompat
+import androidx.core.content.pm.PackageInfoCompat
+import zed.rainxch.core.data.services.getPackageInfoCompat
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.uuid.Uuid
 
 class DhizukuInstallerServiceImpl : IDhizukuInstallerService.Stub() {
     companion object {
@@ -93,7 +97,7 @@ class DhizukuInstallerServiceImpl : IDhizukuInstallerService.Stub() {
 
             val latch = CountDownLatch(1)
             val resultRef = AtomicInteger(STATUS_FAILURE)
-            val token = UUID.randomUUID().toString()
+            val token = Uuid.random().toString()
             val action = "$ACTION_INSTALL_RESULT.$token"
 
             receiver =
@@ -131,18 +135,15 @@ class DhizukuInstallerServiceImpl : IDhizukuInstallerService.Stub() {
                 }
             registerInternalReceiver(ctx, receiver, action)
 
-            val pendingFlags =
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-                } else {
-                    PendingIntent.FLAG_UPDATE_CURRENT
-                }
             val pendingIntent =
-                PendingIntent.getBroadcast(
-                    ctx,
-                    token.hashCode(),
-                    Intent(action).setPackage(ctx.packageName),
-                    pendingFlags,
+                checkNotNull(
+                    PendingIntentCompat.getBroadcast(
+                        ctx,
+                        token.hashCode(),
+                        Intent(action).setPackage(ctx.packageName),
+                        PendingIntent.FLAG_UPDATE_CURRENT,
+                        true,
+                    ),
                 )
 
             session.commit(pendingIntent.intentSender)
@@ -197,7 +198,7 @@ class DhizukuInstallerServiceImpl : IDhizukuInstallerService.Stub() {
         val installer = ctx.packageManager.packageInstaller
         val latch = CountDownLatch(1)
         val resultRef = AtomicInteger(STATUS_FAILURE)
-        val token = UUID.randomUUID().toString()
+        val token = Uuid.random().toString()
         val action = "$ACTION_UNINSTALL_RESULT.$token"
         var receiver: BroadcastReceiver? = null
 
@@ -221,18 +222,15 @@ class DhizukuInstallerServiceImpl : IDhizukuInstallerService.Stub() {
                 }
             registerInternalReceiver(ctx, receiver, action)
 
-            val pendingFlags =
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-                } else {
-                    PendingIntent.FLAG_UPDATE_CURRENT
-                }
             val pendingIntent =
-                PendingIntent.getBroadcast(
-                    ctx,
-                    token.hashCode(),
-                    Intent(action).setPackage(ctx.packageName),
-                    pendingFlags,
+                checkNotNull(
+                    PendingIntentCompat.getBroadcast(
+                        ctx,
+                        token.hashCode(),
+                        Intent(action).setPackage(ctx.packageName),
+                        PendingIntent.FLAG_UPDATE_CURRENT,
+                        true,
+                    ),
                 )
 
             installer.uninstall(packageName, pendingIntent.intentSender)
@@ -282,13 +280,7 @@ class DhizukuInstallerServiceImpl : IDhizukuInstallerService.Stub() {
                 ?: return false
         val info = packageInfoOrNull(ctx, targetPackage) ?: return false
         if (expectedVersionCode <= 0L) return true
-        val installedVersion =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                info.longVersionCode
-            } else {
-                @Suppress("DEPRECATION")
-                info.versionCode.toLong()
-            }
+        val installedVersion = PackageInfoCompat.getLongVersionCode(info)
         val matches = installedVersion >= expectedVersionCode
         if (!matches) {
             logW("installed $targetPackage@$installedVersion does not match expected@$expectedVersionCode")
@@ -306,7 +298,7 @@ class DhizukuInstallerServiceImpl : IDhizukuInstallerService.Stub() {
         packageName: String,
     ): android.content.pm.PackageInfo? =
         try {
-            ctx.packageManager.getPackageInfo(packageName, 0)
+            ctx.packageManager.getPackageInfoCompat(packageName, 0)
         } catch (_: android.content.pm.PackageManager.NameNotFoundException) {
             null
         } catch (e: Exception) {
@@ -335,11 +327,6 @@ class DhizukuInstallerServiceImpl : IDhizukuInstallerService.Stub() {
         receiver: BroadcastReceiver,
         action: String,
     ) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            ctx.registerReceiver(receiver, IntentFilter(action), Context.RECEIVER_NOT_EXPORTED)
-        } else {
-            @Suppress("UnspecifiedRegisterReceiverFlag")
-            ctx.registerReceiver(receiver, IntentFilter(action))
-        }
+        ContextCompat.registerReceiver(ctx, receiver, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 }

@@ -13,6 +13,7 @@ data class IssuesUiState(
     val page: Int = 1,
     val endReached: Boolean = false,
     val errorMessage: String? = null,
+    val isAuthRequired: Boolean = false,
     val isLoggedIn: Boolean = false,
     val showNewIssueSheet: Boolean = false,
     val newIssueTitle: String = "",

@@ -1,6 +1,8 @@
 package zed.rainxch.core.domain.repository
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
 import zed.rainxch.core.domain.model.announcement.AnnouncementCategory
 import zed.rainxch.core.domain.model.appearance.AccentId
 import zed.rainxch.core.domain.model.appearance.AppPersonality
@@ -60,6 +62,14 @@ interface TweaksRepository {
     fun getAutoUpdateEnabled(): Flow<Boolean>
 
     suspend fun setAutoUpdateEnabled(enabled: Boolean)
+
+    fun getDefaultInstallerAutoUpdateEnabled(): Flow<Boolean> = flowOf(false)
+
+    suspend fun setDefaultInstallerAutoUpdateEnabled(enabled: Boolean) = Unit
+
+    fun getAutoUpdateAllowMetered(): Flow<Boolean> = flowOf(false)
+
+    suspend fun setAutoUpdateAllowMetered(enabled: Boolean) = Unit
 
     fun getUpdateCheckEnabled(): Flow<Boolean>
 
@@ -161,6 +171,10 @@ interface TweaksRepository {
 
     suspend fun setShowAllPlatforms(enabled: Boolean)
 
+    fun getDetailAutoLoadSections(): Flow<Boolean>
+
+    suspend fun setDetailAutoLoadSections(enabled: Boolean)
+
     fun getRepoGridLayout(): Flow<Boolean>
 
     suspend fun setRepoGridLayout(enabled: Boolean)
@@ -192,6 +206,14 @@ interface TweaksRepository {
 
     suspend fun setAnnouncementsLastFetchedAt(epochMillis: Long)
 
+    fun getDiagnosticVisibleLevels(): Flow<Set<DiagnosticSeverity>>
+
+    suspend fun setDiagnosticVisibleLevels(levels: Set<DiagnosticSeverity>)
+
+    fun getDiagnosticCapacityMiB(): Flow<Long>
+
+    suspend fun setDiagnosticCapacityMiB(mebibytes: Long)
+
     fun getAppsSortRule(): Flow<String?>
 
     suspend fun setAppsSortRule(name: String)
@@ -209,7 +231,44 @@ interface TweaksRepository {
     suspend fun addCustomForgeHost(host: String)
 
     suspend fun removeCustomForgeHost(host: String)
+
+    // True when downloads had to move to the app-internal directory because the external default
+    // directory was repeatedly removed or made unwritable by the platform. The Tweaks UI can show
+    // this state and switch back once external storage behaves again.
+    fun getInternalDownloadFallbackActive(): Flow<Boolean> = flowOf(false)
+
+    suspend fun setInternalDownloadFallbackActive(active: Boolean) = Unit
+
+    // Custom live download directory (Issue #881). The value is a platform-selected descriptor:
+    // on Desktop it is an absolute local directory path; on Android only app-controlled File
+    // directories registered in the FileProvider roots are accepted, and SAF content:// URIs
+    // are handled separately through DownloadArchiveExporter.
+    fun getCustomDownloadDirectory(): Flow<String?> = flowOf(null)
+
+    fun getCustomDownloadDirectoryValue(): String? = null
+
+    suspend fun setCustomDownloadDirectory(path: String?) = Unit
+
+    suspend fun resetDownloadDirectoryToDefault() = Unit
+
+    fun getMaxConcurrentRequests(): Flow<Int> = flowOf(DEFAULT_MAX_CONCURRENT_REQUESTS)
+
+    suspend fun setMaxConcurrentRequests(count: Int) = Unit
+
+    // Desktop release-archive directory (#1400), kept distinct from live download staging above.
+    fun getDownloadDirectory(): Flow<String?> = flowOf(null)
+
+    suspend fun setDownloadDirectory(path: String?) = Unit
+
+    fun getDetailsSeedColorsEnabled(): Flow<Boolean> = flowOf(true)
+
+    suspend fun setDetailsSeedColorsEnabled(enabled: Boolean) = Unit
 }
 
 // Matches WindowManager.LayoutParams.preferredDisplayModeId: 0 leaves the system in charge.
 const val SYSTEM_DEFAULT_DISPLAY_MODE_ID = 0
+
+// With a limit of 1, a running download would block every other request.
+const val MIN_CONCURRENT_REQUESTS = 2
+const val MAX_CONCURRENT_REQUESTS = 32
+const val DEFAULT_MAX_CONCURRENT_REQUESTS = 12

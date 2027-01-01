@@ -14,6 +14,8 @@ sealed interface ProxyTestOutcome {
 
         data object ProxyAuthRequired : Failure
 
+        data object LocalNetworkDenied : Failure
+
         data class UnexpectedResponse(
             val statusCode: Int,
         ) : Failure

@@ -1,0 +1,27 @@
+<resources>
+    <string name="tweaks_download_directory_title">مجلد التنزيل</string>
+    <string name="tweaks_download_directory_effective">الحالي: %1$s</string>
+    <string name="tweaks_download_directory_configured">الإعداد المخصّص: %1$s</string>
+    <string name="tweaks_download_directory_default">يُستخدم المجلد الافتراضي</string>
+    <string name="tweaks_download_directory_custom">يُستخدم المجلد الذي اخترته</string>
+    <string name="tweaks_download_directory_internal_fallback">يُستخدم مجلد التوافق الداخلي</string>
+    <string name="tweaks_download_directory_fallback_reason">تم الرجوع إلى المجلد الافتراضي. السبب: %1$s</string>
+    <string name="tweaks_download_directory_choose">اختيار مجلد</string>
+    <string name="tweaks_download_directory_reset">استعادة الافتراضي</string>
+    <string name="tweaks_download_directory_exit_fallback">إيقاف استخدام المجلد الداخلي</string>
+    <string name="tweaks_download_directory_invalid">لا يمكن استخدام هذا المجلد للتنزيلات. اختر مجلدًا محليًا يمكن الكتابة فيه.</string>
+    <string name="tweaks_download_directory_not_writable">هذا المجلد غير موجود أو لا يمكن الكتابة فيه.</string>
+    <string name="tweaks_download_directory_save_failed">تعذّر حفظ مجلد التنزيل. حاول مرة أخرى.</string>
+    <string name="tweaks_archive_destination_title">نسخ التنزيلات إلى مجلد</string>
+    <string name="tweaks_archive_destination_body">اختر مجلدًا ثم اضغط على «نسخ الآن».</string>
+    <string name="tweaks_archive_destination_none">لم يتم اختيار مجلد</string>
+    <string name="tweaks_archive_destination_selected">المجلد: %1$s</string>
+    <string name="tweaks_archive_destination_choose">اختيار مجلد</string>
+    <string name="tweaks_archive_destination_clear">إلغاء الاختيار</string>
+    <string name="tweaks_archive_destination_export">نسخ الآن</string>
+    <string name="tweaks_archive_destination_exporting">جارٍ النسخ…</string>
+    <string name="tweaks_archive_destination_invalid">لا يمكن استخدام هذا المجلد. اختر مجلدًا آخر.</string>
+    <string name="tweaks_archive_destination_export_done">عدد التنزيلات المنسوخة: %1$d.</string>
+    <string name="tweaks_archive_destination_export_failed">تعذّر نسخ التنزيلات. حاول مرة أخرى.</string>
+    <string name="tweaks_archive_destination_no_downloads">لا توجد تنزيلات مكتملة لنسخها.</string>
+</resources>

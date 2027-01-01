@@ -1,13 +1,14 @@
 plugins {
     alias(libs.plugins.convention.kmp.library)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 kotlin {
     sourceSets {
         commonMain {
             dependencies {
-                implementation(libs.kotlin.stdlib)
                 implementation(libs.kotlinx.coroutines.core)
+                implementation(libs.kotlinx.serialization.json)
             }
         }
         commonTest {
@@ -17,7 +18,6 @@ kotlin {
         }
         jvmTest {
             dependencies {
-                implementation(kotlin("test"))
                 implementation(libs.kotlinx.coroutines.core)
             }
         }
