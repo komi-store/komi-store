@@ -20,7 +20,7 @@ Platform filter type is `DiscoveryPlatform` (core/domain).
 
 ## Navigation
 
-`GithubStoreGraph.SearchScreen(initialPlatform: String?)`. The name is parsed to `DiscoveryPlatform` and passed to the VM via `parametersOf`. No caller sets it today. On Desktop the VM follows the sidebar's `BrowseFilterStore.platform` instead (`observeBrowseFilter`).
+`GithubStoreGraph.SearchScreen(initialPlatform: String?, initialQuery: String?)`, both passed to the VM via `parametersOf`. `initialPlatform` is parsed to `DiscoveryPlatform`; no caller sets it today. `initialQuery` comes from `market://details` links for apps Komi doesn't track (composeApp's `MarketDetailsLink.kt`): it is in the first state, so the keyboard stays closed, runs at once and isn't added to the search history. On Desktop the VM follows the sidebar's `BrowseFilterStore.platform` instead (`observeBrowseFilter`).
 
 ## Notes
 

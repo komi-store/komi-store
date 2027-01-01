@@ -106,12 +106,11 @@
                     android:scheme="githubstore" />
             </intent-filter>
 
-            <!-- Store links (market://details?id=...) from launchers and other apps -->
+            <!-- Store links (market://details?id=...). Not BROWSABLE, so only launchers and apps can send them, not web pages. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
 
                 <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
 
                 <data
                     android:host="details"

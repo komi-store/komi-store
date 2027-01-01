@@ -49,6 +49,8 @@ object DeepLinkParser {
 
     private val PACKAGE_NAME_RE = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
 
+    private const val MAX_PACKAGE_NAME_LENGTH = 255
+
     fun parse(uri: String): DeepLinkDestination {
         return when {
             uri == "githubstore://home" || uri == "githubstore://home/" -> {
@@ -117,7 +119,7 @@ object DeepLinkParser {
 
             uri.startsWith("market://details?") -> {
                 extractQueryParam(uri, "id")
-                    ?.takeIf { PACKAGE_NAME_RE.matches(it) }
+                    ?.takeIf { it.length <= MAX_PACKAGE_NAME_LENGTH && PACKAGE_NAME_RE.matches(it) }
                     ?.let { DeepLinkDestination.MarketDetails(it) }
                     ?: DeepLinkDestination.None
             }

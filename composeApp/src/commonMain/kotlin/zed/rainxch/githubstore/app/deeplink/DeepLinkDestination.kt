@@ -34,7 +34,6 @@ sealed interface DeepLinkDestination {
 
     data object RecentlyViewed : DeepLinkDestination
 
-    /** market://details?id=<packageName>, as launchers and other apps send to an app store. */
     data class MarketDetails(
         val packageName: String,
     ) : DeepLinkDestination

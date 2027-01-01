@@ -122,6 +122,7 @@ val viewModelsModule =
                 userSessionRepository = get(),
                 browseFilterStore = get(),
                 initialPlatform = params.getOrNull<DiscoveryPlatform>(),
+                initialQuery = params.getOrNull<String>(),
                 gatewayStatusObserver = get(),
                 sceneRegistry = get(),
             )

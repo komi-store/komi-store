@@ -378,7 +378,7 @@ fun AppNavigation(
                                     stringResource(Res.string.adaptive_pick_repo_subtitle)
                                 val searchViewModel: SearchViewModel =
                                     koinViewModel {
-                                        parametersOf(initialPlatform)
+                                        parametersOf(initialPlatform, args.initialQuery)
                                     }
                                 CompositionLocalProvider(
                                     LocalSharedTransitionScope provides this@SharedTransitionLayout,

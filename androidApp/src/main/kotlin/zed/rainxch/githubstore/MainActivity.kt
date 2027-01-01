@@ -111,6 +111,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             App(
                 deepLinkUri = deepLinkUri,
+                onDeepLinkConsumed = { deepLinkUri = null },
                 onResolvedDarkTheme = { isDarkTheme ->
                     val barStyle =
                         if (isDarkTheme) {
