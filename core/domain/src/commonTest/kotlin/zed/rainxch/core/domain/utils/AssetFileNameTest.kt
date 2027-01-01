@@ -10,10 +10,11 @@ class AssetFileNameTest {
     fun a_download_is_told_apart_from_a_file_of_the_user() {
         val download = AssetFileName.scoped("TeamNewPipe", "NewPipe", "NewPipe_v0.29.1 (x64).exe")
 
-        assertTrue(AssetFileName.looksScoped(download), download)
-        assertTrue(AssetFileName.looksScoped("$download.part.meta"))
-        listOf("holiday.mp4", "IMG_2026_01.jpg", "my_notes.txt", "Tax return_2026_final.pdf").forEach {
-            assertFalse(AssetFileName.looksScoped(it), it)
+        listOf(download, "$download.part", "$download.part.meta", "$download.part-1f2e").forEach {
+            assertTrue(AssetFileName.looksLikeDownload(it), it)
+        }
+        listOf("holiday.mp4", "IMG_2026_01.jpg", "my_notes.txt", "Tax return_2026_final.pdf", "tax_return_2026.pdf").forEach {
+            assertFalse(AssetFileName.looksLikeDownload(it), it)
         }
     }
 

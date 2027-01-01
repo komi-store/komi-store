@@ -50,12 +50,7 @@ internal fun createDatabaseBootstrap(reporter: DiagnosticReporter = NoOpDiagnost
         openDatabase = { path -> buildDatabase(File(path)) },
         openTemporary = ::buildTemporaryDatabase,
         notices = RecoveryNoticeStore(files),
-        beforePrepare = {
-            DesktopAppDataPaths.migrateFromTmpIfNeeded("github_store.db-wal")
-            DesktopAppDataPaths.migrateFromTmpIfNeeded("github_store.db-shm")
-            DesktopAppDataPaths.migrateFromTmpIfNeeded("github_store.db-journal")
-            DesktopAppDataPaths.migrateFromTmpIfNeeded("github_store.db")
-        },
+        beforePrepare = { DesktopAppDataPaths.migrateDatabaseFromTmp("github_store.db") },
         reporter = reporter,
     )
 }

@@ -23,6 +23,7 @@ import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlin.time.Duration
@@ -98,6 +99,7 @@ class CacheRepositoryClearTest {
                     file(pickedFolder, "holiday.mp4", size = 500),
                     file(File(downloads, "Unpacked").apply { mkdirs() }, "app_data_file.db", size = 60),
                     file(downloads, "notes.txt", size = 7),
+                    file(downloads, "tax_return_2026.pdf", size = 9),
                 )
             val installer = file(pickedFolder, "owner_repo_app.exe", size = 40)
             customFolderDownloads.add(installer)
@@ -150,7 +152,7 @@ class CacheRepositoryClearTest {
             val waiting = file(downloads, "owner_repo_waiting.apk", size = 90)
 
             assertEquals(0L, repository(isLibraryTemporary = true).observeCacheSize().first())
-            assertTrue(repository(isLibraryTemporary = true).clearCache())
+            assertFailsWith<IllegalStateException> { repository(isLibraryTemporary = true).clearCache() }
             assertTrue(waiting.exists())
 
             assertTrue(repository().clearCache())

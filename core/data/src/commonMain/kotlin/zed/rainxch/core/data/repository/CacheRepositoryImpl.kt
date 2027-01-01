@@ -44,7 +44,9 @@ class CacheRepositoryImpl(
 
     override suspend fun clearCache(): Boolean =
         withContext(Dispatchers.IO) {
-            val (deleted, locked) = clearableFiles().partition(deleteFile)
+            val files = clearableFiles()
+            check(!isLibraryTemporary()) { "Nothing may be deleted while the library is only temporary" }
+            val (deleted, locked) = files.partition(deleteFile)
             customFolderDownloads.remove(deleted.mapTo(HashSet()) { it.path })
             cacheManager.clearAll()
             refresh.emit(Unit)

@@ -9,6 +9,8 @@ object AssetFileName {
 
     private val SCOPED = Regex("""[a-z0-9.\-]*_[a-z0-9.\-]*_[a-z0-9._\-]*""")
 
+    private val PARTIAL_SUFFIX = Regex("""\.part(?:\.meta|-[0-9a-z-]+)?$""")
+
     private const val MAX_COMPONENT_LEN = 64
 
     fun scoped(
@@ -49,8 +51,10 @@ object AssetFileName {
         return fileName.lowercase().startsWith(expectedPrefix)
     }
 
-    // Also true for the partial files, which only add a suffix to the scoped name.
-    fun looksScoped(fileName: String): Boolean = SCOPED.matches(fileName)
+    // Also true for the partial files, which only add a suffix to the scoped name. A file of the user can have
+    // such a name too, so only installers count.
+    fun looksLikeDownload(fileName: String): Boolean =
+        SCOPED.matches(fileName) && assetPlatformOf(fileName.replace(PARTIAL_SUFFIX, "")) != null
 
     fun readable(
         originalName: String,

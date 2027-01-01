@@ -149,7 +149,7 @@ class DesktopFileLocationsProvider(
     // People keep their own files next to Komi's downloads, and a subfolder can be the download folder
     // they picked or an app they unpacked. What Komi finished in a picked folder is listed on its own.
     override fun clearableFiles(): List<String> {
-        val downloads = filesIn(File(userDownloadsDir())).filter { AssetFileName.looksScoped(it.name) }
+        val downloads = filesIn(File(userDownloadsDir())).filter { AssetFileName.looksLikeDownload(it.name) }
         return (filesIn(tempCacheDir()) + filesIn(File(appDownloadsDir())) + downloads).map { it.absolutePath }
     }
 
