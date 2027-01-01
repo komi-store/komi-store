@@ -68,7 +68,7 @@ import zed.rainxch.githubstore.core.presentation.res.feed_masthead_title_accent
 
 @Composable
 fun FeedRoot(
-    onNavigateToDetails: (repoId: Long) -> Unit,
+    onNavigateToDetails: (repoId: Long, owner: String, repo: String) -> Unit,
     onNavigateToSearch: () -> Unit,
     onNavigateToProfile: () -> Unit,
     onNavigateToAuthentication: (() -> Unit)? = null,
@@ -121,7 +121,7 @@ fun FeedRoot(
                 when (action) {
                     FeedAction.OnSearchClick -> onNavigateToSearch()
                     FeedAction.OnProfileClick -> onNavigateToProfile()
-                    is FeedAction.OnRepoClick -> onNavigateToDetails(action.repo.id)
+                    is FeedAction.OnRepoClick -> onNavigateToDetails(action.repo.id, action.repo.owner.login, action.repo.name)
                     else -> viewModel.onAction(action)
                 }
             },

@@ -96,7 +96,7 @@ class CategoryListViewModel(
 
             is CategoryListAction.OnRepoClick -> {
                 sceneScope.launch {
-                    _events.send(CategoryListEvent.NavigateToDetails(action.repoId))
+                    _events.send(CategoryListEvent.NavigateToDetails(action.repoId, action.owner, action.repo))
                 }
             }
 

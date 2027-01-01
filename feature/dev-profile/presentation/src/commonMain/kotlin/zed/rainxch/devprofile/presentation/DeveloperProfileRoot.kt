@@ -66,7 +66,7 @@ import zed.rainxch.githubstore.core.presentation.res.*
 @Composable
 fun DeveloperProfileRoot(
     onNavigateBack: () -> Unit,
-    onNavigateToDetails: (repoId: Long) -> Unit,
+    onNavigateToDetails: (repoId: Long, owner: String, repo: String) -> Unit,
     onNavigateToUser: (username: String) -> Unit,
     onNavigateToAuthentication: (() -> Unit)? = null,
     onOpenRoutingSettings: (() -> Unit)? = null,
@@ -97,7 +97,8 @@ fun DeveloperProfileRoot(
                     }
 
                     is DeveloperProfileAction.OnRepositoryClick -> {
-                        onNavigateToDetails(action.repoId)
+                        val repository = action.repository
+                        onNavigateToDetails(repository.id, repository.fullName.substringBefore('/'), repository.name)
                     }
 
                     is DeveloperProfileAction.OnOpenLink -> {
@@ -260,7 +261,7 @@ fun DeveloperProfileScreen(
                                 DeveloperRepoItem(
                                     repository = repo,
                                     onItemClick = {
-                                        onAction(DeveloperProfileAction.OnRepositoryClick(repo.id))
+                                        onAction(DeveloperProfileAction.OnRepositoryClick(repo))
                                     },
                                     onToggleFavorite = {
                                         onAction(DeveloperProfileAction.OnToggleFavorite(repo))

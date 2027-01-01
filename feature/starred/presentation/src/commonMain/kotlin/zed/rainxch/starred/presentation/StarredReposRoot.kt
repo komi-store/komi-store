@@ -69,7 +69,7 @@ import zed.rainxch.starred.presentation.res.starred_load_more
 @Composable
 fun StarredReposRoot(
     onNavigateBack: () -> Unit,
-    onNavigateToDetails: (repoId: Long) -> Unit,
+    onNavigateToDetails: (repoId: Long, owner: String, repo: String) -> Unit,
     onNavigateToDeveloperProfile: (username: String) -> Unit,
     onNavigateToAuthentication: () -> Unit,
     viewModel: StarredReposViewModel = koinViewModel(),
@@ -80,11 +80,25 @@ fun StarredReposRoot(
         state = state,
         onAction = { action ->
             when (action) {
-                StarredReposAction.OnNavigateBackClick -> onNavigateBack()
-                is StarredReposAction.OnRepositoryClick -> onNavigateToDetails(action.repository.repoId)
-                is StarredReposAction.OnDeveloperProfileClick -> onNavigateToDeveloperProfile(action.username)
-                StarredReposAction.OnSignInClick -> onNavigateToAuthentication()
-                else -> viewModel.onAction(action)
+                StarredReposAction.OnNavigateBackClick -> {
+                    onNavigateBack()
+                }
+
+                is StarredReposAction.OnRepositoryClick -> {
+                    onNavigateToDetails(action.repository.repoId, action.repository.repoOwner, action.repository.repoName)
+                }
+
+                is StarredReposAction.OnDeveloperProfileClick -> {
+                    onNavigateToDeveloperProfile(action.username)
+                }
+
+                StarredReposAction.OnSignInClick -> {
+                    onNavigateToAuthentication()
+                }
+
+                else -> {
+                    viewModel.onAction(action)
+                }
             }
         },
     )

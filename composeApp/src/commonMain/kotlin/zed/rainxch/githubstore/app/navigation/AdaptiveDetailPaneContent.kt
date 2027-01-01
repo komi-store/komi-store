@@ -308,8 +308,8 @@ private fun MainDetailPane(
     ) {
         DetailsRoot(
             onNavigateBack = onClearPane,
-            onOpenRepositoryInApp = { repoId ->
-                onCrossNavToRepo(AdaptiveDetailArgs(repositoryId = repoId))
+            onOpenRepositoryInApp = { owner, repo ->
+                onCrossNavToRepo(AdaptiveDetailArgs(owner = owner, repo = repo))
             },
             onNavigateToDeveloperProfile = { username ->
                 navController.navigate(
