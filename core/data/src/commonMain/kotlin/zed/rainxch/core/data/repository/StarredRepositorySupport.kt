@@ -20,6 +20,7 @@ import zed.rainxch.core.data.network.HttpStatusException
 import zed.rainxch.core.data.network.shouldFallbackToGithubOrRethrow
 import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
+import zed.rainxch.core.domain.model.error.ActionNotAllowedException
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.model.system.Platform
@@ -240,6 +241,14 @@ internal fun String?.toEpochMillisecondsOrNull(): Long? {
         null
     }
 }
+
+internal fun starChangeResultOf(status: HttpStatusCode): Result<Unit> =
+    when {
+        status.isSuccess() -> Result.success(Unit)
+        status == HttpStatusCode.Unauthorized -> Result.failure(Exception("Authentication required. Please sign in with GitHub."))
+        status == HttpStatusCode.Forbidden -> Result.failure(ActionNotAllowedException())
+        else -> Result.failure(Exception("Failed to update star: ${status.description}"))
+    }
 
 // Any other answer (signed out, rate limited, server error) leaves the state unknown.
 internal fun starStateOf(status: HttpStatusCode): Boolean? =

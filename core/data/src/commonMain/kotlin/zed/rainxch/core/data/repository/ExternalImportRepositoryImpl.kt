@@ -204,9 +204,10 @@ class ExternalImportRepositoryImpl(
     private suspend fun removedAppsMissingFrom(found: List<ExternalAppCandidate>): List<ExternalAppCandidate> {
         val foundPackages = found.map { it.packageName }.toSet()
         return externalLinkDao
-            .getRemovedPackageNames()
-            .filterNot { it in foundPackages }
-            .mapNotNull { scanner.snapshotSingle(it) }
+            .observeAll()
+            .first()
+            .filter { it.state == ExternalLinkState.REMOVED.name && it.packageName !in foundPackages }
+            .mapNotNull { scanner.snapshotSingle(it.packageName) }
     }
 
     override suspend fun runDeltaScan(changedPackageNames: Set<String>): ScanResult {

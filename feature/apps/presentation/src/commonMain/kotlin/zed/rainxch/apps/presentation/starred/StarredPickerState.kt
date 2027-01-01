@@ -24,6 +24,9 @@ data class StarredPickerState(
     val isLoadingMore: Boolean = false,
     val loadMoreErrorMessage: String? = null,
 ) {
+    val scanFraction: Float
+        get() = if (scanTotal > 0) scanProgress.toFloat() / scanTotal else 0f
+
     enum class Phase {
         LoadingStars,
         ScanningReleases,

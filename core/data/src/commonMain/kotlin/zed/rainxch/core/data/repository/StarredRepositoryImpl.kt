@@ -45,7 +45,6 @@ import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.data.secure.safeDelete
 import zed.rainxch.core.data.secure.safeGet
 import zed.rainxch.core.data.secure.safePut
-import zed.rainxch.core.domain.model.error.ActionNotAllowedException
 import zed.rainxch.core.domain.model.error.RateLimitException
 import zed.rainxch.core.domain.model.error.UserNotFoundException
 import zed.rainxch.core.domain.model.repository.StarredPage
@@ -128,7 +127,6 @@ class StarredRepositoryImpl(
         private const val K_FULL_SYNC_AT_MS = "starred_full_sync_completed_at_ms"
         private const val K_FULL_SYNC_FOUND_NONE = "starred_full_sync_found_none"
         private const val K_STARS_ACCOUNT = "starred_account"
-        private const val HTTP_UNAUTHORIZED = 401
     }
 
     override fun getAllStarred(): Flow<List<StarredRepoModel>> =
@@ -176,25 +174,7 @@ class StarredRepositoryImpl(
                             httpClient.delete("/user/starred/$owner/$repo")
                         }
                     },
-                    decode = { response ->
-                        when {
-                            response.status.isSuccess() -> {
-                                Result.success(Unit)
-                            }
-
-                            response.status.value == HTTP_UNAUTHORIZED -> {
-                                Result.failure(Exception("Authentication required. Please sign in with GitHub."))
-                            }
-
-                            response.status == HttpStatusCode.Forbidden -> {
-                                Result.failure(ActionNotAllowedException())
-                            }
-
-                            else -> {
-                                Result.failure(Exception("Failed to update star: ${response.status.description}"))
-                            }
-                        }
-                    },
+                    decode = { response -> starChangeResultOf(response.status) },
                 )
             } catch (e: RateLimitException) {
                 Result.failure(e)
@@ -716,12 +696,14 @@ class StarredRepositoryImpl(
 
     private suspend fun isSignedIn(): Boolean = accessToken() != null
 
-    private suspend fun accessToken(): String? =
-        try {
-            tokenStore?.currentToken()?.accessToken?.takeIf { it.isNotBlank() }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
+    private suspend fun accessToken(): String? = tokenStore?.accessTokenOrNull()
 }
+
+private suspend fun TokenStore.accessTokenOrNull(): String? =
+    try {
+        currentToken()?.accessToken?.takeIf { it.isNotBlank() }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }

@@ -165,9 +165,7 @@ private fun StarredPickerScreen(
 
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 KomiLinearProgress(
-                                    progress = {
-                                        if (state.scanTotal > 0) state.scanProgress.toFloat() / state.scanTotal else 0f
-                                    },
+                                    progress = { state.scanFraction },
                                     modifier = Modifier.fillMaxWidth(),
                                 )
 

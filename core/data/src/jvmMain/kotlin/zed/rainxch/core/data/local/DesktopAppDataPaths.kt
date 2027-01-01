@@ -74,9 +74,8 @@ object DesktopAppDataPaths {
         tmpDir: File,
     ): Boolean {
         val newFile = File(appDir, filename)
-        if (newFile.exists()) return false
         val legacyFile = File(tmpDir, filename)
-        if (!legacyFile.exists()) return false
+        if (newFile.exists() || !legacyFile.exists()) return false
         return try {
             legacyFile.copyTo(newFile, overwrite = false)
             true

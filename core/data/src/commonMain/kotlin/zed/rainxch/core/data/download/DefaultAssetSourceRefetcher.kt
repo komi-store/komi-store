@@ -285,20 +285,15 @@ private fun hasAssetMoved(
     candidateReleaseId: Long,
 ): Boolean =
     candidate.downloadUrl != current.downloadUrl ||
-        releaseIdChanged(currentReleaseId, candidateReleaseId) ||
+        positiveLongChanged(currentReleaseId, candidateReleaseId) ||
         positiveLongChanged(current.id, candidate.id) ||
         digestMoved(current.digest, candidate.digest) ||
         positiveLongChanged(current.size, candidate.size)
 
-private fun releaseIdChanged(
-    currentReleaseId: Long?,
-    candidateReleaseId: Long,
-): Boolean = currentReleaseId != null && candidateReleaseId > 0L && candidateReleaseId != currentReleaseId
-
 private fun positiveLongChanged(
-    current: Long,
+    current: Long?,
     candidate: Long,
-): Boolean = current > 0L && candidate > 0L && candidate != current
+): Boolean = current != null && current > 0L && candidate > 0L && candidate != current
 
 private fun digestMoved(
     currentRaw: String?,
