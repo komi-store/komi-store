@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import zed.rainxch.apps.presentation.starred.components.StarredCandidateRow
@@ -40,6 +41,7 @@ import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.utils.ObserveAsEvents
 import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.starred_not_checked_count
 import zed.rainxch.githubstore.core.presentation.res.starred_picker_empty
 import zed.rainxch.githubstore.core.presentation.res.starred_picker_filter_show_all
 import zed.rainxch.githubstore.core.presentation.res.starred_picker_header_counts
@@ -53,6 +55,9 @@ import zed.rainxch.githubstore.core.presentation.res.starred_picker_sort_alphabe
 import zed.rainxch.githubstore.core.presentation.res.starred_picker_sort_recent
 import zed.rainxch.githubstore.core.presentation.res.starred_picker_sort_stars
 import zed.rainxch.githubstore.core.presentation.res.starred_picker_star_dedup_tooltip
+import zed.rainxch.githubstore.core.presentation.res.retry
+import zed.rainxch.apps.presentation.res.Res as AppsRes
+import zed.rainxch.apps.presentation.res.starred_picker_load_more
 import zed.rainxch.githubstore.core.presentation.res.starred_picker_title
 
 @Composable
@@ -101,19 +106,28 @@ private fun StarredPickerScreen(
                 }
 
                 StarredPickerState.Phase.Empty -> {
-                    Box(
+                    Column(
                         modifier = Modifier.fillMaxSize().padding(24.dp),
-                        contentAlignment = Alignment.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
                     ) {
                         KomiText(
                             text = if (!state.isAuthenticated) {
                                 stringResource(Res.string.starred_picker_sign_in_required)
                             } else {
-                                stringResource(Res.string.starred_picker_empty)
+                                state.errorMessage ?: stringResource(Res.string.starred_picker_empty)
                             },
                             role = KomiTextRole.Body,
                             color = colors.onSurfaceVariant,
                         )
+                        if (state.errorMessage != null) {
+                            KomiButton(
+                                onClick = { onAction(StarredPickerAction.OnRetry) },
+                                label = stringResource(Res.string.retry),
+                                variant = KomiButtonVariant.Text,
+                                size = KomiButtonSize.Sm,
+                            )
+                        }
                     }
                 }
 
@@ -134,14 +148,24 @@ private fun StarredPickerScreen(
                             color = colors.onSurfaceVariant,
                         )
 
+                        if (state.notCheckedCount > 0) {
+                            KomiText(
+                                text = pluralStringResource(
+                                    Res.plurals.starred_not_checked_count,
+                                    state.notCheckedCount,
+                                    state.notCheckedCount,
+                                ),
+                                role = KomiTextRole.Body,
+                                color = colors.onSurfaceVariant,
+                            )
+                        }
+
                         if (state.phase == StarredPickerState.Phase.ScanningReleases) {
                             Spacer(Modifier.height(8.dp))
 
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 KomiLinearProgress(
-                                    progress = {
-                                        if (state.scanTotal > 0) state.scanProgress.toFloat() / state.scanTotal else 0f
-                                    },
+                                    progress = { state.scanFraction },
                                     modifier = Modifier.fillMaxWidth(),
                                 )
 
@@ -253,15 +277,17 @@ private fun StarredPickerScreen(
                         )
 
                         if (state.visibleCandidates.isEmpty()) {
-                            Box(
+                            Column(
                                 modifier = Modifier.fillMaxSize().padding(16.dp),
-                                contentAlignment = Alignment.Center,
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
                             ) {
                                 KomiText(
                                     text = stringResource(Res.string.starred_picker_no_match),
                                     role = KomiTextRole.Body,
                                     color = colors.onSurfaceVariant,
                                 )
+                                LoadMoreFooter(state = state, onAction = onAction)
                             }
                         } else {
                             Spacer(Modifier.height(8.dp))
@@ -276,11 +302,51 @@ private fun StarredPickerScreen(
                                         onClick = { onAction(StarredPickerAction.OnCandidateClick(candidate)) },
                                     )
                                 }
+                                if (state.isLoadingMore || state.loadMoreErrorMessage != null || state.hasMore) {
+                                    item(key = "load_more") {
+                                        LoadMoreFooter(state = state, onAction = onAction)
+                                    }
+                                }
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LoadMoreFooter(
+    state: StarredPickerState,
+    onAction: (StarredPickerAction) -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (state.isLoadingMore) {
+            KomiLoadingIndicator()
+        } else if (state.loadMoreErrorMessage != null) {
+            KomiText(
+                text = state.loadMoreErrorMessage,
+                role = KomiTextRole.Body,
+                color = LocalPersonality.current.colors.error,
+            )
+            KomiButton(
+                onClick = { onAction(StarredPickerAction.OnLoadMore) },
+                label = stringResource(Res.string.retry),
+                variant = KomiButtonVariant.Text,
+                size = KomiButtonSize.Sm,
+            )
+        } else if (state.hasMore) {
+            KomiButton(
+                onClick = { onAction(StarredPickerAction.OnLoadMore) },
+                label = stringResource(AppsRes.string.starred_picker_load_more),
+                variant = KomiButtonVariant.Tonal,
+                size = KomiButtonSize.Sm,
+            )
         }
     }
 }

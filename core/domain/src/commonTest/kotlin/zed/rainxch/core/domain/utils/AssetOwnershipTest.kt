@@ -192,6 +192,17 @@ class AssetOwnershipTest {
     }
 
     @Test
+    fun aWaitingFirstInstallOwnsOnlyItsOwnFile() {
+        val auth =
+            app("io.ente.auth", installedAssetName = null, installedVersion = "")
+                .copy(isPendingInstall = true, pendingInstallVersion = "v4.4.25", pendingInstallAssetName = "ente-auth-v4.4.25.apk")
+        val assets = listOf(asset("ente-auth-v4.4.25.apk"), asset("ente-photos-v1.2.0.apk"))
+
+        assertEquals(auth, ownerOf("ente-auth-v4.4.25.apk", listOf(auth), assets))
+        assertNull(ownerOf("ente-photos-v1.2.0.apk", listOf(auth), assets))
+    }
+
+    @Test
     fun oneRenamedAppAmongSeveralKeepsItsUpdates() {
         val renamed = app("com.app", "OldName-1.0.apk")
         val other = app("com.app.companion", "Companion-1.0.apk")

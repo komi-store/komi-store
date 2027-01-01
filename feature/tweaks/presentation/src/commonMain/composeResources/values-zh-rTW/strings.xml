@@ -1,0 +1,27 @@
+<resources>
+    <string name="tweaks_download_directory_title">下載資料夾</string>
+    <string name="tweaks_download_directory_effective">目前：%1$s</string>
+    <string name="tweaks_download_directory_configured">自訂設定：%1$s</string>
+    <string name="tweaks_download_directory_default">正在使用預設資料夾</string>
+    <string name="tweaks_download_directory_custom">正在使用你的自訂資料夾</string>
+    <string name="tweaks_download_directory_internal_fallback">正在使用內部相容資料夾</string>
+    <string name="tweaks_download_directory_fallback_reason">已改用預設資料夾，原因：%1$s</string>
+    <string name="tweaks_download_directory_choose">選擇資料夾</string>
+    <string name="tweaks_download_directory_reset">還原預設值</string>
+    <string name="tweaks_download_directory_exit_fallback">停用內部資料夾</string>
+    <string name="tweaks_download_directory_invalid">該資料夾無法用於下載。請選擇可寫入的本機資料夾。</string>
+    <string name="tweaks_download_directory_not_writable">該資料夾不存在或無法寫入。</string>
+    <string name="tweaks_download_directory_save_failed">無法儲存下載資料夾設定，請重試。</string>
+    <string name="tweaks_archive_destination_title">將下載檔案複製到資料夾</string>
+    <string name="tweaks_archive_destination_body">選擇資料夾，然後點選「立即複製」。</string>
+    <string name="tweaks_archive_destination_none">未選擇資料夾</string>
+    <string name="tweaks_archive_destination_selected">資料夾：%1$s</string>
+    <string name="tweaks_archive_destination_choose">選擇資料夾</string>
+    <string name="tweaks_archive_destination_clear">清除</string>
+    <string name="tweaks_archive_destination_export">立即複製</string>
+    <string name="tweaks_archive_destination_exporting">正在複製…</string>
+    <string name="tweaks_archive_destination_invalid">無法使用此資料夾，請另選一個。</string>
+    <string name="tweaks_archive_destination_export_done">已複製 %1$d 個下載。</string>
+    <string name="tweaks_archive_destination_export_failed">無法複製下載，請重試。</string>
+    <string name="tweaks_archive_destination_no_downloads">沒有可複製的已完成下載。</string>
+</resources>

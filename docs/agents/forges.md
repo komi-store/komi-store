@@ -8,6 +8,7 @@ Forge repositories are fetched directly from the forge, with no backend in betwe
 - **README:** `/contents/README.md?ref={branch}`; Forgejo has no `/readme` endpoint.
 - **License:** the first of `LICENSE`, `LICENSE.md`, `LICENSE.txt` and `COPYING` found under `/contents/`, matched against SPDX headers.
 - **Downloads:** the sum of `asset.download_count` across releases.
+- **Links out:** `githubstore://repo/...` and `github-store.org/app?repo=...` only reach GitHub. For a forge repo, sharing uses its own address, tapping the owner opens the forge (`RepoIdCodec.forgeOwnerUrlOf`), and the "Ready to install" notification opens the Library.
 - **Details:** a non-null `DetailsScreen.sourceHost` routes every `DetailsRepository` call through `ForgejoClientRegistry`.
 
 ## Per-host access tokens

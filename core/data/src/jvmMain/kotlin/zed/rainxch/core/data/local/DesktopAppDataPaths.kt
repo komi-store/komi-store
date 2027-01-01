@@ -40,24 +40,42 @@ object DesktopAppDataPaths {
     @Synchronized
     fun ksafeBaseDir(): File {
         val target = appDataDir()
-        runCatching {
-            val marker = File(target, ".ksafe_migrated")
-            if (!marker.exists()) {
-                val legacy = File(System.getProperty("user.home"), ".eu_anifantakis_ksafe")
-                if (legacy.isDirectory) {
-                    legacy.copyRecursively(target, overwrite = false)
+        val _ =
+            runCatching {
+                val marker = File(target, ".ksafe_migrated")
+                if (!marker.exists()) {
+                    val legacy = File(System.getProperty("user.home"), ".eu_anifantakis_ksafe")
+                    if (legacy.isDirectory) {
+                        legacy.copyRecursively(target, overwrite = false)
+                    }
+                    marker.createNewFile()
                 }
-                marker.createNewFile()
             }
-        }
         return target
     }
 
-    fun migrateFromTmpIfNeeded(filename: String): Boolean {
-        val newFile = File(appDataDir(), filename)
-        if (newFile.exists()) return false
-        val legacyFile = File(System.getProperty("java.io.tmpdir"), filename)
-        if (!legacyFile.exists()) return false
+    // What is left in the temp folder belongs to the old database there and must not join one that already moved.
+    internal fun migrateDatabaseFromTmp(
+        name: String,
+        appDir: File = appDataDir(),
+        tmpDir: File = tmpDir(),
+    ) {
+        if (File(appDir, name).exists()) return
+        listOf("$name-wal", "$name-shm", "$name-journal", name).forEach { copyIfMissing(it, appDir, tmpDir) }
+    }
+
+    fun migrateFromTmpIfNeeded(filename: String): Boolean = copyIfMissing(filename, appDataDir(), tmpDir())
+
+    private fun tmpDir() = File(System.getProperty("java.io.tmpdir"))
+
+    private fun copyIfMissing(
+        filename: String,
+        appDir: File,
+        tmpDir: File,
+    ): Boolean {
+        val newFile = File(appDir, filename)
+        val legacyFile = File(tmpDir, filename)
+        if (newFile.exists() || !legacyFile.exists()) return false
         return try {
             legacyFile.copyTo(newFile, overwrite = false)
             true

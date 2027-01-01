@@ -15,7 +15,6 @@
     {"name": "DataStore", "license": "Apache-2.0", "url": "https://developer.android.com/jetpack/androidx/releases/datastore"},
     {"name": "Coil", "license": "Apache-2.0", "url": "https://github.com/coil-kt/coil"},
     {"name": "Kermit", "license": "Apache-2.0", "url": "https://github.com/touchlab/Kermit"},
-    {"name": "MOKO Permissions", "license": "Apache-2.0", "url": "https://github.com/icerockdev/moko-permissions"},
     {"name": "Navigation Compose", "license": "Apache-2.0", "url": "https://developer.android.com/jetpack/androidx/releases/navigation"},
     {"name": "multiplatform-markdown-renderer", "license": "Apache-2.0", "url": "https://github.com/mikepenz/multiplatform-markdown-renderer"},
     {"name": "MaterialKolor", "license": "MIT", "url": "https://github.com/jordond/MaterialKolor"},

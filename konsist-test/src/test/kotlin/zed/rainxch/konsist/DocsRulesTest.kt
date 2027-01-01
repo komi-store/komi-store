@@ -1,5 +1,6 @@
 package zed.rainxch.konsist
 
+import com.lemonappdev.konsist.api.provider.KoNameProvider
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertTrue
@@ -52,12 +53,10 @@ class DocsRulesTest {
     @Test
     fun screens_named_in_docs_exist_in_code() {
         val declared =
-            buildSet {
-                production.classes(includeNested = true).forEach { add(it.name) }
-                production.objects(includeNested = true).forEach { add(it.name) }
-                production.interfaces(includeNested = true).forEach { add(it.name) }
-                production.functions(includeNested = true).forEach { add(it.name) }
-            }
+            production
+                .declarations(includeNested = true)
+                .mapNotNull { (it as? KoNameProvider)?.name }
+                .toSet()
         val missing =
             docs.flatMap { doc ->
                 SCREEN_NAME

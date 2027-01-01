@@ -1,14 +1,14 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="24dp"
-    android:height="24dp"
+    android:width="108dp"
+    android:height="108dp"
     android:viewportWidth="1800"
     android:viewportHeight="1800">
 
     <group
-        android:translateX="0"
-        android:translateY="1800"
-        android:scaleX="0.1"
-        android:scaleY="-0.1">
+        android:translateX="252"
+        android:translateY="1548"
+        android:scaleX="0.072"
+        android:scaleY="-0.072">
 
         <path
             android:fillColor="#FF000000"

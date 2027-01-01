@@ -1,0 +1,11 @@
+<resources>
+    <string name="apps_remove_from_library_menu">Убрать из библиотеки / Не отслеживать</string>
+    <string name="apps_remove_from_library_dialog_title">Убрать из библиотеки?</string>
+    <string name="apps_remove_from_library_dialog_confirm">Убрать из библиотеки</string>
+    <string name="apps_remove_from_library_failure">Не удалось убрать %1$s из библиотеки. Попробуй ещё раз.</string>
+    <string name="link_smart_search_waiting_for_network">Ожидание сети. Результаты сканирования сохранены. Повтори, когда снова будешь в сети.</string>
+    <string name="external_import_waiting_for_network_title">Ожидание сети</string>
+    <string name="external_import_waiting_for_network_body">Просканированные приложения и найденные совпадения сохранены. Поиск продолжится автоматически, когда появится сеть. Можно и повторить сейчас.</string>
+    <string name="external_import_waiting_for_network_retry">Повторить сейчас</string>
+    <string name="starred_picker_load_more">Загрузить ещё</string>
+</resources>

@@ -42,4 +42,13 @@ sealed interface TweaksEvent {
     data object OnAppLanguageChangeRequiresRestart : TweaksEvent
 
     data object OnDiagnosticsShareFailed : TweaksEvent
+
+    data class OnArchiveExportFinished(
+        val exported: Int,
+        val total: Int,
+    ) : TweaksEvent
+
+    data object OnArchiveExportFailed : TweaksEvent
+
+    data object OnScrollToConnectivity : TweaksEvent
 }

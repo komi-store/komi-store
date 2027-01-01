@@ -13,4 +13,6 @@ data class AssetNetwork(
     @SerialName("uploader") val uploader: OwnerNetwork? = null,
     @SerialName("download_count") val downloadCount: Long = 0,
     @SerialName("digest") val digest: String? = null,
+    @SerialName("created_at") val createdAt: String? = null,
+    @SerialName("updated_at") val updatedAt: String? = null,
 )

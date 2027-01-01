@@ -55,6 +55,14 @@ class DiagnosticLogRedactorTest {
     }
 
     @Test
+    fun url_userinfo_passwords_are_redacted() {
+        assertEquals(
+            "https://user:[REDACTED]@mirror.example/path?x=1",
+            DiagnosticLogRedactor.redact("https://user:hunter2@mirror.example/path?x=1"),
+        )
+    }
+
+    @Test
     fun redaction_is_idempotent() {
         val input =
             "Authorization: Bearer abcdef123456\n" +

@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bookmark
+import zed.rainxch.core.presentation.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -225,37 +225,6 @@ private fun <T> ClassicSegmentCell(
     }
 }
 
-@Composable
-private fun SegmentContent(
-    item: KomiSegmentedItem<*>,
-    contentColor: Color,
-    iconSize: Dp,
-    textRole: KomiTextRole,
-) {
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        item.icon?.let { icon ->
-            Icon(
-                imageVector = icon,
-                contentDescription = item.title,
-                modifier = Modifier.size(iconSize),
-                tint = contentColor,
-            )
-        }
-
-        item.title?.let { title ->
-            KomiText(
-                text = title,
-                role = textRole,
-                color = contentColor,
-                maxLines = 1,
-            )
-        }
-    }
-}
-
 private fun segmentShape(
     index: Int,
     count: Int,
@@ -283,6 +252,37 @@ private fun segmentShape(
 
         else -> {
             RoundedCornerShape(SegmentInnerCorner)
+        }
+    }
+}
+
+@Composable
+private fun SegmentContent(
+    item: KomiSegmentedItem<*>,
+    contentColor: Color,
+    iconSize: Dp,
+    textRole: KomiTextRole,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        item.icon?.let { icon ->
+            Icon(
+                imageVector = icon,
+                contentDescription = item.title,
+                modifier = Modifier.size(iconSize),
+                tint = contentColor,
+            )
+        }
+
+        item.title?.let { title ->
+            KomiText(
+                text = title,
+                role = textRole,
+                color = contentColor,
+                maxLines = 1,
+            )
         }
     }
 }

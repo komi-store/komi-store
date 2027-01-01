@@ -22,8 +22,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MailOutline
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,6 +37,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
+import zed.rainxch.core.presentation.icons.filled.Visibility
+import zed.rainxch.core.presentation.icons.filled.VisibilityOff
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.personality.ClassicPersonality
 import zed.rainxch.core.presentation.personality.MangaPersonality
@@ -89,6 +91,7 @@ fun KomiTextField(
     password: Boolean = false,
     keyboardType: KeyboardType = KeyboardType.Text,
     onCommit: (() -> Unit)? = null,
+    onPreviewKeyEvent: (KeyEvent) -> Boolean = { false },
 ) {
     // onClear replaces the plain clear for a screen whose clear does more than empty the text.
     val clear: (() -> Unit)? = onClear ?: if (clearable) ({ onValueChange("") }) else null
@@ -121,6 +124,7 @@ fun KomiTextField(
                 password = password,
                 keyboardType = keyboardType,
                 onCommit = onCommit,
+                onPreviewKeyEvent = onPreviewKeyEvent,
             )
         }
 
@@ -144,17 +148,18 @@ fun KomiTextField(
                 password = password,
                 keyboardType = keyboardType,
                 onCommit = onCommit,
+                onPreviewKeyEvent = onPreviewKeyEvent,
             )
         }
     }
 }
 
 @Composable
+@Suppress("CyclomaticComplexMethod")
 private fun MangaTextField(
     personality: MangaPersonality,
     value: String,
     onValueChange: (String) -> Unit,
-    modifier: Modifier,
     label: String?,
     helper: String?,
     error: String?,
@@ -170,6 +175,8 @@ private fun MangaTextField(
     password: Boolean,
     keyboardType: KeyboardType,
     onCommit: (() -> Unit)?,
+    onPreviewKeyEvent: (KeyEvent) -> Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val colors = personality.colors
     val metrics = fieldMetrics(size)
@@ -182,6 +189,8 @@ private fun MangaTextField(
     val focusRequester = remember { FocusRequester() }
     val shellInteraction = remember { MutableInteractionSource() }
     var passwordVisible by remember { mutableStateOf(false) }
+
+    @Suppress("DEPRECATION")
     val visualTransformation =
         if (password && !passwordVisible) PasswordVisualTransformation() else VisualTransformation.None
 
@@ -254,7 +263,8 @@ private fun MangaTextField(
                         if (multiline) {
                             Modifier.padding(10.dp)
                         } else {
-                            Modifier.heightIn(min = metrics.height)
+                            Modifier
+                                .heightIn(min = metrics.height)
                                 .padding(horizontal = metrics.paddingX)
                         },
                     ),
@@ -266,13 +276,18 @@ private fun MangaTextField(
                     imageVector = leadingIcon,
                     contentDescription = null,
                     modifier = Modifier.size(metrics.icon),
-                    tint = iconColor
+                    tint = iconColor,
                 )
             }
+            @Suppress("DEPRECATION")
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
-                modifier = Modifier.weight(1f).focusRequester(focusRequester),
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .focusRequester(focusRequester)
+                        .onPreviewKeyEvent(onPreviewKeyEvent),
                 enabled = enabled,
                 textStyle = type.reading.copy(color = colors.onSurface),
                 cursorBrush = SolidColor(if (hasAccent) colors.primary else colors.onSurface),
@@ -294,7 +309,7 @@ private fun MangaTextField(
                             role = KomiTextRole.Reading,
                             color = colors.onSurfaceVariant,
                             maxLines = if (multiline) Int.MAX_VALUE else 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     inner()
@@ -313,7 +328,8 @@ private fun MangaTextField(
                 ClearButton(
                     colors = colors,
                     iconSize = metrics.icon,
-                    onClear = { onValueChange("") })
+                    onClear = { onValueChange("") },
+                )
             }
         }
 
@@ -406,7 +422,7 @@ private fun PreviewFields() {
             onValueChange = {},
             label = "Owner",
             required = true,
-            helper = "GitHub org or user."
+            helper = "GitHub org or user.",
         )
         KomiTextField(
             value = "not-an-email",
@@ -422,7 +438,7 @@ private fun PreviewFields() {
             onValueChange = {},
             label = "Disabled",
             enabled = false,
-            helper = "Read-only."
+            helper = "Read-only.",
         )
     }
 }
@@ -439,8 +455,8 @@ private fun KomiTextFieldMangaNightPreview() {
     PersonalityPreview(
         mangaPersonality(
             paper = MangaPaper.NIGHT,
-            accent = MangaAccent.FROST
-        )
+            accent = MangaAccent.FROST,
+        ),
     ) { PreviewFields() }
 }
 

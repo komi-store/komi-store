@@ -6,16 +6,20 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlin.coroutines.AbstractCoroutineContextElement
 import kotlin.coroutines.CoroutineContext
 
-class BackgroundRequest : AbstractCoroutineContextElement(Key) {
+class BackgroundRequest(
+    val isActive: () -> Boolean = { true },
+) : AbstractCoroutineContextElement(Key) {
     companion object Key : CoroutineContext.Key<BackgroundRequest>
 }
+
+fun CoroutineContext.isBackgroundRequestActive(): Boolean = this[BackgroundRequest]?.isActive?.invoke() == true
 
 // Same marker on every install, no identifiers. The User-Agent copy is what Cloudflare
 // analytics can filter on; it can't filter on custom headers.
 internal val BackgroundRequestMarker =
     createClientPlugin("BackgroundRequestMarker") {
         onRequest { request, _ ->
-            if (currentCoroutineContext()[BackgroundRequest] != null) {
+            if (currentCoroutineContext().isBackgroundRequestActive()) {
                 request.headers.append(BACKGROUND_HEADER, "1")
                 request.headers[HttpHeaders.UserAgent] = BACKGROUND_USER_AGENT
             }

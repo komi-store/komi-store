@@ -2,7 +2,6 @@ package zed.rainxch.details.presentation.markdownviewer
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,12 +21,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mikepenz.markdown.compose.Markdown
-import io.ktor.client.HttpClient
 import org.jetbrains.compose.resources.stringResource
-import org.koin.compose.koinInject
-import org.koin.core.qualifier.named
+import zed.rainxch.core.domain.utils.applyThemeAwareImages
 import zed.rainxch.core.presentation.components.bars.KomiTopBar
 import zed.rainxch.core.presentation.components.markdown.MarkdownImageTransformer
+import zed.rainxch.core.presentation.components.markdown.MarkdownImageWall
+import zed.rainxch.core.presentation.components.markdown.MarkdownRenderBlock
 import zed.rainxch.core.presentation.components.markdown.githubStoreMarkdownComponents
 import zed.rainxch.core.presentation.components.markdown.rememberMarkdownColors
 import zed.rainxch.core.presentation.components.markdown.rememberMarkdownTypography
@@ -78,9 +77,8 @@ private fun MarkdownViewerScreen(
     onClearTranslation: () -> Unit,
     onNavigateToMarkdownViewer: (String) -> Unit,
 ) {
-    val isDark = isSystemInDarkTheme()
-    val probeClient = koinInject<HttpClient>(qualifier = named("test"))
-    val imageTransformer = remember(probeClient) { MarkdownImageTransformer(probeClient) }
+    val isDark = LocalPersonality.current.colors.isDark
+    val imageTransformer = remember { MarkdownImageTransformer() }
     val colors = rememberMarkdownColors()
     val typography = rememberMarkdownTypography()
     val components =
@@ -159,14 +157,25 @@ private fun MarkdownViewerScreen(
                                     onClearTranslation = onClearTranslation,
                                     onOpenInternalMarkdown = onNavigateToMarkdownViewer,
                                 ) {
-                                    Markdown(
-                                        content = chunk,
-                                        colors = colors,
-                                        typography = typography,
-                                        imageTransformer = imageTransformer,
-                                        components = components,
-                                        modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                                    )
+                                    when (chunk) {
+                                        is MarkdownRenderBlock.ImageWall -> {
+                                            MarkdownImageWall(
+                                                items = chunk.items,
+                                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                            )
+                                        }
+
+                                        is MarkdownRenderBlock.MarkdownText -> {
+                                            Markdown(
+                                                content = applyThemeAwareImages(chunk.content, isDark = isDark),
+                                                colors = colors,
+                                                typography = typography,
+                                                imageTransformer = imageTransformer,
+                                                components = components,
+                                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         } else {

@@ -1,0 +1,27 @@
+<resources>
+    <string name="tweaks_download_directory_title">Thư mục tải xuống</string>
+    <string name="tweaks_download_directory_effective">Hiện tại: %1$s</string>
+    <string name="tweaks_download_directory_configured">Cài đặt tùy chỉnh: %1$s</string>
+    <string name="tweaks_download_directory_default">Đang dùng thư mục mặc định</string>
+    <string name="tweaks_download_directory_custom">Đang dùng thư mục tùy chỉnh của bạn</string>
+    <string name="tweaks_download_directory_internal_fallback">Đang dùng thư mục tương thích nội bộ</string>
+    <string name="tweaks_download_directory_fallback_reason">Đã chuyển về thư mục mặc định, lý do: %1$s</string>
+    <string name="tweaks_download_directory_choose">Chọn thư mục</string>
+    <string name="tweaks_download_directory_reset">Khôi phục mặc định</string>
+    <string name="tweaks_download_directory_exit_fallback">Ngừng dùng thư mục nội bộ</string>
+    <string name="tweaks_download_directory_invalid">Không dùng được thư mục đó để tải xuống. Hãy chọn một thư mục trên thiết bị cho phép ghi.</string>
+    <string name="tweaks_download_directory_not_writable">Thư mục đó không tồn tại hoặc không cho phép ghi.</string>
+    <string name="tweaks_download_directory_save_failed">Không lưu được thư mục tải xuống. Hãy thử lại.</string>
+    <string name="tweaks_archive_destination_title">Sao chép tệp đã tải vào thư mục</string>
+    <string name="tweaks_archive_destination_body">Chọn một thư mục, rồi nhấn Sao chép ngay.</string>
+    <string name="tweaks_archive_destination_none">Chưa chọn thư mục</string>
+    <string name="tweaks_archive_destination_selected">Thư mục: %1$s</string>
+    <string name="tweaks_archive_destination_choose">Chọn thư mục</string>
+    <string name="tweaks_archive_destination_clear">Bỏ chọn</string>
+    <string name="tweaks_archive_destination_export">Sao chép ngay</string>
+    <string name="tweaks_archive_destination_exporting">Đang sao chép…</string>
+    <string name="tweaks_archive_destination_invalid">Không dùng được thư mục này. Hãy chọn thư mục khác.</string>
+    <string name="tweaks_archive_destination_export_done">Đã sao chép %1$d tệp đã tải.</string>
+    <string name="tweaks_archive_destination_export_failed">Không sao chép được các tệp đã tải. Hãy thử lại.</string>
+    <string name="tweaks_archive_destination_no_downloads">Không có tệp nào đã tải xong để sao chép.</string>
+</resources>

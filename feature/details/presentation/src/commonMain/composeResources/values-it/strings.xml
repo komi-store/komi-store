@@ -1,0 +1,6 @@
+<resources>
+    <string name="details_remove_from_library_menu">Rimuovi dalla libreria / Smetti di tracciare</string>
+    <string name="details_remove_from_library_dialog_title">Rimuovere dalla libreria?</string>
+    <string name="details_remove_from_library_dialog_confirm">Rimuovi dalla libreria</string>
+    <string name="details_remove_from_library_failure">Impossibile rimuovere dalla libreria. Riprova.</string>
+</resources>

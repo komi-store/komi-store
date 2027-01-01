@@ -8,11 +8,15 @@ import zed.rainxch.core.data.model.LinuxTerminal
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.model.system.SystemArchitecture
+import zed.rainxch.core.domain.system.DesktopOs
 import zed.rainxch.core.domain.system.InstallOutcome
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
 import zed.rainxch.core.domain.utils.AssetArchitectureMatcher
 import zed.rainxch.core.domain.utils.AssetSelector
+import zed.rainxch.core.domain.utils.isLinuxInstaller
+import zed.rainxch.core.domain.utils.isWindowsInstaller
+import zed.rainxch.core.domain.utils.windowsInstallerExtensions
 import java.awt.Desktop
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
@@ -33,14 +37,7 @@ class DesktopInstaller(
         determineSystemArchitecture()
     }
 
-    private val isRunningInFlatpak: Boolean by lazy {
-        try {
-            File("/.flatpak-info").exists() ||
-                System.getenv("FLATPAK_ID") != null
-        } catch (_: Exception) {
-            false
-        }
-    }
+    private val isRunningInFlatpak: Boolean = DesktopOs.isFlatpak
 
     override fun getApkInfoExtractor(): InstallerInfoExtractor = installerInfoExtractor
 
@@ -49,8 +46,7 @@ class DesktopInstaller(
     override fun isObtainiumInstalled(): Boolean = false
 
     override fun openInObtainium(
-        repoOwner: String,
-        repoName: String,
+        repoUrl: String,
         onOpenInstaller: () -> Unit,
     ) {
     }
@@ -81,7 +77,7 @@ class DesktopInstaller(
                 }
 
                 Platform.WINDOWS -> {
-                    name.endsWith(".msi") || name.endsWith(".exe")
+                    isWindowsInstaller(name)
                 }
 
                 Platform.MACOS -> {
@@ -89,17 +85,20 @@ class DesktopInstaller(
                 }
 
                 Platform.LINUX -> {
-                    name.endsWith(".appimage") ||
-                        name.endsWith(".deb") ||
-                        name.endsWith(".rpm") ||
-                        name.endsWith(".pkg.tar.zst")
+                    isLinuxInstaller(name)
                 }
             }
 
         if (!hasValidExtension) return false
 
-        return isArchitectureCompatible(name, systemArchitecture)
+        return AssetArchitectureMatcher.isCompatible(name, systemArchitecture) || runsUnderRosetta(name)
     }
+
+    // Until macOS 28, an Apple Silicon Mac also runs Intel apps.
+    private fun runsUnderRosetta(assetName: String): Boolean =
+        platform == Platform.MACOS &&
+            systemArchitecture == SystemArchitecture.AARCH64 &&
+            AssetArchitectureMatcher.detectArchitecture(assetName) == SystemArchitecture.X86_64
 
     override fun choosePrimaryAsset(assets: List<GithubAsset>): GithubAsset? {
         if (assets.isEmpty()) return null
@@ -111,7 +110,7 @@ class DesktopInstaller(
                 }
 
                 Platform.WINDOWS -> {
-                    listOf(".msi", ".exe")
+                    windowsInstallerExtensions
                 }
 
                 Platform.MACOS -> {
@@ -139,13 +138,11 @@ class DesktopInstaller(
 
         val compatibleAssets =
             assets.filter { asset ->
-                isArchitectureCompatible(asset.name.lowercase(), systemArchitecture)
+                AssetArchitectureMatcher.isCompatible(asset.name, systemArchitecture)
             }
 
-        val assetsToConsider = compatibleAssets.ifEmpty { assets }
-
         return AssetSelector.choose(
-            assets = assetsToConsider,
+            assets = compatibleAssets.ifEmpty { assets.filter { isAssetInstallable(it.name) } },
             deviceArch = systemArchitecture,
             extensionPriority = priority,
         )
@@ -190,48 +187,10 @@ class DesktopInstaller(
         return try {
             val osRelease = tryReadOsRelease()
             if (osRelease != null) {
-                val idLike = osRelease["ID_LIKE"]?.lowercase() ?: ""
-                val id = osRelease["ID"]?.lowercase() ?: ""
-
-                if (id in listOf("debian", "ubuntu", "linuxmint", "pop", "elementary") ||
-                    idLike.contains("debian") || idLike.contains("ubuntu")
-                ) {
-                    Logger.d { "Detected Debian-based distribution: $id" }
-                    return LinuxPackageType.DEB
-                }
-
-                if (id in
-                    listOf(
-                        "fedora",
-                        "rhel",
-                        "centos",
-                        "rocky",
-                        "almalinux",
-                        "opensuse",
-                        "suse",
-                    ) ||
-                    idLike.contains("fedora") || idLike.contains("rhel") ||
-                    idLike.contains("suse") || idLike.contains("centos")
-                ) {
-                    Logger.d { "Detected RPM-based distribution: $id" }
-                    return LinuxPackageType.RPM
-                }
-
-                if (id in
-                    listOf(
-                        "arch",
-                        "manjaro",
-                        "endeavouros",
-                        "artix",
-                        "cachyos",
-                        "garuda",
-                        "arcolinux",
-                        "parabola",
-                    ) ||
-                    idLike.contains("arch")
-                ) {
-                    Logger.d { "Detected Arch-based distribution: $id" }
-                    return LinuxPackageType.ARCH
+                val classified = classifyLinuxDistro(osRelease)
+                if (classified != null) {
+                    Logger.d { "Detected $classified distribution: ${osRelease["ID"]?.lowercase().orEmpty()}" }
+                    return classified
                 }
             }
 
@@ -276,45 +235,30 @@ class DesktopInstaller(
         }
 
         val osRelease = parseOsRelease(hostOsRelease.readText())
-        val id = osRelease["ID"]?.lowercase() ?: ""
-        val idLike = osRelease["ID_LIKE"]?.lowercase() ?: ""
+        val id = osRelease["ID"]?.lowercase().orEmpty()
+        val idLike = osRelease["ID_LIKE"]?.lowercase().orEmpty()
 
         Logger.d { "Host distro detected from Flatpak: ID=$id, ID_LIKE=$idLike" }
 
-        if (id in listOf("debian", "ubuntu", "linuxmint", "pop", "elementary") ||
-            idLike.contains("debian") || idLike.contains("ubuntu")
-        ) {
-            Logger.d { "Host is Debian-based: $id" }
-            return LinuxPackageType.DEB
-        }
-
-        if (id in listOf("fedora", "rhel", "centos", "rocky", "almalinux", "opensuse", "suse") ||
-            idLike.contains("fedora") || idLike.contains("rhel") ||
-            idLike.contains("suse") || idLike.contains("centos")
-        ) {
-            Logger.d { "Host is RPM-based: $id" }
-            return LinuxPackageType.RPM
-        }
-
-        if (id in
-            listOf(
-                "arch",
-                "manjaro",
-                "endeavouros",
-                "artix",
-                "cachyos",
-                "garuda",
-                "arcolinux",
-                "parabola",
-            ) ||
-            idLike.contains("arch")
-        ) {
-            Logger.d { "Host is Arch-based: $id" }
-            return LinuxPackageType.ARCH
+        val classified = classifyLinuxDistro(osRelease)
+        if (classified != null) {
+            Logger.d { "Host is $classified: $id" }
+            return classified
         }
 
         Logger.d { "Could not classify host distro, defaulting to UNIVERSAL" }
         return LinuxPackageType.UNIVERSAL
+    }
+
+    private fun classifyLinuxDistro(osRelease: Map<String, String>): LinuxPackageType? {
+        val id = osRelease["ID"]?.lowercase().orEmpty()
+        val idLike = osRelease["ID_LIKE"]?.lowercase().orEmpty()
+        return when {
+            id in DEB_DISTRO_IDS || DEB_ID_LIKE_KEYWORDS.any { idLike.contains(it) } -> LinuxPackageType.DEB
+            id in RPM_DISTRO_IDS || RPM_ID_LIKE_KEYWORDS.any { idLike.contains(it) } -> LinuxPackageType.RPM
+            id in ARCH_DISTRO_IDS || idLike.contains("arch") -> LinuxPackageType.ARCH
+            else -> null
+        }
     }
 
     private fun tryReadOsRelease(): Map<String, String>? {
@@ -362,31 +306,10 @@ class DesktopInstaller(
             false
         }
 
-    private fun isArchitectureCompatible(
-        assetName: String,
-        systemArch: SystemArchitecture,
-    ): Boolean {
-        val name = assetName.lowercase()
-
-        if (platform == Platform.MACOS) {
-            if (name.contains("universal") || name.contains("darwin")) {
-                return true
-            }
-
-            if ((name.endsWith(".dmg") || name.endsWith(".pkg")) &&
-                !listOf("x86_64", "amd64", "arm64", "aarch64").any { name.contains(it) }
-            ) {
-                return true
-            }
-        }
-
-        return AssetArchitectureMatcher.isCompatible(name, systemArch)
-    }
-
     override suspend fun isSupported(extOrMime: String): Boolean {
         val ext = extOrMime.lowercase().removePrefix(".")
         return when (platform) {
-            Platform.WINDOWS -> ext in listOf("msi", "exe")
+            Platform.WINDOWS -> ".$ext" in windowsInstallerExtensions
             Platform.MACOS -> ext in listOf("dmg", "pkg")
             Platform.LINUX -> ext in listOf("appimage", "deb", "rpm", "pkg.tar.zst", "zst")
             else -> false
@@ -437,6 +360,7 @@ class DesktopInstaller(
     override suspend fun install(
         filePath: String,
         extOrMime: String,
+        allowUserActionPrompt: Boolean,
     ): InstallOutcome =
         withContext(Dispatchers.IO) {
             val file = File(filePath)
@@ -627,6 +551,10 @@ class DesktopInstaller(
             "msi" -> {
                 val pb = ProcessBuilder("msiexec", "/i", file.absolutePath)
                 pb.start()
+            }
+
+            "msix", "msixbundle" -> {
+                Desktop.getDesktop().open(file)
             }
 
             "exe" -> {
@@ -1385,5 +1313,14 @@ class DesktopInstaller(
         }
 
         return candidateFile
+    }
+
+    private companion object {
+        val DEB_DISTRO_IDS = setOf("debian", "ubuntu", "linuxmint", "pop", "elementary")
+        val DEB_ID_LIKE_KEYWORDS = listOf("debian", "ubuntu")
+        val RPM_DISTRO_IDS = setOf("fedora", "rhel", "centos", "rocky", "almalinux", "opensuse", "suse")
+        val RPM_ID_LIKE_KEYWORDS = listOf("fedora", "rhel", "suse", "centos")
+        val ARCH_DISTRO_IDS =
+            setOf("arch", "manjaro", "endeavouros", "artix", "cachyos", "garuda", "arcolinux", "parabola")
     }
 }

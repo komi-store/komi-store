@@ -114,6 +114,23 @@ object AssetVariant {
         return found
     }
 
+    fun isSameEdition(
+        assetName: String,
+        otherName: String,
+    ): Boolean = extractTokens(assetName) - ARCH_TOKENS == extractTokens(otherName) - ARCH_TOKENS
+
+    // Only the version or build id may differ, as in a later build of the same file.
+    fun isSameVariant(
+        assetName: String,
+        otherName: String,
+        assetTag: String? = null,
+        otherTag: String? = null,
+    ): Boolean {
+        if (assetName.equals(otherName, ignoreCase = true)) return true
+        val globs = familyGlobs(assetName, assetTag)
+        return familyGlobs(otherName, otherTag).any { it in globs }
+    }
+
     fun extractBaseStem(assetName: String): String {
         val tokens = tokenize(assetName)
         if (tokens.isEmpty()) return ""

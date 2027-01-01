@@ -67,7 +67,7 @@ fun KomiFab(
                     containerColor = colors.primaryContainer,
                     contentColor = colors.onPrimaryContainer,
                     icon = { KomiIcon(icon, contentDescription, modifier = Modifier.size(20.dp)) },
-                    text = { KomiText(label, role = KomiTextRole.LabelLarge) },
+                    text = { KomiText(label, role = KomiTextRole.LabelLarge, color = colors.onPrimaryContainer) },
                 )
             } else {
                 FloatingActionButton(
