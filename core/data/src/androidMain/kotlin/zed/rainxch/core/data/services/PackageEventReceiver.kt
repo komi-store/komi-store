@@ -29,6 +29,7 @@ import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.model.installation.hasInstallProvenance
 import zed.rainxch.core.domain.model.installation.hasPendingIdentity
 import zed.rainxch.core.domain.model.installation.isInstalledAfterBinding
+import zed.rainxch.core.domain.model.installation.isReallyInstalled
 import zed.rainxch.core.domain.model.installation.observeExternalInstall
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
 import zed.rainxch.core.domain.repository.ExternalImportRepository
@@ -482,33 +483,43 @@ class PackageEventReceiver() :
         if (getTweaks().getUpdateCheckEnabled().first()) repo.checkForUpdates(packageName)
     }
 
+    private suspend fun dropRowOf(
+        packageName: String,
+        repo: InstalledAppsRepository,
+    ): Boolean {
+        val row = repo.getAppByPackage(packageName)
+        // The app that went came from elsewhere. A download that still waits for its first install can go in its place.
+        if (row != null && !row.isReallyInstalled()) return false
+        val parkedPath = row?.pendingInstallFilePath
+        var mayDropRow = parkedPath == null
+        if (parkedPath != null) {
+            val disposal =
+                try {
+                    repo.discardParkedInstall(packageName, parkedPath)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Logger.e(e) { "Parked file not discarded for $packageName; the row stays for the next sync" }
+                    null
+                }
+            mayDropRow = disposal == ParkedInstallDisposal.Discarded
+            if (disposal == ParkedInstallDisposal.Retained) {
+                Logger.w {
+                    "Parked file for $packageName survived the uninstall; the row stays for the next sync"
+                }
+            }
+        }
+        if (mayDropRow) {
+            repo.deleteInstalledApp(packageName)
+        }
+        return mayDropRow
+    }
+
     private suspend fun onPackageRemoved(packageName: String) {
         getSystemInstallSerializer().markCompleted(packageName)
 
         try {
-            val repo = getRepository()
-            val parkedPath = repo.getAppByPackage(packageName)?.pendingInstallFilePath
-            var mayDropRow = parkedPath == null
-            if (parkedPath != null) {
-                val disposal =
-                    try {
-                        repo.discardParkedInstall(packageName, parkedPath)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        Logger.e(e) { "Parked file not discarded for $packageName; the row stays for the next sync" }
-                        null
-                    }
-                mayDropRow = disposal == ParkedInstallDisposal.Discarded
-                if (disposal == ParkedInstallDisposal.Retained) {
-                    Logger.w {
-                        "Parked file for $packageName survived the uninstall; the row stays for the next sync"
-                    }
-                }
-            }
-            if (mayDropRow) {
-                repo.deleteInstalledApp(packageName)
-            }
+            val isRowDropped = dropRowOf(packageName, getRepository())
             runCatching { getExternalImport().unlink(packageName) }
                 .onFailure { initialError ->
                     Logger.w(initialError) { "External link cleanup failed for $packageName; scheduling retry" }
@@ -534,7 +545,7 @@ class PackageEventReceiver() :
                             }
                     }
                 }
-            if (mayDropRow) {
+            if (isRowDropped) {
                 Logger.i { "Removed uninstalled app via broadcast: $packageName" }
             }
         } catch (e: CancellationException) {

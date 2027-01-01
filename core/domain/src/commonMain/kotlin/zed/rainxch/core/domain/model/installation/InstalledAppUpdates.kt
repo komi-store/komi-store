@@ -439,11 +439,18 @@ private fun InstalledApp.isInstallTargetReached(systemInfo: SystemPackageInfo): 
     val versionCode = systemInfo.versionCode
     val versionName = systemInfo.versionName
     return when {
+        isCopyFromElsewhere(systemInfo) -> false
         recordedButNotInstalled(versionName, versionCode) -> false
         parkedBuildAlreadyOnDevice(versionCode) -> true
         targetCode > 0L -> isCodeTargetReached(targetCode, versionCode, handedOff, installedSinceHandoff)
         else -> isCodeLessTargetReached(systemInfo, handedOff, installedSinceHandoff)
     }
+}
+
+// Nobody has installed the waiting file as long as the app on the phone is older than the download.
+private fun InstalledApp.isCopyFromElsewhere(systemInfo: SystemPackageInfo): Boolean {
+    val updatedAt = systemInfo.lastUpdateTime
+    return !isReallyInstalled() && updatedAt != null && updatedAt < (pendingInstallStartedAt ?: installedAt)
 }
 
 private fun InstalledApp.isCodeTargetReached(

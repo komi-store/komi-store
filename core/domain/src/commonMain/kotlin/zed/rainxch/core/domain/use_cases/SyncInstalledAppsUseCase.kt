@@ -16,6 +16,7 @@ import zed.rainxch.core.domain.model.installation.bindingStatusAgainst
 import zed.rainxch.core.domain.model.installation.deviceChangeAgainst
 import zed.rainxch.core.domain.model.installation.hasPendingIdentity
 import zed.rainxch.core.domain.model.installation.isInstalledAfterBinding
+import zed.rainxch.core.domain.model.installation.isReallyInstalled
 import zed.rainxch.core.domain.model.installation.observeExternalInstall
 import zed.rainxch.core.domain.model.installation.pendingInstallExpired
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
@@ -289,6 +290,10 @@ class SyncInstalledAppsUseCase(
         systemInfo: SystemPackageInfo?,
         parkedCleanups: MutableList<ParkedCleanup>,
     ) {
+        if (!app.isReallyInstalled()) {
+            dropExpiredFirstInstall(app, parkedCleanups)
+            return
+        }
         val startedAt = app.pendingInstallStartedAt
         val abandoned =
             startedAt != null && Clock.System.now().toEpochMilliseconds() - startedAt > PENDING_INSTALL_TIMEOUT_MS
@@ -334,6 +339,21 @@ class SyncInstalledAppsUseCase(
                 logger.info("Kept parked install (target not proven): ${app.packageName}")
             }
         }
+    }
+
+    // The app on the phone came from elsewhere. The file stays for someone who wants to switch to this source.
+    private fun dropExpiredFirstInstall(
+        app: InstalledApp,
+        parkedCleanups: MutableList<ParkedCleanup>,
+    ) {
+        val now = Clock.System.now().toEpochMilliseconds()
+        if (!app.pendingInstallExpired(now, PENDING_INSTALL_TIMEOUT_MS, WAITING_INSTALL_TIMEOUT_MS)) return
+        parkedCleanups += ParkedCleanup(
+            packageName = app.packageName,
+            expectedPath = app.pendingInstallFilePath,
+            deleteRow = true,
+            reason = "expired first install",
+        )
     }
 
     private suspend fun migrate(

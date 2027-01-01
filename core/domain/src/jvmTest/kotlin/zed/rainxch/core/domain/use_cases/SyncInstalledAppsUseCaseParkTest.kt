@@ -271,6 +271,28 @@ class SyncInstalledAppsUseCaseParkTest {
     }
 
     @Test
+    fun aFirstInstallNextToACopyFromElsewhereWaitsAWeekAndLeavesNoRow() = runBlocking {
+        val now = System.currentTimeMillis()
+        val day = 24 * 60 * 60 * 1_000L
+        val waiting = parked(installedVersion = "", installedVersionCode = 0L, installedAt = now - 2 * day)
+        val fromElsewhere = systemInfo(waiting.packageName, "3.0.0", 300L, lastUpdateTime = now - 30 * day)
+        val repo = RecordingInstalledAppsRepository(listOf(waiting))
+        val sync =
+            SyncInstalledAppsUseCase(FakePackageMonitor(waiting.packageName, fromElsewhere), repo, Platform.ANDROID, NoOpLogger)
+
+        sync()
+
+        assertEquals(listOf(waiting), repo.apps)
+        assertEquals(emptyList(), repo.discardCalls)
+
+        repo.apps = listOf(waiting.copy(installedAt = now - 8 * day))
+        sync()
+
+        assertEquals(listOf(waiting.packageName), repo.deletedPackages)
+        assertEquals(emptyList(), repo.pendingStatusWrites)
+    }
+
+    @Test
     fun aParkThatIsNotGoneKeepsItsRow() = runBlocking {
         val abandoned = parked(packageName = "com.example.abandoned", installedAt = 0L).copy(pendingInstallStartedAt = 0L)
         val repo = RecordingInstalledAppsRepository(listOf(abandoned))

@@ -32,6 +32,7 @@ import zed.rainxch.core.domain.scheduling.RequestResidency
 import zed.rainxch.core.domain.scheduling.RequestResidencyElement
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.core.domain.system.DownloadSpec
+import zed.rainxch.core.domain.utils.VersionMath
 import java.io.IOException
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -354,9 +355,7 @@ internal fun signedOutBackendOutcomeFor(
         }
 
         hasAssetMoved(spec.asset, candidate, spec.releaseId, sameRelease.id) -> {
-            AssetRefetchOutcome.Moved(
-                spec.copy(asset = candidate, releaseTag = sameRelease.tagName, releaseId = sameRelease.id),
-            )
+            AssetRefetchOutcome.Moved(spec.replacedBy(sameRelease, candidate))
         }
 
         else -> {
@@ -378,11 +377,7 @@ internal fun monotonicBackendReplacementFor(
             candidate != null &&
             isMonotonicAssetAdvance(spec, sameRelease.id, candidate)
     return if (movedForward) {
-        spec.copy(
-            asset = candidate,
-            releaseTag = sameRelease.tagName,
-            releaseId = sameRelease.id,
-        )
+        spec.replacedBy(sameRelease, candidate)
     } else {
         null
     }
@@ -416,7 +411,7 @@ internal fun assetReplacementFor(
     val inSameRelease = sameRelease?.assets?.firstOrNull { it.name == spec.asset.name }
     if (sameRelease != null && inSameRelease != null) {
         return if (hasAssetMoved(spec.asset, inSameRelease, spec.releaseId, sameRelease.id)) {
-            spec.copy(asset = inSameRelease, releaseId = sameRelease.id)
+            spec.replacedBy(sameRelease, inSameRelease)
         } else {
             null
         }
@@ -430,10 +425,22 @@ internal fun assetReplacementFor(
     val replacement = replacementRelease.assets.first { it.name == spec.asset.name }
     if (!hasAssetMoved(spec.asset, replacement, spec.releaseId, replacementRelease.id)) return null
 
-    return spec.copy(
-        asset = replacement,
-        releaseTag = replacementRelease.tagName,
-        releaseId = replacementRelease.id,
-        releasePublishedAt = replacementRelease.publishedAt,
-    )
+    return spec.replacedBy(replacementRelease, replacement)
 }
+
+private fun DownloadSpec.replacedBy(
+    release: GithubRelease,
+    replacement: GithubAsset,
+): DownloadSpec =
+    copy(
+        asset = replacement,
+        releaseTag = release.tagName,
+        releaseId = release.id,
+        releasePublishedAt =
+            VersionMath.resolveEffectivePublishedAt(
+                tagName = release.tagName,
+                releasePublishedAt = release.publishedAt,
+                assetUpdatedAt = replacement.updatedAt,
+                assetCreatedAt = replacement.createdAt,
+            ),
+    )

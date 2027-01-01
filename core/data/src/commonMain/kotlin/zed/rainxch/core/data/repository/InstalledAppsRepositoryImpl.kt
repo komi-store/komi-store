@@ -537,6 +537,7 @@ class InstalledAppsRepositoryImpl internal constructor(
                 releasePublishedAt = releasePublishedAt,
                 digest = assetDigest,
                 versionCode = versionCode,
+                now = Clock.System.now().toEpochMilliseconds(),
             )
         }
     }

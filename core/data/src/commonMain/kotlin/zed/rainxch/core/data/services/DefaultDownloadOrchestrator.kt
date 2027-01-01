@@ -45,6 +45,7 @@ import zed.rainxch.core.domain.model.installation.PendingInstallResolution
 import zed.rainxch.core.domain.model.installation.SystemPackageInfo
 import zed.rainxch.core.domain.model.installation.confirmInstall
 import zed.rainxch.core.domain.model.installation.hasPendingIdentity
+import zed.rainxch.core.domain.model.installation.isReallyInstalled
 import zed.rainxch.core.domain.model.installation.mismatchWith
 import zed.rainxch.core.domain.model.installation.pendingInstallResolution
 import zed.rainxch.core.domain.model.installation.stageDownloadedArtifact
@@ -1040,10 +1041,36 @@ class DefaultDownloadOrchestrator(
             handleGateConflict(spec, filePath, id, gateDecision)
             return
         }
+        val existingRow = tryNonCancel { installedAppsRepository.getAppByPackage(spec.packageName) }
+        val ownRow = existingRow?.takeUnless { isFileOfAnotherApp(it, filePath) }
+        val isStaged = (existingRow != null && ownRow == null) || stageForUser(spec, filePath, ownRow)
+        if (!isStaged) {
+            // Do not announce a park that the DB does not know about: without the path the row
+            // can never be settled and the user sees a pending install that cannot finish.
+            markFailed(spec.packageName, onlyId = id)
+            return
+        }
+        if (ownRow == null) filesInUse?.keep(filePath, FilesInUse.READY_TO_INSTALL)
+        // The page can be left while the file is checked, so who installs it is decided only now.
+        val deferred =
+            stateMutex.withLock {
+                val current = _downloads.value[spec.packageName]?.takeIf { it.id == id }
+                if (current != null && current.installPolicy != InstallPolicy.DeferUntilUserAction) {
+                    _downloads.update { it + (spec.packageName to current.copy(stage = DownloadStage.AwaitingInstall)) }
+                }
+                current?.takeIf { it.installPolicy == InstallPolicy.DeferUntilUserAction }
+            }
+        deferred?.let { offerForInstall(it) }
+    }
+
+    private suspend fun stageForUser(
+        spec: DownloadSpec,
+        filePath: String,
+        existingRow: InstalledApp?,
+    ): Boolean {
         val downloadedDigest =
             ArtifactDigest.canonical(spec.asset.digest)
                 ?: computeTemporaryDigestSafely(filePath, spec.packageName)
-        val existingRow = tryNonCancel { installedAppsRepository.getAppByPackage(spec.packageName) }
         val previousParkedPath = existingRow?.pendingInstallFilePath
         val releasePublishedAt =
             spec.releasePublishedAt
@@ -1067,30 +1094,27 @@ class DefaultDownloadOrchestrator(
             throw e
         } catch (e: Exception) {
             Logger.e(e) { "Orchestrator: failed to persist pending install path" }
-            // Do not announce a park that the DB does not know about: without the path the row
-            // can never be settled and the user sees a pending install that cannot finish.
-            markFailed(spec.packageName, onlyId = id)
-            return
+            return false
         }
-        if (existingRow == null) filesInUse?.keep(filePath, FilesInUse.READY_TO_INSTALL)
         deleteSupersededParkedFile(previousParkedPath, filePath)
-        // The page can be left while the file is checked, so who installs it is decided only now.
-        val deferred =
-            stateMutex.withLock {
-                val current = _downloads.value[spec.packageName]?.takeIf { it.id == id }
-                if (current != null && current.installPolicy != InstallPolicy.DeferUntilUserAction) {
-                    _downloads.update { it + (spec.packageName to current.copy(stage = DownloadStage.AwaitingInstall)) }
-                }
-                current?.takeIf { it.installPolicy == InstallPolicy.DeferUntilUserAction }
-            }
-        deferred?.let { offerForInstall(it) }
+        return true
+    }
+
+    // A repository can ship several apps, and the file of another one must not replace what this row waits with.
+    private suspend fun isFileOfAnotherApp(
+        row: InstalledApp,
+        filePath: String,
+    ): Boolean {
+        val filePackage = extractApkInfoOrNull(filePath, row.packageName)?.packageName
+        return filePackage != null && filePackage != row.packageName
     }
 
     // The Library offers waiting files from its rows. A new app has none yet, so it gets one here:
     // the entry alone would look like a running download and be gone after a restart.
     private suspend fun offerForInstall(waiting: OrchestratedDownload) {
         val filePath = waiting.filePath ?: return
-        val hasRow = tryNonCancel { installedAppsRepository.getAppByPackage(waiting.packageName) } != null
+        val row = tryNonCancel { installedAppsRepository.getAppByPackage(waiting.packageName) }
+        val hasRow = row != null && !isFileOfAnotherApp(row, filePath)
         val savedPackage =
             if (hasRow) null else adoptUntrackedDownload(waiting, filePath, outcome = null, handoffStartedAt = null)
         pendingInstallNotifier.notifyPending(
@@ -2152,6 +2176,7 @@ class DefaultDownloadOrchestrator(
                     pendingInstallFilePath = filePath,
                     pendingInstallVersion = entry.releaseTag,
                     pendingInstallAssetName = entry.assetName,
+                    installedAt = if (existing.isReallyInstalled()) existing.installedAt else now,
                 )
         } else {
             existing.confirmInstall(

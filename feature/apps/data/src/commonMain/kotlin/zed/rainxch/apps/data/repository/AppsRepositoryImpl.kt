@@ -37,6 +37,7 @@ import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.model.installation.DeviceApp
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
+import zed.rainxch.core.domain.model.installation.isReallyInstalled
 import zed.rainxch.core.domain.model.repository.RepositorySource
 import zed.rainxch.core.domain.model.transfer.ExportedApp
 import zed.rainxch.core.domain.model.transfer.ExportedAppList
@@ -364,7 +365,7 @@ class AppsRepositoryImpl(
     }
 
     override suspend fun exportApps(): String {
-        val apps = appsRepository.getAllInstalledApps().first()
+        val apps = appsRepository.getAllInstalledApps().first().filter { it.isReallyInstalled() }
         val exported =
             ExportedAppList(
                 version = 4,
@@ -390,7 +391,7 @@ class AppsRepositoryImpl(
     }
 
     override suspend fun exportObtainium(): String {
-        val apps = appsRepository.getAllInstalledApps().first()
+        val apps = appsRepository.getAllInstalledApps().first().filter { it.isReallyInstalled() }
         val export =
             ObtainiumExport(
                 apps = apps.map { it.toObtainiumApp() },

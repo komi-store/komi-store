@@ -517,6 +517,29 @@ class DefaultDownloadOrchestratorParkTest {
         }
 
     @Test
+    fun a_second_app_of_the_repository_gets_its_own_row() =
+        runBlocking {
+            val recorded = FakeInstalledAppsRepository()
+            val joplin = trackedRow()
+            val repository =
+                object : InstalledAppsRepository by recorded {
+                    override suspend fun getAppByPackage(packageName: String): InstalledApp? =
+                        joplin.takeIf { it.packageName == packageName }
+                }
+            val installer = SettlingInstaller(InstallOutcome.DELEGATED_TO_SYSTEM, extractor = ForeignApkExtractor)
+            val orchestrator = orchestrator(repository, scope = this, installer = installer)
+
+            orchestrator.enqueue(
+                spec(InstallPolicy.DeferUntilUserAction).copy(repoId = 4242L, sourceHost = "github.com"),
+            )
+            orchestrator.awaitEntryGone("net.cozic.joplin")
+
+            assertTrue(recorded.awaitingInstallWrites.isEmpty(), "the file is not Joplin's")
+            assertEquals("dev.bikram.filepipe.gh", recorded.savedApps.single().packageName)
+            assertEquals(parkedPath, recorded.savedApps.single().pendingInstallFilePath)
+        }
+
+    @Test
     fun a_silent_update_with_another_package_is_handed_back() = assertHandedBack(ForeignApkExtractor)
 
     @Test

@@ -415,6 +415,21 @@ class PendingInstallResolutionTest {
     }
 
     // Details writes the downloaded build into the installed fields and knows no latest code yet.
+    @Test
+    fun aCopyFromElsewhereDoesNotProveAFirstInstall() {
+        val waiting = parked(installedVersion = "", installedVersionName = null).copy(installedVersionCode = 0L, installedAt = 1_000L)
+        val sameVersion = system("2.0.0", 200L, lastUpdateTime = 900L)
+
+        assertEquals(PendingInstallResolution.Keep, waiting.pendingInstallResolution(sameVersion))
+        assertEquals(
+            PendingInstallResolution.Keep,
+            waiting.copy(pendingInstallStartedAt = 5_000L).pendingInstallResolution(sameVersion.copy(lastUpdateTime = 4_000L)),
+        )
+        assertTrue(
+            waiting.pendingInstallResolution(sameVersion.copy(lastUpdateTime = 1_100L)) is PendingInstallResolution.Reached,
+        )
+    }
+
     private fun detailsPark(
         tag: String,
         versionName: String,

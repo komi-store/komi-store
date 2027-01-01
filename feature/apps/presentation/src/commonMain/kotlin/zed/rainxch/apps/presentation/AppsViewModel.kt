@@ -2499,7 +2499,9 @@ class AppsViewModel(
 
             // A row that was never installed is only a placeholder and can be removed. An
             // installed app keeps its installed_apps row even when its parked update is discarded.
-            if (reallyInstalled || systemInstalled) return@launch
+            // Without a started install the app on the phone came from elsewhere.
+            val mayBeInstalledByNow = systemInstalled && row?.pendingInstallStartedAt != null
+            if (reallyInstalled || mayBeInstalledByNow) return@launch
             try {
                 installedAppsRepository.deleteInstalledApp(app.packageName)
             } catch (e: CancellationException) {

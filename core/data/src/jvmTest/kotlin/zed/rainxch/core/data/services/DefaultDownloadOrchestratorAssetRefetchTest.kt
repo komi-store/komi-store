@@ -495,6 +495,15 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
     }
 
     @Test
+    fun aRebuiltNightlyBringsItsOwnTime() {
+        val nightly = spec().copy(releaseTag = "nightly", releasePublishedAt = "2026-10-01T00:00:00Z")
+        val replacement = newAsset().copy(updatedAt = "2026-10-03T00:00:00Z")
+        val window = listOf(release(tag = "nightly", assets = listOf(replacement)))
+
+        assertEquals("2026-10-03T00:00:00Z", assetReplacementFor(nightly, window)?.releasePublishedAt)
+    }
+
+    @Test
     fun aDeletedReleaseFallsToTheNewestCarryingTheSameName() {
         val window =
             listOf(

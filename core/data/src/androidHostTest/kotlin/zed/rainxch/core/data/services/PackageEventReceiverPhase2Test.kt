@@ -398,6 +398,38 @@ class PackageEventReceiverPhase2Test {
         }
 
     @Test
+    fun uninstallingAnotherCopyKeepsADownloadThatWaitsForItsFirstInstall() =
+        runBlocking {
+            val waiting = parkedUpgradeApp("com.example.waiting").copy(installedVersion = "")
+            val installed = parkedUpgradeApp("com.example.installed")
+            val removed = mutableListOf<String>()
+            val repo =
+                object : InstalledAppsRepository by unsupported(InstalledAppsRepository::class.java) {
+                    override suspend fun getAppByPackage(packageName: String): InstalledApp? =
+                        listOf(waiting, installed).find { it.packageName == packageName }
+
+                    override suspend fun discardParkedInstall(
+                        packageName: String,
+                        expectedPath: String?,
+                    ): ParkedInstallDisposal {
+                        removed += "file of $packageName"
+                        return ParkedInstallDisposal.Discarded
+                    }
+
+                    override suspend fun deleteInstalledApp(packageName: String) {
+                        removed += packageName
+                    }
+                }
+            val receiver = receiver(external = FakeExternalImport(onDeltaScan = {}), repository = repo)
+
+            receiver.handlePackageEvent(Intent.ACTION_PACKAGE_FULLY_REMOVED, waiting.packageName)
+            assertTrue(removed.isEmpty(), "$removed")
+
+            receiver.handlePackageEvent(Intent.ACTION_PACKAGE_FULLY_REMOVED, installed.packageName)
+            assertEquals(listOf("file of ${installed.packageName}", installed.packageName), removed)
+        }
+
+    @Test
     fun createIntentFilterMatchesPackageEventsAndExcludesSelfReplaced() {
         val filter = PackageEventReceiver.createIntentFilter()
 
@@ -471,12 +503,13 @@ class PackageEventReceiverPhase2Test {
     private fun receiver(
         external: ExternalImportRepository,
         backfillWaitMs: Long = 1_000L,
+        repository: InstalledAppsRepository =
+            object : InstalledAppsRepository by unsupported(InstalledAppsRepository::class.java) {
+                override suspend fun getAppByPackage(packageName: String): InstalledApp? = null
+            },
     ): PackageEventReceiver =
         PackageEventReceiver(
-            installedAppsRepository =
-                object : InstalledAppsRepository by unsupported(InstalledAppsRepository::class.java) {
-                    override suspend fun getAppByPackage(packageName: String): InstalledApp? = null
-                },
+            installedAppsRepository = repository,
             packageMonitor = object : PackageMonitor by unsupported(PackageMonitor::class.java) {},
             externalImportRepository = external,
             externalLinkDao =
@@ -500,6 +533,8 @@ class PackageEventReceiverPhase2Test {
     private class FakeExternalImport(
         private val onDeltaScan: suspend (Set<String>) -> Unit,
     ) : ExternalImportRepository by unsupported(ExternalImportRepository::class.java) {
+        override suspend fun unlink(packageName: String) = Unit
+
         override suspend fun runDeltaScan(changedPackageNames: Set<String>): zed.rainxch.core.domain.system.ScanResult {
             onDeltaScan(changedPackageNames)
             return zed.rainxch.core.domain.system.ScanResult(

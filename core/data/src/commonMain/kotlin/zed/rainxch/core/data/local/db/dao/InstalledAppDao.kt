@@ -377,7 +377,8 @@ interface InstalledAppDao {
     )
 
     // Parking a finished download for the user must not start the expiry clock: the 24h
-    // window starts only when the APK is handed to the installer.
+    // window starts only when the APK is handed to the installer. A first install that only waits
+    // expires a week after its latest download.
     @Query(
         """
         UPDATE installed_apps
@@ -390,6 +391,7 @@ interface InstalledAppDao {
                pendingInstallReleasePublishedAt = :releasePublishedAt,
                pendingInstallStartedAt = NULL,
                pendingInstallVersionCode = :versionCode,
+               installedAt = CASE WHEN isPendingInstall = 1 AND installedVersion = '' THEN :now ELSE installedAt END,
                isPendingInstall = 1
          WHERE packageName = :packageName
         """,
@@ -404,7 +406,8 @@ interface InstalledAppDao {
         assetId: Long?,
         releasePublishedAt: String?,
         digest: String?,
-        versionCode: Long? = null,
+        versionCode: Long?,
+        now: Long,
     )
 
     @Query(
