@@ -10,7 +10,7 @@ sealed interface RecentlyViewedAction {
     ) : RecentlyViewedAction
 
     data class OnDeveloperProfileClick(
-        val username: String,
+        val repo: RecentlyViewedRepo,
     ) : RecentlyViewedAction
 
     data class OnRemoveFromHistory(

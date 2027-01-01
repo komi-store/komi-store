@@ -17,11 +17,12 @@ private fun zed.rainxch.starred.presentation.EmptyStateContent(title: kotlin.Str
     - onActionClick: STABLE (function type)
 
 @Composable
-private fun zed.rainxch.starred.presentation.NotInstallableHint(count: kotlin.Int, showingAll: kotlin.Boolean, onToggle: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+private fun zed.rainxch.starred.presentation.NotInstallableHint(count: kotlin.Int, notCheckedCount: kotlin.Int, showingAll: kotlin.Boolean, onToggle: kotlin.Function0<kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - count: STABLE (primitive type)
+    - notCheckedCount: STABLE (primitive type)
     - showingAll: STABLE (primitive type)
     - onToggle: STABLE (function type)
     - modifier: STABLE (marked @Stable or @Immutable)

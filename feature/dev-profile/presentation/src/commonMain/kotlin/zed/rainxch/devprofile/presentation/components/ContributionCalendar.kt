@@ -23,8 +23,10 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.unit.dp
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.isoDayNumber
 import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.core.presentation.components.surfaces.KomiSurface
 import zed.rainxch.core.presentation.components.text.KomiText
@@ -183,35 +185,5 @@ private fun CalendarGrid(days: List<ContributionDay>) {
     }
 }
 
-private fun dateToDayOfWeek(iso: String): Int {
-    val parts = iso.split('-')
-    if (parts.size != 3) return 0
-    val y = parts[0].toIntOrNull() ?: return 0
-    val m = parts[1].toIntOrNull() ?: return 0
-    val d = parts[2].toIntOrNull() ?: return 0
-    return zellerDayOfWeek(y, m, d)
-}
-
-private fun zellerDayOfWeek(year: Int, month: Int, day: Int): Int {
-    var y = year
-    var m = month
-    if (m < 3) {
-        m += 12
-        y -= 1
-    }
-    val k = y % 100
-    val j = y / 100
-    val h = (day + (13 * (m + 1)) / 5 + k + k / 4 + j / 4 + 5 * j) % 7
-    return ((h + 6) % 7)
-}
-
-private fun Color.compositeOver(background: Color): Color {
-    val a = alpha
-    val invA = 1f - a
-    return Color(
-        red = red * a + background.red * invA,
-        green = green * a + background.green * invA,
-        blue = blue * a + background.blue * invA,
-        alpha = 1f,
-    )
-}
+private fun dateToDayOfWeek(iso: String): Int =
+    runCatching { LocalDate.parse(iso).dayOfWeek.isoDayNumber % 7 }.getOrDefault(0)

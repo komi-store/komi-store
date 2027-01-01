@@ -21,8 +21,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.OpenInBrowser
-import androidx.compose.material.icons.filled.VpnKey
+import zed.rainxch.core.presentation.icons.filled.OpenInBrowser
+import zed.rainxch.core.presentation.icons.filled.VpnKey
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -111,8 +111,9 @@ fun HostTokensRoot(
         when (event) {
             is HostTokensEvent.Message ->
                 coroutineScope.launch { toastState.show(event.text) }
-            is HostTokensEvent.OpenUrl ->
-                runCatching { uriHandler.openUri(event.url) }
+            is HostTokensEvent.OpenUrl -> {
+                val _ = runCatching { uriHandler.openUri(event.url) }
+            }
             is HostTokensEvent.TokenDeletedWithUndo ->
                 coroutineScope.launch {
                     toastState.warning(

@@ -6,31 +6,21 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.plugins.timeout
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
-import io.ktor.client.statement.bodyAsText
+import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
+import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.contentLength
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.dropWhile
-import kotlinx.coroutines.flow.launchIn
-import kotlinx.coroutines.flow.onEach
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.contentOrNull
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.dto.AnnouncementsResponseDto
 import zed.rainxch.core.data.dto.BackendExploreResponse
@@ -39,6 +29,7 @@ import zed.rainxch.core.data.dto.BackendFeedResponse
 import zed.rainxch.core.data.dto.BackendFeedTopicsResponse
 import zed.rainxch.core.data.dto.BackendRepoResponse
 import zed.rainxch.core.data.dto.BackendSearchResponse
+import zed.rainxch.core.data.dto.BackendWindowsPackageResponse
 import zed.rainxch.core.data.dto.ExternalMatchRequest
 import zed.rainxch.core.data.dto.ExternalMatchResponse
 import zed.rainxch.core.data.dto.GithubReadmeResponseDto
@@ -47,59 +38,36 @@ import zed.rainxch.core.data.dto.MirrorListResponse
 import zed.rainxch.core.data.dto.ReleaseNetwork
 import zed.rainxch.core.data.dto.SigningFingerprintSeedResponse
 import zed.rainxch.core.data.dto.UserProfileNetwork
+import zed.rainxch.core.domain.getPlatform
 import zed.rainxch.core.domain.model.settings.ProxyConfig
+import zed.rainxch.core.domain.model.system.Platform
 import kotlin.coroutines.cancellation.CancellationException
 
-class BackendApiClient(
-    private val proxyConfigFlow: StateFlow<ProxyConfig?>,
+class BackendApiClient private constructor(
+    private val boundClient: ProxyBoundHttpClient,
     private val tokenStore: TokenStore,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val mutex = Mutex()
+    constructor(
+        proxyConfigFlow: StateFlow<ProxyConfig?>,
+        tokenStore: TokenStore,
+        clientFactory: (ProxyConfig) -> HttpClient = { config ->
+            createPlatformHttpClient(config)
+        },
+    ) : this(
+        boundClient =
+            ProxyBoundHttpClient(
+                proxyConfigFlow = proxyConfigFlow,
+                buildPendingClient = { configureBackendClient(createPlatformHttpClient(proxyConfigFlow)) },
+            ) { config ->
+                configureBackendClient(clientFactory(config))
+            },
+        tokenStore = tokenStore,
+    )
 
-    private val startupProxyConfig = proxyConfigFlow.value
-
-    @Volatile
-    private var httpClient: HttpClient = buildClient()
-
-    init {
-        proxyConfigFlow
-            // Not drop(1): the saved proxy can load before this collector starts.
-            .dropWhile { it == startupProxyConfig }
-            .distinctUntilChanged()
-            .onEach { _ ->
-                mutex.withLock {
-                    httpClient.close()
-                    httpClient = buildClient()
-                }
-            }.launchIn(scope)
-    }
-
-    private fun buildClient(): HttpClient =
-        createPlatformHttpClient(proxyConfigFlow).config {
-            install(ContentNegotiation) {
-                json(Json { ignoreUnknownKeys = true })
-            }
-            install(HttpTimeout) {
-                requestTimeoutMillis = 5_000
-                connectTimeoutMillis = 3_000
-                socketTimeoutMillis = 5_000
-            }
-            install(BackgroundRequestMarker)
-            install(io.ktor.client.plugins.observer.ResponseObserver) {
-                onResponse { response ->
-                    BackendRateLimitTracker.record(response)
-                }
-            }
-            defaultRequest {
-                url(BASE_URL)
-            }
-            expectSuccess = false
-        }
+    private val httpClient: HttpClient get() = boundClient.client
 
     fun close() {
-        httpClient.close()
-        scope.cancel()
+        boundClient.close()
     }
 
     suspend fun getCategory(
@@ -107,11 +75,11 @@ class BackendApiClient(
         platform: String,
     ): Result<List<BackendRepoResponse>> =
         safeCall {
-            val response = httpClient.get("categories/$category/$platform")
+            val response = httpClient.get("categories/$category/$platform") { askForWindowsPackages() }
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
@@ -120,11 +88,11 @@ class BackendApiClient(
         platform: String,
     ): Result<List<BackendRepoResponse>> =
         safeCall {
-            val response = httpClient.get("topics/$bucket/$platform")
+            val response = httpClient.get("topics/$bucket/$platform") { askForWindowsPackages() }
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
@@ -144,12 +112,13 @@ class BackendApiClient(
                     if (sort != null) parameter("sort", sort)
                     parameter("limit", limit)
                     parameter("offset", offset)
+                    askForWindowsPackages()
                     if (token != null) header(X_GITHUB_TOKEN_HEADER, token)
                 }
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
@@ -164,6 +133,7 @@ class BackendApiClient(
                     if (platform != null) parameter("platform", platform)
                     parameter("page", page)
                     parameter("limit", limit)
+                    askForWindowsPackages()
                     timeout {
                         requestTimeoutMillis = 30_000
                         socketTimeoutMillis = 30_000
@@ -171,8 +141,8 @@ class BackendApiClient(
                 }
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
@@ -189,6 +159,7 @@ class BackendApiClient(
             val response =
                 httpClient.get(path) {
                     if (platform != null) parameter("platform", platform)
+                    askForWindowsPackages()
                     timeout {
                         requestTimeoutMillis = FEED_FILE_TIMEOUT_MILLIS
                         socketTimeoutMillis = FEED_FILE_TIMEOUT_MILLIS
@@ -196,8 +167,8 @@ class BackendApiClient(
                 }
             when {
                 response.status.isSuccess() -> Result.success(response.body<T>())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
@@ -213,6 +184,7 @@ class BackendApiClient(
                     parameter("q", query)
                     if (platform != null) parameter("platform", platform)
                     parameter("page", page)
+                    askForWindowsPackages()
 
                     timeout {
                         requestTimeoutMillis = 30_000
@@ -223,10 +195,15 @@ class BackendApiClient(
                 }
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
+
+    // Without this the server leaves out Windows apps that ship only as a ZIP or MSIX: Details offers those on Windows alone.
+    private fun HttpRequestBuilder.askForWindowsPackages() {
+        if (getPlatform() == Platform.WINDOWS) parameter("windows_packages", true)
+    }
 
     private suspend fun currentUserGithubToken(): String? =
         try {
@@ -253,8 +230,8 @@ class BackendApiClient(
                 }
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
@@ -273,11 +250,26 @@ class BackendApiClient(
                     }
                 }
             when (response.status.value) {
-                in 200..299 -> Result.success(response.body())
-                429 -> Result.failure(parseRefresh429(response))
-                404 -> Result.failure(RepoNotFoundException())
-                410 -> Result.failure(RepoArchivedException())
-                else -> Result.failure(BackendException(response.status.value))
+                in 200..299 -> {
+                    Result.success(response.body())
+                }
+
+                429 -> {
+                    val error = parseRefresh429(response)
+                    response.failAfterDiscard(error)
+                }
+
+                404 -> {
+                    response.failAfterDiscard(RepoNotFoundException())
+                }
+
+                410 -> {
+                    response.failAfterDiscard(RepoArchivedException())
+                }
+
+                else -> {
+                    discardedFailure(response, BackendException(response.status.value))
+                }
             }
         }
 
@@ -301,8 +293,46 @@ class BackendApiClient(
                 }
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
+            }
+        }
+
+    suspend fun getLatestRelease(
+        owner: String,
+        name: String,
+    ): Result<ReleaseNetwork> =
+        safeCall {
+            val token = currentUserGithubToken()
+            val response =
+                httpClient.get("releases/$owner/$name/latest") {
+                    if (token != null) header(X_GITHUB_TOKEN_HEADER, token)
+                    timeout {
+                        requestTimeoutMillis = 15_000
+                        socketTimeoutMillis = 15_000
+                    }
+                }
+            when {
+                response.status.isSuccess() -> Result.success(response.body())
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
+            }
+        }
+
+    suspend fun getWindowsPackage(
+        owner: String,
+        name: String,
+    ): Result<BackendWindowsPackageResponse> =
+        safeCall {
+            val token = currentUserGithubToken()
+            val response =
+                httpClient.get("releases/$owner/$name/windows-package") {
+                    if (token != null) header(X_GITHUB_TOKEN_HEADER, token)
+                }
+            when {
+                response.status.isSuccess() -> Result.success(response.body())
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
@@ -322,8 +352,8 @@ class BackendApiClient(
                 }
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
@@ -350,8 +380,8 @@ class BackendApiClient(
                 }
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
@@ -368,8 +398,8 @@ class BackendApiClient(
                 }
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
@@ -386,11 +416,11 @@ class BackendApiClient(
                 }
 
                 response.status == HttpStatusCode.TooManyRequests -> {
-                    Result.failure(RateLimitedException())
+                    rateLimitedFailure(response)
                 }
 
                 else -> {
-                    Result.failure(BackendException(response.status.value))
+                    discardedFailure(response, BackendException(response.status.value))
                 }
             }
         }
@@ -413,11 +443,11 @@ class BackendApiClient(
                 }
 
                 response.status == HttpStatusCode.TooManyRequests -> {
-                    Result.failure(RateLimitedException())
+                    rateLimitedFailure(response)
                 }
 
                 else -> {
-                    Result.failure(BackendException(response.status.value))
+                    discardedFailure(response, BackendException(response.status.value))
                 }
             }
         }
@@ -427,8 +457,8 @@ class BackendApiClient(
             val response = httpClient.get("mirrors/list")
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
@@ -437,44 +467,18 @@ class BackendApiClient(
             val response = httpClient.get("announcements")
             when {
                 response.status.isSuccess() -> Result.success(response.body())
-                response.status == HttpStatusCode.TooManyRequests -> Result.failure(buildRateLimited(response))
-                else -> Result.failure(BackendException(response.status.value))
+                response.status == HttpStatusCode.TooManyRequests -> rateLimitedFailure(response)
+                else -> discardedFailure(response, BackendException(response.status.value))
             }
         }
 
-    private suspend fun buildRateLimited(response: io.ktor.client.statement.HttpResponse): RateLimitedException {
-        BackendRateLimitTracker.record(response)
-        val headerRetryAfter = response.headers["Retry-After"]?.toLongOrNull()
-        val resetEpoch = response.headers["X-RateLimit-Reset"]?.toLongOrNull()
-        val limit = response.headers["X-RateLimit-Limit"]?.toIntOrNull()
-        val bodyRetryAfter = parseRateLimitBody(response)
-        val effectiveRetryAfter = bodyRetryAfter ?: headerRetryAfter
-        return RateLimitedException(
-            retryAfterSeconds = effectiveRetryAfter,
-            resetEpochSeconds = resetEpoch,
-            limit = limit,
-        )
-    }
+    private suspend fun <T> rateLimitedFailure(response: io.ktor.client.statement.HttpResponse): Result<T> =
+        response.failAfterDiscard(response.toRateLimitedException())
 
-    private suspend fun parseRateLimitBody(response: io.ktor.client.statement.HttpResponse): Long? {
-        val contentLength = response.contentLength() ?: 0L
-        if (contentLength == 0L) return null
-        return try {
-            val text = response.bodyAsText()
-            if (text.isBlank()) return null
-            val element = Json.parseToJsonElement(text)
-            val obj = element as? kotlinx.serialization.json.JsonObject ?: return null
-            obj["retry_after"]
-                ?.let { node ->
-                    node as? kotlinx.serialization.json.JsonPrimitive
-                }?.contentOrNull
-                ?.toLongOrNull()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
-    }
+    private suspend fun <T> discardedFailure(
+        response: io.ktor.client.statement.HttpResponse,
+        error: Exception,
+    ): Result<T> = response.failAfterDiscard(error)
 
     private suspend fun parseRefresh429(response: io.ktor.client.statement.HttpResponse): Exception {
         val headerRetryAfter = response.headers["Retry-After"]?.toLongOrNull()
@@ -490,40 +494,22 @@ class BackendApiClient(
             }
 
             else -> {
+                BackendRateLimitTracker.record(response, bodyRetryAfterSeconds = retryAfter)
                 RateLimitedException(
                     retryAfterSeconds = retryAfter,
                     resetEpochSeconds = response.headers["X-RateLimit-Reset"]?.toLongOrNull(),
                     limit = response.headers["X-RateLimit-Limit"]?.toIntOrNull(),
+                    httpDateHeader = response.headers["Date"],
+                    retryAfterHeader = response.headers["Retry-After"],
                 )
             }
         }
     }
 
-    private suspend fun parseRefreshErrorBody(response: io.ktor.client.statement.HttpResponse): Pair<String?, Long?> =
-        try {
-            val text = response.bodyAsText()
-            if (text.isBlank()) {
-                null to null
-            } else {
-                val obj = Json.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject
-                if (obj == null) {
-                    null to null
-                } else {
-                    val error =
-                        (obj["error"] as? kotlinx.serialization.json.JsonPrimitive)
-                            ?.contentOrNull
-                    val retryAfter =
-                        (obj["retry_after"] as? kotlinx.serialization.json.JsonPrimitive)
-                            ?.contentOrNull
-                            ?.toLongOrNull()
-                    error to retryAfter
-                }
-            }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null to null
-        }
+    private suspend fun parseRefreshErrorBody(response: io.ktor.client.statement.HttpResponse): Pair<String?, Long?> {
+        val payload = response.parseBackendErrorPayload()
+        return payload?.error to payload?.retryAfter
+    }
 
     // Lets BackendReviewsApi share this client (proxy, timeouts, rate-limit tracking) from its own file.
     // The token is read only for calls that need the user, so public reads stay anonymous.
@@ -549,6 +535,47 @@ class BackendApiClient(
         private const val BASE_URL = BACKEND_BASE_URL
         private const val X_GITHUB_TOKEN_HEADER = "X-GitHub-Token"
         private const val DEFAULT_REFRESH_COOLDOWN_SECONDS = 30L
+        private const val REQUEST_TIMEOUT_MS = 5_000L
+        private const val CONNECT_TIMEOUT_MS = 3_000L
+        private const val SOCKET_TIMEOUT_MS = 5_000L
         private const val FEED_FILE_TIMEOUT_MILLIS = 10_000L
+
+        fun fixed(
+            client: HttpClient,
+            tokenStore: TokenStore,
+        ): BackendApiClient =
+            BackendApiClient(
+                boundClient = ProxyBoundHttpClient.fixed(client),
+                tokenStore = tokenStore,
+            )
+
+        // The body says whether only this refresh is limited or the whole server, so refreshRepo records it.
+        private fun HttpResponse.isRepoRefreshRefusal(): Boolean =
+            status == HttpStatusCode.TooManyRequests &&
+                call.request.method == HttpMethod.Post &&
+                call.request.url.encodedPath
+                    .endsWith("/refresh")
+
+        private fun configureBackendClient(baseClient: HttpClient): HttpClient =
+            baseClient.config {
+                install(ContentNegotiation) {
+                    json(Json { ignoreUnknownKeys = true })
+                }
+                install(HttpTimeout) {
+                    requestTimeoutMillis = REQUEST_TIMEOUT_MS
+                    connectTimeoutMillis = CONNECT_TIMEOUT_MS
+                    socketTimeoutMillis = SOCKET_TIMEOUT_MS
+                }
+                install(BackgroundRequestMarker)
+                install(io.ktor.client.plugins.observer.ResponseObserver) {
+                    onResponse { response ->
+                        if (!response.isRepoRefreshRefusal()) BackendRateLimitTracker.record(response)
+                    }
+                }
+                defaultRequest {
+                    url(BASE_URL)
+                }
+                expectSuccess = false
+            }
     }
 }

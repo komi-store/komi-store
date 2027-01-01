@@ -22,30 +22,33 @@ object AssetSelector {
     // Brave ships this next to Bravearm64Universal.apk and recommends it only for old devices.
     private const val BRAVE_OLD_DEVICE_APK = "bravemonoarm64.apk"
 
-    private val debugRegex = boundary("debug")
+    private val debugRegex = boundary("debug", "dbg", "profile")
     private val unstableRegex = boundary("nightly", "canary", "snapshot")
     private val preReleaseRegex =
         Regex("""(^|[^a-z0-9])(alpha|beta|rc|preview|pre)[-_.]?\d*([^a-z0-9]|$)""")
     private val mobileRegex = boundary("mobile")
-    private val tvRegex = boundary("leanback", "tv", "androidtv")
+    private val tvRegex = boundary("android-tv", "androidtv", "leanback", "tv")
+    private val specialFormFactorRegex = boundary("android-tv", "androidtv", "leanback", "tv", "wear", "watch", "automotive")
 
     fun choose(
         assets: List<GithubAsset>,
         deviceArch: SystemArchitecture,
         extensionPriority: List<String>,
+        preferTv: Boolean = false,
     ): GithubAsset? {
         if (assets.isEmpty()) return null
-        return assets.sortedWith(comparator(deviceArch, extensionPriority)).firstOrNull()
+        return assets.sortedWith(comparator(deviceArch, extensionPriority, preferTv)).firstOrNull()
     }
 
     fun comparator(
         deviceArch: SystemArchitecture,
         extensionPriority: List<String>,
+        preferTv: Boolean = false,
     ): Comparator<GithubAsset> =
         compareByDescending<GithubAsset> { extensionRank(it.name, extensionPriority) }
             .thenByDescending { flavorRank(it.name) }
             .thenByDescending { archRank(it.name, deviceArch) }
-            .thenByDescending { deviceVariantRank(it.name) }
+            .thenByDescending { deviceVariantRankFor(it.name, preferTv) }
             .thenByDescending { it.size }
             .thenBy { it.name.lowercase() }
 
@@ -97,7 +100,23 @@ object AssetSelector {
         return when {
             name == BRAVE_OLD_DEVICE_APK -> DEVICE_VARIANT_OLD_DEVICE
             mobileRegex.containsMatchIn(name) -> DEVICE_VARIANT_MOBILE
-            tvRegex.containsMatchIn(name) -> DEVICE_VARIANT_TV
+            specialFormFactorRegex.containsMatchIn(name) -> DEVICE_VARIANT_TV
+            else -> DEVICE_VARIANT_DEFAULT
+        }
+    }
+
+    @Suppress("ReturnCount")
+    private fun deviceVariantRankFor(
+        assetName: String,
+        preferTv: Boolean,
+    ): Int {
+        if (!preferTv) return deviceVariantRank(assetName)
+        val name = assetName.lowercase()
+        if (!name.endsWith(".apk")) return DEVICE_VARIANT_DEFAULT
+        return when {
+            name == BRAVE_OLD_DEVICE_APK -> DEVICE_VARIANT_OLD_DEVICE
+            tvRegex.containsMatchIn(name) -> DEVICE_VARIANT_MOBILE
+            specialFormFactorRegex.containsMatchIn(name) || mobileRegex.containsMatchIn(name) -> DEVICE_VARIANT_TV
             else -> DEVICE_VARIANT_DEFAULT
         }
     }

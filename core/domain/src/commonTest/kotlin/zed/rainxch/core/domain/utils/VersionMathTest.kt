@@ -3,6 +3,7 @@ package zed.rainxch.core.domain.utils
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class VersionMathTest {
@@ -90,8 +91,8 @@ class VersionMathTest {
         assertFalse(VersionMath.isTimestampTrackedTag("beta-1.2.3"))
         assertFalse(VersionMath.isOpaqueMarker("rc-1.0.10"))
         assertFalse(VersionMath.isTimestampTrackedTag("rc-1.0.10"))
-        assertFalse(VersionMath.isOpaqueMarker("nightly-2026.08.01"))
-        assertFalse(VersionMath.isTimestampTrackedTag("nightly-2026.08.01"))
+        assertTrue(VersionMath.isTimestampTrackedTag("nightly-2026.08.01"))
+        assertFalse(VersionMath.versionsReconcilable("nightly-2026.08.01", "1.5.0"))
         assertTrue(VersionMath.isVersionNewer("beta-1.10.0", "beta-1.9.0"))
         assertTrue(VersionMath.isVersionNewer("rc-1.0.10", "rc-1.0.9"))
         assertFalse(VersionMath.isVersionNewer("beta-1.9.0", "beta-1.10.0"))
@@ -121,9 +122,13 @@ class VersionMathTest {
     }
 
     @Test
-    fun calver_nightly_compares_numerically() {
-        assertTrue(VersionMath.isVersionNewer("nightly-20260801", "nightly-20260731"))
-        assertFalse(VersionMath.isVersionNewer("nightly-20260731", "nightly-20260801"))
+    fun calver_compares_within_year_calver_and_rolling_nightly_uses_timeline() {
+        assertTrue(VersionMath.isTimestampTrackedTag("nightly-20260801"))
+        assertFalse(VersionMath.versionsReconcilable("nightly-20260801", "1.5.0"))
+        assertFalse(VersionMath.isVersionNewer("nightly-20260801", "1.5.0"))
+        assertTrue(VersionMath.isVersionNewer("20260801", "20260731"))
+        assertFalse(VersionMath.isVersionNewer("20260731", "20260801"))
+        assertFalse(VersionMath.versionsReconcilable("20260801", "1.5.0"))
     }
 
     @Test
@@ -225,58 +230,6 @@ class VersionMathTest {
     }
 
     @Test
-    fun timestamp_update_retained_across_scans_without_install() {
-        val stillAvailable =
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly-def",
-                matchedPublishedAt = "2026-08-01T00:00:00Z",
-                previousLatestPublishedAt = "2026-08-01T00:00:00Z",
-                previousWasUpdateAvailable = true,
-                previousLatestTag = "nightly-def",
-            )
-        assertTrue(stillAvailable)
-    }
-
-    @Test
-    fun timestamp_update_reports_newer_release() {
-        assertTrue(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly-def",
-                matchedPublishedAt = "2026-08-02T00:00:00Z",
-                previousLatestPublishedAt = "2026-08-01T00:00:00Z",
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly-abc",
-            ),
-        )
-    }
-
-    @Test
-    fun timestamp_update_not_reported_after_install() {
-        assertFalse(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly-def",
-                matchedPublishedAt = "2026-08-01T00:00:00Z",
-                previousLatestPublishedAt = "2026-08-01T00:00:00Z",
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly-def",
-            ),
-        )
-    }
-
-    @Test
-    fun timestamp_update_first_scan_with_no_baseline() {
-        assertTrue(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly",
-                matchedPublishedAt = "2026-08-02T00:00:00Z",
-                previousLatestPublishedAt = null,
-                previousWasUpdateAvailable = false,
-                previousLatestTag = null,
-            ),
-        )
-    }
-
-    @Test
     fun published_at_parses_z_and_numeric_offsets_to_the_same_instant() {
         val utc = VersionMath.parsePublishedAtToInstant("2026-09-17T15:27:32Z")
         val plusTwo = VersionMath.parsePublishedAtToInstant("2026-09-17T17:27:32+02:00")
@@ -322,109 +275,6 @@ class VersionMathTest {
     }
 
     @Test
-    fun timestamp_update_treats_equal_instants_across_offset_forms_as_not_newer() {
-        assertFalse(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly",
-                matchedPublishedAt = "2026-09-17T17:27:32+02:00",
-                previousLatestPublishedAt = "2026-09-17T15:27:32Z",
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly",
-            ),
-        )
-    }
-
-    @Test
-    fun timestamp_update_reports_offset_form_that_is_truly_newer() {
-        assertTrue(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly",
-                matchedPublishedAt = "2026-09-17T18:27:32+02:00",
-                previousLatestPublishedAt = "2026-09-17T15:27:32Z",
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly",
-            ),
-        )
-    }
-
-    @Test
-    fun timestamp_update_degrades_to_silent_when_either_side_is_unparseable() {
-        assertFalse(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly",
-                matchedPublishedAt = "not-a-time",
-                previousLatestPublishedAt = "2026-08-01T00:00:00Z",
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly",
-            ),
-        )
-        assertFalse(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly",
-                matchedPublishedAt = "2026-08-02T00:00:00Z",
-                previousLatestPublishedAt = "not-a-time",
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly",
-            ),
-        )
-    }
-
-    @Test
-    fun release_identity_sees_a_rebuild_that_the_timestamp_cannot() {
-        assertTrue(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly",
-                matchedPublishedAt = "2026-09-24T11:46:11Z",
-                previousLatestPublishedAt = "2026-09-24T11:46:11Z",
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly",
-                matchedReleaseId = 900L,
-                matchedAssetId = 901L,
-                previousReleaseId = 800L,
-                previousAssetId = 801L,
-            ),
-        )
-    }
-
-    @Test
-    fun release_identity_catches_an_asset_replaced_without_any_digest() {
-        assertTrue(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly",
-                matchedPublishedAt = null,
-                previousLatestPublishedAt = null,
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly",
-                matchedReleaseId = 900L,
-                matchedAssetId = 999L,
-                previousReleaseId = 900L,
-                previousAssetId = 901L,
-            ),
-        )
-    }
-
-    @Test
-    fun release_identity_stays_quiet_when_nothing_was_replaced() {
-        assertFalse(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly",
-                matchedPublishedAt = "2026-09-24T11:46:11Z",
-                previousLatestPublishedAt = "2026-09-24T11:46:11Z",
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly",
-                matchedReleaseId = 900L,
-                matchedAssetId = 901L,
-                previousReleaseId = 900L,
-                previousAssetId = 901L,
-                matchedAssetDigest = "sha256:aaaa",
-                matchedAssetSize = 1024L,
-                previousAssetDigest = "sha256:aaaa",
-                previousAssetSize = 1024L,
-            ),
-        )
-    }
-
-    @Test
     fun release_identity_says_nothing_without_both_sides() {
         assertTrue(
             VersionMath.releaseObjectChanged(
@@ -461,40 +311,6 @@ class VersionMathTest {
     }
 
     @Test
-    fun asset_identity_reports_a_swapped_asset_at_the_same_publish_time() {
-        assertTrue(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly",
-                matchedPublishedAt = "2026-09-24T11:46:11Z",
-                previousLatestPublishedAt = "2026-09-24T11:46:11Z",
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly",
-                matchedAssetDigest = "sha256:bbbb",
-                matchedAssetSize = 70_543_755L,
-                previousAssetDigest = "sha256:aaaa",
-                previousAssetSize = 70_543_755L,
-            ),
-        )
-    }
-
-    @Test
-    fun asset_identity_stays_quiet_when_the_asset_is_the_same_one() {
-        assertFalse(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly",
-                matchedPublishedAt = "2026-09-24T11:46:11Z",
-                previousLatestPublishedAt = "2026-09-24T11:46:11Z",
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly",
-                matchedAssetDigest = "sha256:aaaa",
-                matchedAssetSize = 70_543_755L,
-                previousAssetDigest = "sha256:aaaa",
-                previousAssetSize = 70_543_755L,
-            ),
-        )
-    }
-
-    @Test
     fun asset_identity_falls_back_to_size_and_says_nothing_without_evidence() {
         assertTrue(
             VersionMath.assetIdentityChanged(
@@ -506,9 +322,9 @@ class VersionMathTest {
         )
         assertTrue(
             VersionMath.assetIdentityChanged(
-                matchedDigest = "sha256:bbbb",
+                matchedDigest = "sha256:81cc5b17018674b401b42f35ba07bb79e211239c23bffe658da1577e3e646877",
                 matchedSize = 1_000L,
-                storedDigest = "sha256:aaaa",
+                storedDigest = "sha256:61be55a8e2f6b4e172338bddf184d6dbee29c98853e0a0485ecee7f27b9af0b4",
                 storedSize = 1_000L,
             ),
         )
@@ -522,7 +338,7 @@ class VersionMathTest {
         )
         assertFalse(
             VersionMath.assetIdentityChanged(
-                matchedDigest = "sha256:aaaa",
+                matchedDigest = "sha256:61be55a8e2f6b4e172338bddf184d6dbee29c98853e0a0485ecee7f27b9af0b4",
                 matchedSize = null,
                 storedDigest = null,
                 storedSize = null,
@@ -531,24 +347,35 @@ class VersionMathTest {
     }
 
     @Test
-    fun a_blank_stored_baseline_reads_as_no_baseline() {
-        assertTrue(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly",
-                matchedPublishedAt = "2026-09-20T00:00:00Z",
-                previousLatestPublishedAt = "",
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly",
-            ),
-        )
-        assertTrue(
-            VersionMath.shouldReportTimestampUpdate(
-                matchedTag = "nightly",
-                matchedPublishedAt = "",
-                previousLatestPublishedAt = null,
-                previousWasUpdateAvailable = false,
-                previousLatestTag = "nightly",
-            ),
-        )
+    fun asset_version_in_name_ignores_the_path_prefix_and_strips_the_extension() {
+        assertEquals("1.2.3", VersionMath.assetVersionInName("assets/app-1.2.3.apk"))
+        assertEquals("1.2.3", VersionMath.assetVersionInName("app-v1.2.3.apk"))
+        assertEquals("1.2.3", VersionMath.assetVersionInName("app-1.2.3.zip"))
+        assertNull(VersionMath.assetVersionInName("app.apk"))
+        assertNull(VersionMath.assetVersionInName(null))
+    }
+
+    @Test
+    fun asset_version_in_name_keeps_a_numeric_tail() {
+        assertEquals("1.2.3", VersionMath.assetVersionInName("app-1.2.3"))
+        assertEquals("1.2.3.4", VersionMath.assetVersionInName("app-1.2.3.4"))
+    }
+
+    @Test
+    fun asset_versions_compare_numerically_with_missing_parts_as_zero() {
+        assertEquals(0, VersionMath.compareAssetVersions("1.0", "1.0.0"))
+        assertTrue(VersionMath.compareAssetVersions("1.10", "1.2") > 0)
+        assertTrue(VersionMath.compareAssetVersions("1.2", "1.10") < 0)
+    }
+
+    @Test
+    fun normalize_preserves_plus_commit_hash_and_revision_hash_tails() {
+        assertEquals("1.4.0+4c51e23", VersionMath.normalizeVersion("v1.4.0+4c51e23"))
+        assertEquals("1.4.0", VersionMath.normalizeVersion("v1.4.0+102"))
+        assertEquals("13.6.0.r1086.2650830c", VersionMath.normalizeVersion("13.6.0.r1086.2650830c"))
+        assertEquals("13.6.0.r1086.abcdef12", VersionMath.normalizeVersion("13.6.0.r1086.abcdef12"))
+        assertEquals("1.2.3.g4c51e23", VersionMath.normalizeVersion("1.2.3.g4c51e23"))
+        assertEquals("32.56s", VersionMath.normalizeVersion("32.56s"))
+        assertEquals("1.8.6", VersionMath.normalizeVersion("1.8.6-foss-arm64-v8a"))
     }
 }

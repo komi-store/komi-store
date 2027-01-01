@@ -42,6 +42,7 @@ data class AppsState(
     val selectedDeviceApp: DeviceAppUi? = null,
     val repoUrl: String = "",
     val linkSearchLoading: Boolean = false,
+    val linkWaitingForNetwork: Boolean = false,
     val linkSuggestions: ImmutableList<RepoMatchSuggestion> = persistentListOf(),
     val linkSearchError: String? = null,
     val isValidatingRepo: Boolean = false,
@@ -76,6 +77,8 @@ data class AppsState(
     val expandedImportBuckets: ImmutableSet<ImportSummaryBucket> = persistentSetOf(),
     val appPendingUninstall: InstalledAppUi? = null,
     val appPendingDiscard: InstalledAppUi? = null,
+    val appPendingRemoveFromLibrary: InstalledAppUi? = null,
+    val appAheadWarning: InstalledAppUi? = null,
     val pendingExternalImportCount: Int = 0,
     val showImportProposalBanner: Boolean = false,
     val isExternalImportInFlight: Boolean = false,
@@ -90,6 +93,7 @@ data class AppsState(
     val idleGroups: ImmutableList<AppGroup> = persistentListOf(),
     val inProgressDownloads: ImmutableList<OrchestratedDownload> = persistentListOf(),
     val hiddenRowPackages: ImmutableSet<String> = persistentSetOf(),
+    val recheckPendingPackages: ImmutableSet<String> = persistentSetOf(),
 )
 
 internal fun AppsState.linkValidationFailed(message: String): AppsState =

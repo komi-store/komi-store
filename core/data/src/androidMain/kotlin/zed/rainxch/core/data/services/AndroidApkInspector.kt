@@ -5,7 +5,8 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.PermissionInfo
-import android.os.Build
+import androidx.core.content.pm.PackageInfoCompat
+import androidx.core.content.pm.PermissionInfoCompat
 import co.touchlab.kermit.Logger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -24,12 +25,12 @@ class AndroidApkInspector(
         withContext(Dispatchers.IO) {
             val file = File(filePath)
             if (!file.exists() || !file.canRead()) {
-                Logger.w(TAG) { "inspectFile: file missing or unreadable: $filePath" }
+                Logger.w(tag = TAG) { "inspectFile: file missing or unreadable: $filePath" }
                 return@withContext null
             }
             val info = pm.getPackageArchiveInfoCompat(filePath, FULL_FLAGS)
             if (info == null) {
-                Logger.w(TAG) { "inspectFile: PackageManager refused $filePath" }
+                Logger.w(tag = TAG) { "inspectFile: PackageManager refused $filePath" }
                 return@withContext null
             }
 
@@ -47,7 +48,7 @@ class AndroidApkInspector(
                     packageNameForGrantState = null,
                 )
             } catch (t: Throwable) {
-                Logger.w(TAG) { "inspectFile: failed to extract APK metadata for $filePath: $t" }
+                Logger.w(tag = TAG) { "inspectFile: failed to extract APK metadata for $filePath: $t" }
                 null
             }
         }
@@ -60,13 +61,13 @@ class AndroidApkInspector(
                 } catch (_: PackageManager.NameNotFoundException) {
                     null
                 } catch (t: Throwable) {
-                    Logger.w(TAG) {
+                    Logger.w(tag = TAG) {
                         "inspectInstalled: PackageManager threw for $packageName: $t"
                     }
                     null
                 }
             if (info == null) {
-                Logger.w(TAG) { "inspectInstalled: package not found: $packageName" }
+                Logger.w(tag = TAG) { "inspectInstalled: package not found: $packageName" }
                 return@withContext null
             }
             val sourceDir = info.applicationInfo?.sourceDir
@@ -80,7 +81,7 @@ class AndroidApkInspector(
                     packageNameForGrantState = packageName,
                 )
             } catch (t: Throwable) {
-                Logger.w(TAG) { "inspectInstalled: failed to extract metadata for $packageName: $t" }
+                Logger.w(tag = TAG) { "inspectInstalled: failed to extract metadata for $packageName: $t" }
                 null
             }
         }
@@ -94,13 +95,7 @@ class AndroidApkInspector(
     ): ApkInspection {
         val appInfo = info.applicationInfo
         val label = appInfo?.loadLabel(pm)?.toString().orEmpty()
-        val versionCode =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                info.longVersionCode
-            } else {
-                @Suppress("DEPRECATION")
-                info.versionCode.toLong()
-            }
+        val versionCode = PackageInfoCompat.getLongVersionCode(info)
 
         val permissions = info.requestedPermissions?.toList().orEmpty()
         val grantFlags = info.requestedPermissionsFlags
@@ -127,12 +122,7 @@ class AndroidApkInspector(
             versionName = info.versionName,
             versionCode = versionCode,
             signingFingerprint = SigningFingerprint.fromPackageInfo(info),
-            minSdk =
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    appInfo?.minSdkVersion
-                } else {
-                    null
-                },
+            minSdk = appInfo?.minSdkVersion,
             targetSdk = appInfo?.targetSdkVersion,
             permissions = resolvedPermissions,
             mainActivity = mainActivity,
@@ -179,20 +169,8 @@ class AndroidApkInspector(
     }
 
     private fun resolveProtectionLevel(info: PermissionInfo): ProtectionLevel {
-        val base =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                info.protection
-            } else {
-                @Suppress("DEPRECATION")
-                info.protectionLevel and PermissionInfo.PROTECTION_MASK_BASE
-            }
-        val flags =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                info.protectionFlags
-            } else {
-                @Suppress("DEPRECATION")
-                info.protectionLevel and PermissionInfo.PROTECTION_MASK_FLAGS
-            }
+        val base = PermissionInfoCompat.getProtection(info)
+        val flags = PermissionInfoCompat.getProtectionFlags(info)
         return when (base) {
             PermissionInfo.PROTECTION_DANGEROUS -> {
                 ProtectionLevel.DANGEROUS
@@ -219,40 +197,12 @@ class AndroidApkInspector(
     private companion object {
         const val TAG = "AndroidApkInspector"
 
-        @Suppress("DEPRECATION")
         val FULL_FLAGS: Int =
             (
                 PackageManager.GET_PERMISSIONS or
                     PackageManager.GET_ACTIVITIES or
                     PackageManager.GET_SERVICES or
                     PackageManager.GET_RECEIVERS
-            ) or
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    PackageManager.GET_SIGNING_CERTIFICATES
-                } else {
-                    PackageManager.GET_SIGNATURES
-                }
+            ) or signingFlagsCompat()
     }
 }
-
-private fun PackageManager.getPackageArchiveInfoCompat(
-    filePath: String,
-    flags: Int,
-): PackageInfo? =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        getPackageArchiveInfo(filePath, PackageManager.PackageInfoFlags.of(flags.toLong()))
-    } else {
-        @Suppress("DEPRECATION")
-        getPackageArchiveInfo(filePath, flags)
-    }
-
-private fun PackageManager.getPackageInfoCompat(
-    packageName: String,
-    flags: Int,
-): PackageInfo =
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-        getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(flags.toLong()))
-    } else {
-        @Suppress("DEPRECATION")
-        getPackageInfo(packageName, flags)
-    }

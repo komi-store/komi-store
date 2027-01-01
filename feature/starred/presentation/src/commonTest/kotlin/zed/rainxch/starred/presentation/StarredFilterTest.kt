@@ -62,4 +62,15 @@ class StarredFilterTest {
         val visible = all.filterInputs().filterRows().applyTo(all)
         assertEquals(listOf(app, sourceOnly), visible.filteredRepositories)
     }
+
+    @Test
+    fun repositories_that_are_not_checked_yet_do_not_count_as_repositories_without_an_app() {
+        val unchecked = sourceOnly.copy(repoId = 3, isReleaseChecked = false)
+        val all = StarredReposState(starredRepositories = persistentListOf(app, sourceOnly, unchecked))
+
+        val result = all.filterInputs().filterRows().applyTo(all)
+
+        assertEquals(1, result.notInstallableCount)
+        assertEquals(1, result.notCheckedCount)
+    }
 }

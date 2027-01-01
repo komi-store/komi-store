@@ -106,7 +106,7 @@ brew install --cask komi-store
 - **App management**
 - **Collections**
 - **Tweaks**
-- **Localization** (Available in 15 languages)
+- **Localization** (Available in 16 languages)
 - **Network & performance**
 
 ---

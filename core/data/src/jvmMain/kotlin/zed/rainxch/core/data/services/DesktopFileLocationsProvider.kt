@@ -2,16 +2,22 @@ package zed.rainxch.core.data.services
 
 import co.touchlab.kermit.Logger
 import zed.rainxch.core.domain.model.system.Platform
+import zed.rainxch.core.domain.system.FileLocationsProvider
+import zed.rainxch.core.domain.utils.AssetFileName
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermission
 
+@Suppress("TooManyFunctions")
 class DesktopFileLocationsProvider(
     private val platform: Platform,
+    private val appDownloadsDirOverride: File? = null,
+    private val userDownloadsDirOverride: File? = null,
+    private val tempCacheDirOverride: File? = null,
 ) : FileLocationsProvider {
     override fun appDownloadsDir(): String {
         val baseDir =
-            when (platform) {
+            appDownloadsDirOverride ?: when (platform) {
                 Platform.WINDOWS -> {
                     val appData =
                         System.getenv("LOCALAPPDATA")
@@ -69,7 +75,7 @@ class DesktopFileLocationsProvider(
     override fun userDownloadsDir(): String {
         val appSubdirName = "Komi Store Downloads"
         val downloadsDir =
-            when (platform) {
+            userDownloadsDirOverride ?: when (platform) {
                 Platform.WINDOWS -> {
                     val userProfile =
                         System.getenv("USERPROFILE")
@@ -114,42 +120,40 @@ class DesktopFileLocationsProvider(
         return if (dir != null && emptiedByClear.none { dir.canonicalFile.startsWith(it) }) dir.path else downloads.parent
     }
 
-    override fun getCacheSizeBytes(): Long {
-        val appDir = File(appDownloadsDir())
-        val userDir = File(userDownloadsDir())
-        return calculateDirSize(appDir) + calculateDirSize(userDir)
-    }
+    fun tempCacheDir(): File =
+        tempCacheDirOverride ?: when (platform) {
+            Platform.WINDOWS -> {
+                val appData =
+                    System.getenv("LOCALAPPDATA")
+                        ?: (System.getProperty("user.home") + "\\AppData\\Local")
+                File(appData, "GithubStore\\Cache")
+            }
 
-    override fun clearCacheFiles(): Boolean {
-        val appDir = File(appDownloadsDir())
-        val userDir = File(userDownloadsDir())
-        val appCleared = deleteDirectoryContents(appDir)
-        val userCleared = deleteDirectoryContents(userDir)
-        return appCleared && userCleared
-    }
+            Platform.MACOS -> {
+                val home = System.getProperty("user.home")
+                File(home, "Library/Caches/GithubStore/TempCache")
+            }
 
-    private fun calculateDirSize(dir: File): Long {
-        if (!dir.exists()) return 0L
-        var size = 0L
-        dir.listFiles()?.forEach { file ->
-            size += if (file.isDirectory) calculateDirSize(file) else file.length()
-        }
-        return size
-    }
+            Platform.LINUX -> {
+                val cacheHome =
+                    System.getenv("XDG_CACHE_HOME")
+                        ?: (System.getProperty("user.home") + "/.cache")
+                File(cacheHome, "githubstore/temp_cache")
+            }
 
-    private fun deleteDirectoryContents(dir: File): Boolean {
-        if (!dir.exists()) return true
-        var allDeleted = true
-        dir.listFiles()?.forEach { file ->
-            if (file.isDirectory) {
-                if (!deleteDirectoryContents(file)) allDeleted = false
-                if (!file.delete()) allDeleted = false
-            } else {
-                if (!file.delete()) allDeleted = false
+            else -> {
+                File(System.getProperty("user.home"), ".githubstore/temp_cache")
             }
         }
-        return allDeleted
+
+    // People keep their own files next to Komi's downloads, and a subfolder can be the download folder
+    // they picked or an app they unpacked. What Komi finished in a picked folder is listed on its own.
+    override fun clearableFiles(): List<String> {
+        val downloads = filesIn(File(userDownloadsDir())).filter { AssetFileName.looksLikeDownload(it.name) }
+        return (filesIn(tempCacheDir()) + filesIn(File(appDownloadsDir())) + downloads).map { it.absolutePath }
     }
+
+    private fun filesIn(dir: File): List<File> = dir.listFiles().orEmpty().filter { it.isFile }
 
     private fun getXdgDownloadsDir(): String? {
         return try {

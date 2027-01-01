@@ -202,6 +202,33 @@ class AssetSelectorTest {
     }
 
     @Test
+    fun venera_tv_build_loses_to_the_regular_phone_build_on_non_tv_devices() {
+        val assets =
+            listOf(
+                asset("VeneraNext-1.20.0-android-tv-arm64-v8a.apk", size = 50_000_000L),
+                asset("VeneraNext-1.20.0-android-arm64-v8a.apk", size = 48_000_000L),
+            )
+        assertEquals("VeneraNext-1.20.0-android-arm64-v8a.apk", pick(assets))
+        assertEquals(
+            "VeneraNext-1.20.0-android-tv-arm64-v8a.apk",
+            AssetSelector.choose(assets, SystemArchitecture.AARCH64, listOf(".apk"), preferTv = true)?.name,
+        )
+    }
+
+    @Test
+    fun tv_or_watch_only_release_still_falls_back_instead_of_returning_null() {
+        val assets =
+            listOf(
+                asset("app-1.0-android-tv-arm64-v8a.apk", size = 1_000_000L),
+                asset("app-1.0-wear-arm64-v8a.apk", size = 900_000L),
+            )
+        assertEquals("app-1.0-android-tv-arm64-v8a.apk", pick(assets))
+        assertEquals(0, AssetSelector.deviceVariantRank("app-1.0-wear-arm64-v8a.apk"))
+        assertEquals(0, AssetSelector.deviceVariantRank("app-1.0-watch-arm64-v8a.apk"))
+        assertEquals(0, AssetSelector.deviceVariantRank("app-1.0-automotive-arm64-v8a.apk"))
+    }
+
+    @Test
     fun empty_returns_null() {
         assertNull(pick(emptyList()))
     }
@@ -213,6 +240,8 @@ class AssetSelectorTest {
         assertEquals(2, AssetSelector.flavorRank("app-1.0-beta.apk"))
         assertEquals(1, AssetSelector.flavorRank("app-nightly.apk"))
         assertEquals(0, AssetSelector.flavorRank("app-debug.apk"))
+        assertEquals(0, AssetSelector.flavorRank("bun-windows-x64-profile.zip"))
+        assertEquals(0, AssetSelector.flavorRank("xemu-0.8.141-dbg-windows-x86_64.zip"))
     }
 
     @Test

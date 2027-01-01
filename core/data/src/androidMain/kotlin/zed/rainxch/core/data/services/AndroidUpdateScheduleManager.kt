@@ -10,6 +10,10 @@ class AndroidUpdateScheduleManager(
         UpdateScheduler.reschedule(context, intervalHours)
     }
 
+    override suspend fun applyAutoUpdateNetworkRule(allowMetered: Boolean) {
+        UpdateScheduler.applyAutoUpdateNetworkRule(context, allowMetered)
+    }
+
     override fun cancel() {
         UpdateScheduler.cancel(context)
     }

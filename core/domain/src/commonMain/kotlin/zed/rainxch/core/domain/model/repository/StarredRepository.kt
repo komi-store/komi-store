@@ -18,4 +18,6 @@ data class StarredRepository(
     val starredAt: Long?,
     val addedAt: Long,
     val lastSyncedAt: Long,
+    val platforms: List<DiscoveryPlatform> = emptyList(),
+    val isReleaseChecked: Boolean = latestVersion != null,
 )

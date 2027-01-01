@@ -37,9 +37,10 @@ val feedModule =
             FeedRepositoryImpl(
                 backendApiClient = get(),
                 personalFeedSource = get(),
-                clientProvider = get(),
                 cacheManager = get(),
+                auxClientProvider = get(),
                 logger = get(),
+                gateway = get(),
             )
         }
     }

@@ -138,6 +138,8 @@
     <string name="proxy_test_error_auth_required">O proxy exige autenticação.</string>
     <string name="proxy_test_error_status">Resposta inesperada: HTTP %1$d</string>
     <string name="proxy_test_error_unknown">Falha no teste de conexão</string>
+    <string name="local_network_access_denied">O acesso à rede local foi negado. Permita o acesso para se conectar a este host.</string>
+    <string name="local_network_access_denied_permanently">O acesso à rede local está bloqueado. Ative-o para este app nas configurações do sistema.</string>
     <string name="proxy_test_master_result">Pesquisa: %1$s, Downloads: %2$s, Tradução: %3$s</string>
     <string name="proxy_test_probe_ok">%1$d ms</string>
     <string name="proxy_test_probe_failed">falhou</string>
@@ -172,6 +174,7 @@
     <string name="error_state_subtitle_offline">Verifique sua conexão e tente novamente.</string>
     <string name="error_state_subtitle_rate_limit">O GitHub ou nosso servidor atingiu uma cota. Tente novamente daqui a pouco.</string>
     <string name="error_state_subtitle_not_found">O repositório pode ser privado, ter sido renomeado ou excluído.</string>
+    <string name="error_action_not_allowed">Sua conta não tem permissão para fazer isso aqui.</string>
     <string name="error_state_subtitle_generic">Não foi possível carregar este repositório. Use o botão Tentar novamente abaixo.</string>
     <string name="retry">Tentar novamente</string>
     <string name="error_state_go_back">Voltar</string>
@@ -222,6 +225,7 @@
     <string name="loading_releases">Carregando versões…</string>
     <string name="install_latest">Instalar a mais recente</string>
     <string name="report_issue">Relatar problema</string>
+    <string name="download_queued">Aguardando download</string>
 
     <!-- Download stages -->
     <string name="downloading">Baixando</string>
@@ -398,6 +402,11 @@
         <item quantity="one">Incluindo %1$d repositório com estrela sem versão instalável</item>
         <item quantity="other">Incluindo %1$d repositórios com estrela sem versão instalável</item>
     </plurals>
+    <plurals name="starred_not_checked_count">
+        <item quantity="one">%1$d repositório com estrela ainda não foi verificado</item>
+        <item quantity="other">%1$d repositórios com estrela ainda não foram verificados</item>
+    </plurals>
+    <string name="starred_not_checked">Ainda não verificado</string>
     <string name="starred_show_all">Mostrar todos</string>
     <string name="starred_installable_only">Somente instaláveis</string>
     <string name="star_repos_hint">Dê estrela no GitHub a repositórios com versões instaláveis para vê-los aqui</string>
@@ -520,6 +529,15 @@
     <string name="session_expired_hint">Você ainda pode navegar como visitante, com requisições limitadas à API.</string>
     <string name="sign_in_again">Entrar novamente</string>
     <string name="continue_as_guest">Continuar como visitante</string>
+    <string name="database_restored_title">Sua biblioteca foi reparada</string>
+    <string name="database_restored_message">O Komi Store não conseguiu abrir o banco de dados e passou seus apps, favoritos e histórico para um novo. Uma cópia do arquivo antigo foi mantida.</string>
+    <string name="database_partly_restored_title">Parte da sua biblioteca foi restaurada</string>
+    <string name="database_partly_restored_message">O Komi Store não conseguiu abrir o banco de dados e passou para um novo tudo o que ainda dava para ler. Alguns itens estão faltando. Uma cópia do arquivo antigo foi mantida.</string>
+    <string name="database_started_empty_title">Não foi possível ler sua biblioteca</string>
+    <string name="database_started_empty_message">Não foi possível restaurar nada do banco de dados antigo, então o Komi Store começou com uma biblioteca vazia. Os apps do seu dispositivo não foram afetados. Uma cópia do arquivo antigo foi mantida.</string>
+    <string name="database_unavailable_title">Não é possível abrir sua biblioteca agora</string>
+    <string name="database_unavailable_message">Nada foi excluído. Verifique se há espaço livre, feche o Komi Store por completo e abra-o novamente. Até lá, sua biblioteca aparece vazia e as alterações não são salvas.</string>
+    <string name="database_backup_path">Cópia: %1$s</string>
 
     <!-- Logout improvements -->
     <string name="logout_revocation_note">Isso apagará sua sessão local e os dados em cache. Para revogar totalmente o acesso, vá em Settings > Applications no GitHub.</string>
@@ -560,8 +578,8 @@
 
     <string name="delete_all">Excluir tudo</string>
     <string name="delete_downloads_confirmation_title">Excluir todos os downloads?</string>
-    <string name="delete_downloads_confirmation_message">Isso removerá permanentemente todos os APKs e instaladores baixados (%1$s). Você pode baixá-los de novo quando quiser.</string>
-    <string name="downloads_cleared">Todos os pacotes baixados foram excluídos.</string>
+    <string name="delete_downloads_confirmation_message">Isso excluirá permanentemente os APKs e instaladores baixados (%1$s). Os arquivos que ainda estão sendo baixados ou aguardando instalação serão mantidos. Você pode baixar os outros de novo quando quiser.</string>
+    <string name="downloads_cleared">Downloads excluídos. Os arquivos que ainda estão sendo baixados ou aguardando instalação foram mantidos.</string>
     <string name="clear">Limpar</string>
     <string name="show_password">Mostrar senha</string>
     <string name="hide_password">Ocultar senha</string>
@@ -631,7 +649,7 @@
     <string name="update_check_interval_title">Verificar a cada</string>
     <string name="update_check_interval_description">Com que frequência procurar novas versões.</string>
     <string name="update_check_enabled_title">Verificar automaticamente</string>
-    <string name="update_check_enabled_description">Procura novas versões periodicamente. Desative para economizar bateria — você ainda pode verificar manualmente na tela de detalhes de qualquer app.</string>
+    <string name="update_check_enabled_description">Procura novas versões periodicamente e quando você abre o app ou a Biblioteca. Se desativar, o Komi Store só verifica quando você recarrega a lista.</string>
     <string name="interval_every_hours">A cada %1$d horas</string>
     <string name="interval_daily">Diariamente</string>
     <string name="interval_every_days">A cada %1$d dias</string>
@@ -700,13 +718,17 @@
     <string name="starred_picker_cd_latest">mais recente: %1$s</string>
 
     <string name="import_stars_title">Importar estrelas por nome de usuário</string>
-    <string name="import_stars_subtitle">Digite qualquer nome de usuário do GitHub para ver os repositórios públicos com estrela e adicioná-los aos favoritos. Não precisa de login.</string>
+    <string name="import_stars_subtitle">Entre no GitHub e digite qualquer nome de usuário para ver os repositórios com estrela dessa pessoa. Os que têm um app para instalar ficam marcados.</string>
     <string name="import_stars_hint">Nome de usuário do GitHub</string>
     <string name="import_stars_user_not_found">Não há nenhum usuário do GitHub com esse nome.</string>
     <string name="import_stars_button">Ver repositórios com estrela</string>
     <string name="import_stars_header_count">@%1$s · %2$d repositórios com estrela</string>
     <string name="import_stars_search_hint">Pesquisar proprietário / repositório / descrição</string>
     <string name="import_stars_add_all">Adicionar %1$d aos favoritos</string>
+    <string name="import_stars_add_all_apps">Adicionar aos favoritos todos os que têm app</string>
+    <string name="import_stars_add_all_progress">Adicionados aos favoritos: %1$d. Estrelas verificadas: %2$d de %3$d.</string>
+    <string name="import_stars_has_app">Tem app para instalar</string>
+    <string name="import_stars_no_app">Sem app para instalar</string>
     <string name="import_stars_empty">@%1$s não tem repositórios com estrela.</string>
     <string name="import_stars_no_match">Nada encontrado.</string>
     <string name="import_stars_add">Adicionar aos favoritos</string>
@@ -720,17 +742,28 @@
     <string name="confirm_uninstall_message">Tem certeza de que deseja desinstalar %1$s? Não dá para desfazer, e os dados do app podem ser perdidos.</string>
     <string name="confirm_discard_pending_title">Descartar instalação pendente?</string>
     <string name="confirm_discard_pending_message">Descartar o instalador guardado de %1$s e remover o item da lista de apps? O APK baixado será excluído.</string>
+    <string name="confirm_discard_staged_update_title">Descartar a atualização baixada?</string>
+    <string name="confirm_discard_staged_update_message">Descartar a atualização de %1$s que já foi baixada? O APK baixado será excluído, e o app continuará na sua biblioteca.</string>
+    <string name="remove_from_library_message">O Komi Store vai parar de acompanhar %1$s e não vai mais sugerir esse app por conta própria. Ele continua no dispositivo, e você pode vinculá-lo de novo manualmente ou com uma análise quando quiser. Os downloads dele serão excluídos, inclusive uma atualização que esteja aguardando instalação.</string>
+    <string name="remove_from_library_done">%1$s foi removido da sua biblioteca</string>
 
     <string name="invalid_github_url">URL do GitHub inválida. Use o formato: github.com/owner/repo</string>
     <string name="repo_not_found">Repositório não encontrado: %1$s/%2$s</string>
     <string name="rate_limit_try_again">Limite da API do GitHub excedido. Tente mais tarde.</string>
-    <string name="failed_to_link">Falha ao vincular: %1$s</string>
     <string name="failed_to_load_apps">Falha ao carregar os apps instalados</string>
     <string name="app_linked_success">%1$s vinculado a %2$s/%3$s</string>
     <string name="export_failed">Falha na exportação: %1$s</string>
     <string name="import_failed">Falha na importação: %1$s</string>
     <string name="update_package_mismatch">Pacote diferente: o APK é %1$s, mas o app instalado é %2$s. Atualização bloqueada.</string>
     <string name="update_signing_key_mismatch">Chave de assinatura diferente: a atualização foi assinada por outro desenvolvedor. Atualização bloqueada.</string>
+    <string name="update_downgrade_blocked">Esta versão é mais antiga que a instalada. Você ainda pode instalá-la pela página do app.</string>
+    <string name="install_failed_conflict">A instalação entra em conflito com um app que já está neste dispositivo, muitas vezes o mesmo app de outra fonte.</string>
+    <string name="install_failed_storage">Não há espaço livre suficiente para a instalação. Libere espaço e tente novamente.</string>
+    <string name="install_failed_incompatible">Este app não funciona neste dispositivo ou na versão do Android dele.</string>
+    <string name="install_failed_blocked">O Android ou outro app neste dispositivo bloqueou a instalação.</string>
+    <string name="install_failed_invalid">O Android não aceitou o arquivo. Ele pode estar danificado ou ser mais antigo que a versão instalada.</string>
+    <string name="install_failed_permission">Nas configurações do Android, permita que o Komi Store instale apps desconhecidos e tente novamente.</string>
+    <string name="install_failed_unknown">Não foi possível instalar o app. Tente novamente.</string>
 
 
     <string name="scrollbar_option_title">Barra de rolagem</string>
@@ -981,12 +1014,7 @@
     <string name="external_import_rescan_menu">Procurar apps do GitHub</string>
 
     <!-- E1: Details unlink dialog -->
-    <string name="details_unlink_external_app_menu">Desvincular deste repositório</string>
-    <string name="details_unlink_external_app_dialog_title">Desvincular este app?</string>
-    <string name="details_unlink_external_app_dialog_body">Deixaremos de acompanhar %1$s como instalado a partir deste repositório. O app continua no dispositivo — só o vínculo é removido.</string>
     <string name="details_unlink_external_app_dialog_confirm">Desvincular</string>
-    <string name="details_unlink_external_app_success">Desvinculado. Vamos sugerir de novo na próxima análise.</string>
-    <string name="details_unlink_external_app_failure">Não foi possível desvincular — tente novamente.</string>
     <string name="details_linked_repo_banner_title">Vinculado a %1$s/%2$s</string>
     <string name="details_linked_repo_banner_body">Vinculado manualmente — verificado por você. Desvincule para analisar de novo.</string>
 
@@ -1053,7 +1081,6 @@
     <string name="done">Concluído</string>
 
     <string name="mirror_picker_title">Espelho de download</string>
-    <string name="mirror_picker_description">Usado para baixar os arquivos das versões. Chamadas à API do GitHub são sempre diretas. A maioria deve manter “Direct GitHub”.</string>
 
     <!-- Mirror - Sections -->
     <string name="mirror_section_official">Oficial</string>
@@ -1064,7 +1091,6 @@
     <string name="mirror_measuring">Medindo a partir deste dispositivo…</string>
     <string name="mirror_measure_latency">Medir latência</string>
     <string name="mirror_latency_local">%1$d ms até você</string>
-    <string name="mirror_fastest_badge">%1$s · mais rápido</string>
     <string name="mirror_fastest_chosen">Alterado para %1$s (%2$d ms).</string>
     <string name="mirror_no_mirror_responded">Nenhum espelho respondeu. Verifique sua conexão e tente novamente.</string>
 
@@ -1079,7 +1105,6 @@
     <string name="mirror_custom_dialog_title">Espelho personalizado</string>
     <string name="mirror_custom_dialog_hint">https://seu-espelho.example/{url}</string>
     <string name="mirror_custom_validation_https">O modelo deve começar com https://</string>
-    <string name="mirror_custom_validation_template">O modelo deve conter {url} exatamente uma vez</string>
     <string name="mirror_custom_save">Salvar</string>
 
     <!-- Mirror - Test connection -->
@@ -1117,6 +1142,7 @@
     <string name="apps_variant_stale_pick">A variante mudou. Escolha de novo.</string>
     <string name="apps_no_release_found">Nenhuma versão encontrada para instalar.</string>
     <string name="discard_pending_install">Descartar</string>
+    <string name="discard_staged_update">Descartar atualização baixada</string>
     <string name="delete_task">Excluir tarefa</string>
     <string name="apps_updates_banner_title_one">1 atualização disponível</string>
     <string name="apps_updates_banner_title_other">%1$d atualizações disponíveis</string>
@@ -1126,6 +1152,11 @@
     <string name="apps_section_pending_installs">Prontos para instalar</string>
     <string name="apps_section_in_progress">Em andamento</string>
     <string name="download_failed">Falha no download</string>
+    <string name="download_file_gone">Este arquivo foi substituído ou removido. Recarregue a página e tente novamente.</string>
+    <string name="download_file_gone_sign_in">Este arquivo foi substituído ou removido. Entre com o GitHub para encontrar o novo.</string>
+    <string name="download_mirror_failed">O espelho não entregou o arquivo. Verifique sua conexão ou escolha outro espelho em Ajustes.</string>
+    <string name="download_file_damaged">Este arquivo está danificado ou não é o que o desenvolvedor publicou. Recarregue a página e tente novamente.</string>
+    <string name="download_file_replaced">O desenvolvedor substituiu este arquivo. Baixando o novo.</string>
     <string name="adaptive_pick_repo_title">Escolha um repositório</string>
     <string name="adaptive_pick_repo_subtitle">Toque em um cartão à esquerda para ver os detalhes aqui.</string>
     <string name="translation_card_title">Traduzir</string>
@@ -1404,10 +1435,10 @@
     <string name="tweaks_storage_download_dir_reset">Usar padrão</string>
     <string name="tweaks_storage_download_dir_unavailable">Não é possível salvar em %1$s. Os arquivos compactados vão para a pasta Downloads.</string>
     <string name="tweaks_storage_downloaded_apks_title">APKs baixados</string>
-    <string name="tweaks_storage_downloaded_apks_body">Guardamos os instaladores para retomar atualizações rapidamente.</string>
     <string name="tweaks_storage_using_label">Em uso: %1$s</string>
     <string name="tweaks_storage_downloaded_apks_clear">Limpar</string>
     <string name="tweaks_storage_empty_size">0 B</string>
+    <string name="tweaks_archive_export_partial">Downloads copiados: %1$d de %2$d. Não foi possível copiar os outros.</string>
 
     <string name="tweaks_app_info_app_name">Komi Store</string>
     <string name="tweaks_app_info_tagline">Loja de apps multiplataforma para versões do GitHub, Codeberg e Forgejo.</string>
@@ -1466,6 +1497,7 @@
     <string name="tweaks_licenses_load_failed">Não foi possível carregar as licenças.</string>
     <string name="tweaks_app_info_website">Site</string>
     <string name="tweaks_clear_downloads_failed">Falha ao limpar os downloads</string>
+    <string name="tweaks_clear_downloads_some_left">Alguns arquivos estão em uso e não puderam ser excluídos. Os outros foram excluídos.</string>
     <string name="tweaks_custom_forge_invalid_hostname">Digite um nome de host válido (ex.: forgejo.example.com).</string>
     <string name="tweaks_custom_forge_save_failed">Não foi possível salvar o host. Tente novamente.</string>
     <string name="tweaks_custom_forge_remove_failed">Não foi possível remover o host. Tente novamente.</string>
@@ -1569,10 +1601,23 @@
 
     <!-- Tweaks: developer diagnostics -->
     <string name="tweaks_diagnostics_section_title">Desenvolvedor e diagnóstico</string>
-    <string name="tweaks_diagnostics_share_title">Compartilhar registros de diagnóstico</string>
-    <string name="tweaks_diagnostics_share_body">Reúne o registro da sessão, o último relatório de falha e detalhes do dispositivo em um arquivo de texto.</string>
+    <string name="tweaks_diagnostics_display_title">Níveis visíveis</string>
+    <string name="tweaks_diagnostics_display_hint">Os níveis ocultos continuam sendo registrados.</string>
+    <string name="tweaks_diagnostics_capacity_title">Cache total (MiB)</string>
+    <string name="tweaks_diagnostics_capacity_error">Digite um número inteiro de pelo menos 4 MiB.</string>
+    <string name="tweaks_diagnostics_storage_title">Arquivo de registro (log.txt)</string>
+    <string name="tweaks_diagnostics_records_title">Entradas recentes</string>
+    <string name="tweaks_diagnostics_load_more">Carregar mais</string>
+    <string name="tweaks_diagnostics_empty_hidden">Nenhum nível selecionado.</string>
+    <string name="tweaks_diagnostics_empty_filtered">Nenhuma entrada encontrada.</string>
+    <string name="tweaks_diagnostics_clear_action">Limpar</string>
+    <string name="tweaks_diagnostics_clear_confirm">Limpar o registro de diagnóstico? Não dá para desfazer.</string>
+    <string name="tweaks_diagnostics_clear_confirm_action">Limpar tudo</string>
+    <string name="tweaks_diagnostics_cancel">Cancelar</string>
+    <string name="tweaks_diagnostics_export_current">Exportar visualização atual</string>
+    <string name="tweaks_diagnostics_export_all">Exportar registro completo</string>
     <string name="tweaks_diagnostics_share_action">Compartilhar</string>
-    <string name="tweaks_diagnostics_warning">Os registros ficam neste dispositivo e podem conter dados do app. Nada é enviado automaticamente.</string>
+    <string name="tweaks_diagnostics_warning">Este arquivo pode conter nomes de repositórios, suas pesquisas e outros dados do app. Nada sai deste dispositivo até você compartilhar.</string>
     <string name="tweaks_diagnostics_share_error">Não foi possível preparar os registros de diagnóstico</string>
 
     <!-- Reviews -->
@@ -1692,4 +1737,51 @@
     <string name="reviews_moderation_dismissed_done">Denúncias descartadas</string>
     <string name="reviews_moderation_deleted_done">Avaliação excluída</string>
     <string name="reviews_moderation_banned_done">Autor banido das avaliações</string>
+    <string name="gateway_auth_required_title">Entre com o GitHub para continuar</string>
+    <string name="gateway_auth_required_message">Requisições diretas ao GitHub exigem que você entre na sua conta, para evitar os limites do acesso anônimo.</string>
+    <string name="gateway_auth_required_action">Entrar</string>
+    <string name="gateway_cooldown_active_title">Pausa temporária</string>
+    <string name="gateway_cooldown_active_message">As requisições estão em pausa por um momento porque o limite foi atingido. Tente novamente em %1$d s.</string>
+    <string name="gateway_cooldown_active_message_host">As requisições para %1$s estão em pausa porque o limite foi atingido. Tente novamente em %2$d s.</string>
+    <string name="gateway_cooldown_active_message_short">As requisições estão em pausa por um momento porque o limite foi atingido. Tente novamente daqui a pouco.</string>
+    <string name="gateway_notice_retry">Tentar novamente</string>
+    <string name="tweaks_detail_auto_load_sections_title">README e notas de versão</string>
+    <string name="tweaks_detail_auto_load_sections_description">Carrega os dois automaticamente ao abrir uma página de detalhes. Se desativar, eles só serão baixados e processados quando você tocar em Carregar conteúdo.</string>
+    <string name="details_sections_deferred_title">README e notas de versão</string>
+    <string name="details_sections_deferred_body">Ainda não foram carregados. Toque em Carregar conteúdo para baixar e mostrar os deste repositório.</string>
+    <string name="details_sections_deferred_load">Carregar conteúdo</string>
+    <string name="tweaks_connection_max_threads_title">Máximo de requisições simultâneas</string>
+    <string name="tweaks_connection_max_threads_description">Total de requisições de rede em paralelo permitidas entre todas as fontes (2-32). Os limites de segurança por site continuam valendo.</string>
+    <string name="mirror_mode_direct_only">Só direto</string>
+    <string name="mirror_mode_auto_pool">Grupo auto</string>
+    <string name="mirror_mode_pinned_single">Fixo</string>
+    <string name="mirror_mode_direct_only_desc">Conecta diretamente ao GitHub. Nenhuma requisição é enviada a espelhos de terceiros.</string>
+    <string name="mirror_mode_auto_pool_desc">Escolha abaixo as rotas permitidas. As transferências ativas continuam na rota que está funcionando e só mudam em caso de falha. Rotas desmarcadas nunca são contatadas.</string>
+    <string name="mirror_mode_pinned_single_desc">Os downloads usam primeiro o seu espelho. Se ele falhar, usam o GitHub diretamente.</string>
+    <string name="mirror_pool_min_release_hint">Mantenha ativa pelo menos uma rota de download de versões.</string>
+    <string name="mirror_raw_only_badge">Só arquivos (não para instaladores)</string>
+    <string name="mirror_raw_only_pinned_hint">Só arquivos - use o Grupo auto com uma rota de download de versões</string>
+    <string name="mirror_custom_configured">Configurado: %1$s</string>
+    <string name="mirror_custom_not_configured">Configurar um modelo de URL de espelho personalizado</string>
+    <string name="mirror_custom_validation_invalid">Use https:// com {url} uma vez ou {owner}/{repo}/{ref}/{path}</string>
+    <string name="mirror_custom_clear">Limpar</string>
+    <string name="mirror_open_connectivity_settings">Configurações de proxy e conexão</string>
+    <string name="mirror_measure_active">Testar todos os espelhos</string>
+    <string name="mirror_measure_active_sub">Mede o tempo de resposta do GitHub e de cada espelho, seja qual for o modo ativo</string>
+    <string name="gateway_escape_connection_settings">Rotas e conexão</string>
+    <string name="apps_local_ahead_neutral">Mais recente que a última versão</string>
+    <string name="apps_detect_rebuilds_in_release">Detectar versões recompiladas</string>
+    <string name="apps_rebuilt_same_version">Recompilado, mesma versão</string>
+    <string name="apps_recheck_pending">Nova verificação pendente</string>
+    <string name="mirror_pinned_choose_hint">Escolha abaixo o espelho que quer usar. Até lá, nada muda.</string>
+    <string name="mirror_pinned_only_this_mirror">Apenas este espelho</string>
+    <string name="mirror_pinned_only_this_mirror_desc">Nunca recorrer ao GitHub direto quando este espelho falhar.</string>
+    <string name="tweaks_auto_update_default_title">Atualizações em segundo plano (instalador padrão)</string>
+    <string name="tweaks_auto_update_default_desc">Instala atualizações elegíveis em segundo plano quando o Komi gerencia o app. Desativado por padrão.</string>
+    <string name="tweaks_auto_update_allow_metered_title">Permitir redes limitadas</string>
+    <string name="tweaks_auto_update_allow_metered_desc">Permite atualizações em segundo plano nos dados móveis. Desativado usa apenas Wi-Fi.</string>
+    <string name="markdown_oversized_image_title">Imagem grande (&gt; 5 MB)</string>
+    <string name="markdown_oversized_image_title_with_size">Imagem grande (%1$s)</string>
+    <string name="markdown_oversized_image_action">Toque para carregar</string>
+    <string name="markdown_oversized_image_open_link">Abrir link</string>
 </resources>

@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import zed.rainxch.core.presentation.locals.LocalPersonality
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -31,32 +30,99 @@ import dev.snipme.highlights.model.SyntaxLanguage
 import dev.snipme.highlights.model.SyntaxThemes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.ASTNode
+import zed.rainxch.core.presentation.locals.LocalPersonality
 
 private const val MAX_HIGHLIGHTABLE_CHARS = 16_000
+private const val OPAQUE_ALPHA_MASK = 0xFF000000L
+
+private val CODE_LANGUAGE_ALIASES: Map<String, String> =
+    mapOf(
+        "bash" to "shell",
+        "sh" to "shell",
+        "zsh" to "shell",
+        "shell" to "shell",
+        "js" to "javascript",
+        "javascript" to "javascript",
+        "node" to "javascript",
+        "nodejs" to "javascript",
+        "ts" to "typescript",
+        "typescript" to "typescript",
+        "py" to "python",
+        "python" to "python",
+        "kt" to "kotlin",
+        "kts" to "kotlin",
+        "kotlin" to "kotlin",
+        "rs" to "rust",
+        "rust" to "rust",
+        "yml" to "yaml",
+        "yaml" to "yaml",
+        "c" to "c",
+        "cpp" to "cpp",
+        "c++" to "cpp",
+        "cc" to "cpp",
+        "cxx" to "cpp",
+        "hpp" to "cpp",
+        "cs" to "csharp",
+        "csharp" to "csharp",
+        "c#" to "csharp",
+        "rb" to "ruby",
+        "ruby" to "ruby",
+        "pl" to "perl",
+        "perl" to "perl",
+        "coffee" to "coffeescript",
+        "coffeescript" to "coffeescript",
+        "go" to "go",
+        "golang" to "go",
+        "php" to "php",
+        "java" to "java",
+        "swift" to "swift",
+        "dart" to "dart",
+    )
+
+private val SYNTAX_LANGUAGES: Map<String, SyntaxLanguage> =
+    mapOf(
+        "kotlin" to SyntaxLanguage.KOTLIN,
+        "java" to SyntaxLanguage.JAVA,
+        "python" to SyntaxLanguage.PYTHON,
+        "javascript" to SyntaxLanguage.JAVASCRIPT,
+        "typescript" to SyntaxLanguage.TYPESCRIPT,
+        "rust" to SyntaxLanguage.RUST,
+        "c" to SyntaxLanguage.C,
+        "cpp" to SyntaxLanguage.CPP,
+        "swift" to SyntaxLanguage.SWIFT,
+        "csharp" to SyntaxLanguage.CSHARP,
+        "ruby" to SyntaxLanguage.RUBY,
+        "perl" to SyntaxLanguage.PERL,
+        "shell" to SyntaxLanguage.SHELL,
+        "coffeescript" to SyntaxLanguage.COFFEESCRIPT,
+        "dart" to SyntaxLanguage.DART,
+        "go" to SyntaxLanguage.GO,
+        "php" to SyntaxLanguage.PHP,
+    )
 
 @Composable
 fun SyntaxHighlightedCode(
     model: MarkdownComponentModel,
     isDark: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val (language, code) =
         remember(model.node, model.content) {
-            extractFenceContent(model.node, model.content)
+            extractCodeContent(model.node, model.content)
         }
+    val boldWeight = LocalPersonality.current.type.sectionTitle.fontWeight
 
-    var highlighted by remember(code, language, isDark) {
+    var highlighted by remember(code, language, isDark, boldWeight) {
         mutableStateOf(AnnotatedString(code))
     }
-    LaunchedEffect(code, language, isDark) {
+    LaunchedEffect(code, language, isDark, boldWeight) {
         if (code.isEmpty() || language == SyntaxLanguage.DEFAULT) return@LaunchedEffect
-
         if (code.length > MAX_HIGHLIGHTABLE_CHARS) return@LaunchedEffect
         val result =
             withContext(Dispatchers.Default) {
-                buildHighlighted(code, language, isDark)
+                buildHighlighted(code, language, isDark, boldWeight)
             }
         highlighted = result
     }
@@ -69,7 +135,7 @@ fun SyntaxHighlightedCode(
         style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
         color = onContainer,
         modifier =
-            Modifier
+            modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(LocalPersonality.current.shape.cornerSmall))
                 .background(container)
@@ -78,7 +144,7 @@ fun SyntaxHighlightedCode(
     )
 }
 
-private fun extractFenceContent(
+internal fun extractCodeContent(
     node: ASTNode,
     content: String,
 ): Pair<SyntaxLanguage, String> {
@@ -96,8 +162,9 @@ private fun extractFenceContent(
                 language = languageOf(hint)
             }
 
-            MarkdownTokenTypes.CODE_FENCE_CONTENT -> {
-                if (sawContent) body.append('\n')
+            MarkdownTokenTypes.CODE_FENCE_CONTENT,
+            MarkdownTokenTypes.CODE_LINE,
+            -> {
                 body.append(content.substring(child.startOffset, child.endOffset))
                 sawContent = true
             }
@@ -109,62 +176,65 @@ private fun extractFenceContent(
             else -> {}
         }
     }
-    return language to body.toString()
+    return language to body.toString().removeSuffix("\n")
 }
 
-private fun languageOf(hint: String): SyntaxLanguage =
-    when (hint) {
-        "kt", "kotlin", "kts" -> SyntaxLanguage.KOTLIN
-        "java" -> SyntaxLanguage.JAVA
-        "py", "python" -> SyntaxLanguage.PYTHON
-        "js", "javascript", "node", "nodejs" -> SyntaxLanguage.JAVASCRIPT
-        "ts", "typescript" -> SyntaxLanguage.TYPESCRIPT
-        "rs", "rust" -> SyntaxLanguage.RUST
-        "swift" -> SyntaxLanguage.SWIFT
-        "cs", "csharp", "c#" -> SyntaxLanguage.CSHARP
-        "rb", "ruby" -> SyntaxLanguage.RUBY
-        "perl", "pl" -> SyntaxLanguage.PERL
-        "sh", "bash", "zsh", "shell" -> SyntaxLanguage.SHELL
-        "coffee", "coffeescript" -> SyntaxLanguage.COFFEESCRIPT
-        "dart" -> SyntaxLanguage.DART
-        else -> SyntaxLanguage.DEFAULT
-    }
+internal fun normalizeCodeLanguageAlias(rawHint: String): String {
+    val token =
+        rawHint
+            .trim()
+            .lowercase()
+            .substringBefore(' ')
+            .substringBefore('{')
+    return CODE_LANGUAGE_ALIASES[token].orEmpty()
+}
+
+internal fun languageOf(hint: String): SyntaxLanguage = SYNTAX_LANGUAGES[normalizeCodeLanguageAlias(hint)] ?: SyntaxLanguage.DEFAULT
 
 private fun buildHighlighted(
     code: String,
     language: SyntaxLanguage,
     isDark: Boolean,
+    boldWeight: FontWeight?,
 ): AnnotatedString {
-    if (code.isEmpty()) return AnnotatedString(code)
     val theme = if (isDark) SyntaxThemes.darcula(darkMode = true) else SyntaxThemes.atom()
     val tokens =
-        runCatching {
-            Highlights
-                .Builder()
-                .code(code)
-                .language(language)
-                .theme(theme)
-                .build()
-                .getHighlights()
-        }.getOrElse { return AnnotatedString(code) }
+        if (code.isEmpty()) {
+            null
+        } else {
+            runCatching {
+                Highlights
+                    .Builder()
+                    .code(code)
+                    .language(language)
+                    .theme(theme)
+                    .build()
+                    .getHighlights()
+            }.getOrNull()
+        }
+    return if (tokens == null) {
+        AnnotatedString(code)
+    } else {
+        buildAnnotatedString(code) {
+            tokens.forEach { highlight ->
+                when (highlight) {
+                    is ColorHighlight -> {
+                        addStyle(
+                            SpanStyle(color = Color(OPAQUE_ALPHA_MASK or highlight.rgb.toLong())),
+                            highlight.location.start,
+                            highlight.location.end.coerceAtMost(code.length),
+                        )
+                    }
 
-    return buildAnnotatedString(code) {
-        tokens.forEach { highlight ->
-            when (highlight) {
-                is ColorHighlight -> {
-                    addStyle(
-                        SpanStyle(color = Color(0xFF000000 or highlight.rgb.toLong())),
-                        highlight.location.start,
-                        highlight.location.end.coerceAtMost(code.length),
-                    )
-                }
-
-                is BoldHighlight -> {
-                    addStyle(
-                        SpanStyle(fontWeight = FontWeight.Bold),
-                        highlight.location.start,
-                        highlight.location.end.coerceAtMost(code.length),
-                    )
+                    is BoldHighlight -> {
+                        if (boldWeight != null) {
+                            addStyle(
+                                SpanStyle(fontWeight = boldWeight),
+                                highlight.location.start,
+                                highlight.location.end.coerceAtMost(code.length),
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -175,6 +245,3 @@ private inline fun buildAnnotatedString(
     base: String,
     block: AnnotatedString.Builder.() -> Unit,
 ): AnnotatedString = AnnotatedString.Builder(base).apply(block).toAnnotatedString()
-
-@Suppress("UnusedReceiverParameter")
-private fun MarkdownElementTypes.placeholder(): Nothing = error("placeholder")

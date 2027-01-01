@@ -1,0 +1,11 @@
+<resources>
+    <string name="apps_remove_from_library_menu">लाइब्रेरी से हटाएँ / ट्रैक करना बंद करें</string>
+    <string name="apps_remove_from_library_dialog_title">लाइब्रेरी से हटाएँ?</string>
+    <string name="apps_remove_from_library_dialog_confirm">लाइब्रेरी से हटाएँ</string>
+    <string name="apps_remove_from_library_failure">%1$s को लाइब्रेरी से हटाया नहीं जा सका। पुनः प्रयास करें।</string>
+    <string name="link_smart_search_waiting_for_network">नेटवर्क की प्रतीक्षा है। आपका स्कैन सुरक्षित है। ऑनलाइन होने पर पुनः प्रयास करें।</string>
+    <string name="external_import_waiting_for_network_title">नेटवर्क की प्रतीक्षा है</string>
+    <string name="external_import_waiting_for_network_body">स्कैन किए गए ऐप्स और पूरे हो चुके मिलान सुरक्षित हैं। नेटवर्क लौटने पर काम अपने आप आगे बढ़ेगा, या अभी पुनः प्रयास करें।</string>
+    <string name="external_import_waiting_for_network_retry">अभी पुनः प्रयास करें</string>
+    <string name="starred_picker_load_more">और लोड करें</string>
+</resources>

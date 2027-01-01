@@ -62,7 +62,7 @@ object DesktopDeepLink {
         } catch (e: Exception) {
             println("DeepLink: Windows scheme registration failed: ${e.message}")
         } finally {
-            runCatching { regFile.delete() }
+            val _ = runCatching { regFile.delete() }
         }
     }
 

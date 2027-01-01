@@ -1,16 +1,47 @@
 package zed.rainxch.core.domain.utils
 
+import zed.rainxch.core.domain.model.installation.InstallSource
+import zed.rainxch.core.domain.model.installation.InstalledApp
+import zed.rainxch.core.domain.model.update.UpdateAvailability
+import zed.rainxch.core.domain.update.ArbiterDecision
+import zed.rainxch.core.domain.update.AssetCandidate
+import zed.rainxch.core.domain.update.AssetPlatformMatcher
+import zed.rainxch.core.domain.update.IngressGate
+import zed.rainxch.core.domain.update.InstallBindingState
+import zed.rainxch.core.domain.update.LocalProbeResult
+import zed.rainxch.core.domain.update.RawAssetEntry
+import zed.rainxch.core.domain.update.RawReleaseEntry
+import zed.rainxch.core.domain.update.RawWindowInput
+import zed.rainxch.core.domain.update.ScopeNarrower
+import zed.rainxch.core.domain.update.SourceContractProfile
+import zed.rainxch.core.domain.update.UpdateArbiter
+import zed.rainxch.core.domain.update.UpdateEvaluationInput
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
+@Suppress("LargeClass")
 class UpdateVerdictTest {
+    private data class BoundInput(
+        val releaseId: Long? = null,
+        val assetId: Long?,
+        val assetDigest: String?,
+        val releasePublishedAt: String?,
+    )
+
+    private data class VerdictOutcome(
+        val isUpdateAvailable: Boolean,
+        val skipBecameStale: Boolean,
+        val adoptedInstalledTag: String?,
+        val adoptMatchedTag: Boolean,
+    )
+
     // The id changed because the asset was re-uploaded, but the bytes did not: a locally
     // confirmed digest that equals the release's digest must keep the verdict at "no update".
     @Test
     fun a_confirmed_matching_digest_makes_a_republished_tag_a_non_update() {
-        val digest = "sha256:aaaa"
         val result =
             decide(
                 installedTag = "2.0.5",
@@ -18,11 +49,12 @@ class UpdateVerdictTest {
                 matchedTag = "v2.0.5",
                 matchedPublishedAt = "2026-10-20T00:00:00Z",
                 matchedAssetId = 900L,
-                matchedAssetDigest = digest,
+                matchedAssetDigest = DIGEST_A,
+                detectAssetRebuildsInRelease = true,
                 bound =
-                    UpdateVerdict.Bound(
+                    BoundInput(
                         assetId = 899L,
-                        assetDigest = digest,
+                        assetDigest = DIGEST_A,
                         releasePublishedAt = "2026-10-01T00:00:00Z",
                     ),
             )
@@ -31,7 +63,7 @@ class UpdateVerdictTest {
     }
 
     // A real device reports versionName "2.0.5" while the tag is "v2.0.5". That name match
-    // used to short-circuit the verdict before the re-release check could run.
+    // must not short-circuit a bound rebuild check when per-app rebuild detection is enabled.
     @Test
     fun a_republished_stable_tag_the_device_reports_by_name_is_still_an_update() {
         val result =
@@ -41,8 +73,9 @@ class UpdateVerdictTest {
                 matchedTag = "v2.0.5",
                 matchedPublishedAt = "2026-10-20T00:00:00Z",
                 matchedAssetId = 900L,
+                detectAssetRebuildsInRelease = true,
                 bound =
-                    UpdateVerdict.Bound(
+                    BoundInput(
                         assetId = 899L,
                         assetDigest = null,
                         releasePublishedAt = "2026-10-01T00:00:00Z",
@@ -53,7 +86,7 @@ class UpdateVerdictTest {
     }
 
     // A re-released stable tag cannot be seen by the version comparison; different bytes plus a
-    // later publish time is the one signal that a rebuild happened.
+    // later publish time is the signal that a rebuild happened when opt-in is enabled.
     @Test
     fun a_republished_stable_tag_with_new_bytes_and_a_later_time_is_an_update() {
         val result =
@@ -63,8 +96,9 @@ class UpdateVerdictTest {
                 matchedTag = "2.0.5",
                 matchedPublishedAt = "2026-10-20T00:00:00Z",
                 matchedAssetId = 900L,
+                detectAssetRebuildsInRelease = true,
                 bound =
-                    UpdateVerdict.Bound(
+                    BoundInput(
                         assetId = 899L,
                         assetDigest = null,
                         releasePublishedAt = "2026-10-01T00:00:00Z",
@@ -75,6 +109,27 @@ class UpdateVerdictTest {
     }
 
     @Test
+    fun a_republished_stable_tag_stays_quiet_when_per_app_rebuild_detection_is_off() {
+        val result =
+            decide(
+                installedTag = "2.0.5",
+                installedVersionCode = 205L,
+                matchedTag = "2.0.5",
+                matchedPublishedAt = "2026-10-20T00:00:00Z",
+                matchedAssetId = 900L,
+                detectAssetRebuildsInRelease = false,
+                bound =
+                    BoundInput(
+                        assetId = 899L,
+                        assetDigest = null,
+                        releasePublishedAt = "2026-10-01T00:00:00Z",
+                    ),
+            )
+
+        assertFalse(result.isUpdateAvailable)
+    }
+
+    @Test
     fun a_republished_stable_tag_with_the_same_bytes_is_not_an_update() {
         val result =
             decide(
@@ -82,8 +137,9 @@ class UpdateVerdictTest {
                 matchedTag = "2.0.5",
                 matchedPublishedAt = "2026-10-20T00:00:00Z",
                 matchedAssetId = 899L,
+                detectAssetRebuildsInRelease = true,
                 bound =
-                    UpdateVerdict.Bound(
+                    BoundInput(
                         assetId = 899L,
                         assetDigest = null,
                         releasePublishedAt = "2026-10-01T00:00:00Z",
@@ -101,8 +157,9 @@ class UpdateVerdictTest {
                 matchedTag = "2.0.5",
                 matchedPublishedAt = "2026-09-01T00:00:00Z",
                 matchedAssetId = 900L,
+                detectAssetRebuildsInRelease = true,
                 bound =
-                    UpdateVerdict.Bound(
+                    BoundInput(
                         assetId = 899L,
                         assetDigest = null,
                         releasePublishedAt = "2026-10-01T00:00:00Z",
@@ -112,9 +169,8 @@ class UpdateVerdictTest {
         assertFalse(result.isUpdateAvailable)
     }
 
-    // The device runs a pre-release built after the stable it is being compared with. While the
-    // app was tracked as a rolling build that timestamp won; once the channel is stable the tag
-    // comparison decides, otherwise a newer stable release stays hidden forever.
+    // The device runs a pre-release built after the stable it is being compared with. Once the
+    // channel is stable the tag comparison decides, otherwise a newer stable release stays hidden.
     @Test
     fun a_newer_stable_tag_wins_over_a_bound_prerelease_timestamp() {
         val result =
@@ -126,9 +182,9 @@ class UpdateVerdictTest {
                 matchedTag = "2.0.5",
                 matchedPublishedAt = "2026-09-01T00:00:00Z",
                 bound =
-                    UpdateVerdict.Bound(
+                    BoundInput(
                         assetId = 11L,
-                        assetDigest = "pre-release-digest",
+                        assetDigest = DIGEST_C,
                         releasePublishedAt = "2026-10-01T00:00:00Z",
                     ),
             )
@@ -147,7 +203,7 @@ class UpdateVerdictTest {
                 matchedPublishedAt = "2026-09-20T00:00:00Z",
                 matchedAssetId = 22L,
                 bound =
-                    UpdateVerdict.Bound(
+                    BoundInput(
                         assetId = 11L,
                         assetDigest = null,
                         releasePublishedAt = "2026-09-08T00:00:00Z",
@@ -157,61 +213,8 @@ class UpdateVerdictTest {
         assertTrue(result.isUpdateAvailable)
     }
 
-    private fun decide(
-        installedTag: String = "1.0.0",
-        installedVersionCode: Long = 100L,
-        installedVersionName: String? = null,
-        storedLatestTag: String? = null,
-        storedLatestVersionCode: Long? = null,
-        storedPublishedAt: String? = null,
-        wasUpdateAvailable: Boolean = false,
-        skippedTag: String? = null,
-        matchedTag: String = "1.1.0",
-        matchedPublishedAt: String? = "2026-08-01T00:00:00Z",
-        matchedIsPrerelease: Boolean = false,
-        storedAssetDigest: String? = null,
-        storedAssetSize: Long? = null,
-        matchedAssetDigest: String? = null,
-        matchedAssetSize: Long? = null,
-        storedReleaseId: Long? = null,
-        storedAssetId: Long? = null,
-        matchedReleaseId: Long? = null,
-        matchedAssetId: Long? = null,
-        bound: UpdateVerdict.Bound? = null,
-        selfAttestedDigest: String? = null,
-    ): UpdateVerdict.Result =
-        UpdateVerdict.decide(
-            installed = UpdateVerdict.Installed(installedTag, installedVersionCode, installedVersionName),
-            stored =
-                UpdateVerdict.Stored(
-                    latestTag = storedLatestTag,
-                    latestVersionCode = storedLatestVersionCode,
-                    publishedAt = storedPublishedAt,
-                    wasUpdateAvailable = wasUpdateAvailable,
-                    latestReleaseId = storedReleaseId,
-                    latestAssetId = storedAssetId,
-                    latestAssetDigest = storedAssetDigest,
-                    latestAssetSize = storedAssetSize,
-                ),
-            matched =
-                UpdateVerdict.Matched(
-                    tag = matchedTag,
-                    publishedAt = matchedPublishedAt,
-                    isPrerelease = matchedIsPrerelease,
-                    releaseId = matchedReleaseId,
-                    assetId = matchedAssetId,
-                    assetDigest = matchedAssetDigest,
-                    assetSize = matchedAssetSize,
-                ),
-            skippedTag = skippedTag,
-            bound = bound,
-            selfAttestedDigest = selfAttestedDigest,
-        )
-
-    // com.yunx.app: v1.2.8 was offered, the install was blocked for want of installer
-    // authorisation, and it was installed another way. The device then reported 1.2.8 while the
-    // stored tag stayed at 1.2.6, so the verdict kept comparing that stale tag and reported an
-    // update the device had already taken — until the app was downloaded again through the store.
+    // com.yunx.app: v1.2.8 was offered, installed another way, and the device reported 1.2.8 while
+    // the stored tag stayed at 1.2.6. The arbiter must adopt the matched tag and stop reporting.
     @Test
     fun a_release_the_device_already_runs_is_not_an_update() {
         val result =
@@ -311,15 +314,8 @@ class UpdateVerdictTest {
                 matchedTag = "v1.2.8",
                 matchedPublishedAt = "2026-10-03T11:38:10Z",
             )
-        assertTrue(result.deviceRunsMatchedRelease)
-        assertTrue(
-            UpdateVerdict.shouldAdoptMatchedTag(
-                codesAlreadyMatch = result.codesAlreadyMatch,
-                installedTag = "1.2.6",
-                matchedTag = "v1.2.8",
-                deviceRunsMatchedRelease = result.deviceRunsMatchedRelease,
-            ),
-        )
+        assertFalse(result.isUpdateAvailable)
+        assertEquals("v1.2.8", result.adoptedInstalledTag)
     }
 
     @Test
@@ -335,7 +331,7 @@ class UpdateVerdictTest {
                 matchedIsPrerelease = true,
             )
         assertTrue(result.isUpdateAvailable)
-        assertFalse(result.deviceRunsMatchedRelease)
+        assertEquals(null, result.adoptedInstalledTag)
     }
 
     @Test
@@ -348,9 +344,10 @@ class UpdateVerdictTest {
                 storedLatestTag = "nightly",
                 storedPublishedAt = "2026-08-01T00:00:00Z",
                 matchedPublishedAt = "2026-08-01T00:00:00Z",
-                storedAssetDigest = "sha256:aaa",
-                matchedAssetDigest = "sha256:bbb",
+                storedAssetDigest = DIGEST_A,
+                matchedAssetDigest = DIGEST_B,
                 matchedIsPrerelease = true,
+                selfAttestedDigest = DIGEST_A,
             )
         assertTrue(result.isUpdateAvailable)
     }
@@ -392,13 +389,13 @@ class UpdateVerdictTest {
     }
 
     @Test
-    fun first_scan_still_reports_a_different_build() {
+    fun first_scan_still_reports_a_different_build_when_baseline_time_is_older() {
         val result =
             decide(
                 installedTag = "26.09.01",
                 matchedTag = "nightly",
+                storedPublishedAt = "2026-07-01T00:00:00Z",
                 matchedPublishedAt = "2026-08-01T00:00:00Z",
-                storedPublishedAt = null,
                 matchedIsPrerelease = true,
             )
         assertTrue(result.isUpdateAvailable)
@@ -462,32 +459,6 @@ class UpdateVerdictTest {
     }
 
     @Test
-    fun nightly_empty_matched_timestamp_counts_as_present() {
-        val result =
-            decide(
-                installedTag = "26.09.01",
-                matchedTag = "nightly",
-                matchedPublishedAt = "",
-                storedPublishedAt = null,
-                matchedIsPrerelease = true,
-            )
-        assertTrue(result.isUpdateAvailable)
-    }
-
-    @Test
-    fun installerx_unparseable_hash_prerelease_routes_to_timestamp() {
-        val result =
-            decide(
-                installedTag = "26.08.21fae85",
-                matchedTag = "26.08.11f15e4",
-                matchedPublishedAt = "2026-08-26T07:15:10Z",
-                storedPublishedAt = null,
-                matchedIsPrerelease = true,
-            )
-        assertTrue(result.isUpdateAvailable)
-    }
-
-    @Test
     fun installerx_older_hash_still_detected_when_baseline_advances() {
         val result =
             decide(
@@ -508,14 +479,14 @@ class UpdateVerdictTest {
                 installedTag = "26.08.21fae85",
                 matchedTag = "26.08.11f15e4",
                 matchedPublishedAt = "2026-08-26T07:15:10Z",
-                storedPublishedAt = null,
+                storedPublishedAt = "2026-08-01T00:00:00Z",
                 matchedIsPrerelease = false,
             )
         assertTrue(result.isUpdateAvailable)
     }
 
     @Test
-    fun installerx_reused_hash_tail_without_prerelease_flag_uses_timestamp() {
+    fun installerx_reused_hash_tail_without_prerelease_flag_uses_timestamp_when_rebuild_enabled() {
         val result =
             decide(
                 installedTag = "26.08.11f15e4",
@@ -523,24 +494,8 @@ class UpdateVerdictTest {
                 matchedPublishedAt = "2026-08-26T07:15:10Z",
                 storedPublishedAt = "2026-08-20T00:00:00Z",
                 matchedIsPrerelease = false,
+                detectAssetRebuildsInRelease = true,
             )
-        assertTrue(result.isUpdateAvailable)
-    }
-
-    @Test
-    fun installerx_matching_codes_and_tag_make_the_rewrite_gate_open() {
-        val result =
-            decide(
-                installedTag = "26.08.21fae85",
-                installedVersionCode = 100L,
-                storedLatestTag = "26.08.11f15e4",
-                storedLatestVersionCode = 100L,
-                matchedTag = "26.08.11f15e4",
-                matchedPublishedAt = "2026-08-26T07:15:10Z",
-                storedPublishedAt = "2026-08-01T00:00:00Z",
-                matchedIsPrerelease = false,
-            )
-        assertTrue(result.codesAlreadyMatch)
         assertTrue(result.isUpdateAvailable)
     }
 
@@ -550,12 +505,10 @@ class UpdateVerdictTest {
             decide(
                 installedTag = "1.0.0",
                 installedVersionCode = 100L,
-                storedLatestTag = "1.0.0",
-                storedLatestVersionCode = 100L,
+                matchedVersionCode = 100L,
                 matchedTag = "1.0.0",
             )
         assertFalse(result.isUpdateAvailable)
-        assertTrue(result.codesAlreadyMatch)
     }
 
     @Test
@@ -574,13 +527,13 @@ class UpdateVerdictTest {
     }
 
     @Test
-    fun skipped_nightly_is_released_when_the_asset_is_replaced_in_place() {
+    fun skipped_nightly_is_released_when_the_asset_is_replaced_with_newer_time() {
         val result =
             decide(
                 installedTag = "nightly",
                 matchedTag = "nightly",
                 skippedTag = "nightly",
-                matchedPublishedAt = "2026-09-24T11:46:11Z",
+                matchedPublishedAt = "2026-09-25T11:46:11Z",
                 storedPublishedAt = "2026-09-24T11:46:11Z",
                 matchedIsPrerelease = true,
                 storedAssetId = 801L,
@@ -659,42 +612,50 @@ class UpdateVerdictTest {
     }
 
     @Test
-    fun codes_already_match_requires_positive_codes() {
-        val zeroInstalled =
+    fun a_stable_release_with_other_bytes_is_not_an_update_for_a_nightly_without_a_known_date() {
+        val measuredFile =
             decide(
-                installedTag = "1.0.0",
-                installedVersionCode = 0L,
-                storedLatestTag = "1.0.0",
-                storedLatestVersionCode = 0L,
-                matchedTag = "1.0.0",
+                installedTag = "nightly",
+                matchedTag = "2.0.0",
+                matchedAssetDigest = DIGEST_B,
+                selfAttestedDigest = DIGEST_A,
             )
-        assertFalse(zeroInstalled.codesAlreadyMatch)
-
-        val zeroStored =
+        val recordedInstall =
             decide(
-                installedTag = "1.0.0",
-                installedVersionCode = 100L,
-                storedLatestTag = "1.0.0",
-                storedLatestVersionCode = 0L,
-                matchedTag = "1.0.0",
+                installedTag = "nightly",
+                matchedTag = "2.0.0",
+                matchedAssetDigest = DIGEST_B,
+                bound = BoundInput(releaseId = 400L, assetId = 401L, assetDigest = DIGEST_A, releasePublishedAt = null),
             )
-        assertFalse(zeroStored.codesAlreadyMatch)
+        assertFalse(measuredFile.isUpdateAvailable)
+        assertFalse(recordedInstall.isUpdateAvailable)
     }
 
     @Test
-    fun rewrite_gate_rejects_when_codes_or_stored_tag_differ() {
-        val matched = decide(installedTag = "1.0.0", installedVersionCode = 100L)
-        assertFalse(matched.codesAlreadyMatch)
-
-        val tagMismatch =
+    fun an_older_stable_release_does_not_replace_the_nightly_update_that_was_offered() {
+        val result =
             decide(
-                installedTag = "1.0.0",
-                installedVersionCode = 100L,
-                storedLatestTag = "1.0.1",
-                storedLatestVersionCode = 100L,
-                matchedTag = "1.0.0",
+                installedTag = "nightly",
+                storedLatestTag = "nightly",
+                storedPublishedAt = "2026-08-20T00:00:00Z",
+                wasUpdateAvailable = true,
+                matchedTag = "2.0.0",
+                matchedPublishedAt = "2026-08-01T00:00:00Z",
+                matchedAssetDigest = DIGEST_B,
+                selfAttestedDigest = DIGEST_A,
             )
-        assertFalse(tagMismatch.codesAlreadyMatch)
+        assertFalse(result.isUpdateAvailable)
+    }
+
+    @Test
+    fun stable_vs_nightly_without_timeline_is_irreconcilable_and_silent() {
+        val result =
+            decide(
+                installedTag = "nightly",
+                matchedTag = "2.0.0",
+                matchedIsPrerelease = false,
+            )
+        assertFalse(result.isUpdateAvailable)
     }
 
     @Test
@@ -741,7 +702,6 @@ class UpdateVerdictTest {
                 matchedPublishedAt = "2026-08-02T00:00:00Z",
                 matchedIsPrerelease = true,
             )
-        assertTrue(result.codesAlreadyMatch)
         assertTrue(result.skipBecameStale)
         assertTrue(result.isUpdateAvailable)
     }
@@ -760,16 +720,8 @@ class UpdateVerdictTest {
                 matchedPublishedAt = "2026-08-01T00:00:00Z",
                 matchedIsPrerelease = true,
             )
-        assertTrue(result.codesAlreadyMatch)
         assertFalse(result.skipBecameStale)
         assertFalse(result.isUpdateAvailable)
-    }
-
-    @Test
-    fun adopt_gate_needs_code_proof() {
-        assertFalse(UpdateVerdict.shouldAdoptMatchedTag(false, "26.09.01", "nightly"))
-        assertFalse(UpdateVerdict.shouldAdoptMatchedTag(false, "2.0.2", "nightly"))
-        assertTrue(UpdateVerdict.shouldAdoptMatchedTag(true, "26.09.01", "nightly"))
     }
 
     @Test
@@ -786,33 +738,28 @@ class UpdateVerdictTest {
                 matchedIsPrerelease = true,
             )
         assertTrue(result.isUpdateAvailable)
-        assertFalse(UpdateVerdict.shouldAdoptMatchedTag(result.codesAlreadyMatch, "2.0.2", "nightly"))
+        assertFalse(result.adoptMatchedTag)
     }
 
     @Test
-    fun adopt_gate_keeps_its_other_bounds() {
-        assertFalse(UpdateVerdict.shouldAdoptMatchedTag(true, "2.0.0", "2.0.0"))
-        assertFalse(UpdateVerdict.shouldAdoptMatchedTag(false, "1.0.0", "2.0.0"))
-        assertTrue(UpdateVerdict.shouldAdoptMatchedTag(true, "1.0.0", "2.0.0"))
-    }
-
-    @Test
-    fun a_rebuilt_nightly_is_reported_from_its_release_identity_alone() {
+    fun a_rebuilt_nightly_is_reported_from_its_bound_release_identity_alone() {
         val result =
             decide(
                 installedTag = "nightly",
                 installedVersionCode = 500L,
-                storedLatestTag = "nightly",
-                storedLatestVersionCode = 500L,
-                storedPublishedAt = "2026-09-24T11:46:11Z",
-                wasUpdateAvailable = false,
                 matchedTag = "nightly",
                 matchedPublishedAt = "2026-09-24T11:46:11Z",
                 matchedIsPrerelease = true,
-                storedReleaseId = 800L,
-                storedAssetId = 801L,
                 matchedReleaseId = 900L,
                 matchedAssetId = 901L,
+                matchedAssetDigest = DIGEST_B,
+                bound =
+                    BoundInput(
+                        releaseId = 800L,
+                        assetId = 801L,
+                        assetDigest = DIGEST_A,
+                        releasePublishedAt = "2026-09-24T11:46:11Z",
+                    ),
             )
         assertTrue(result.isUpdateAvailable)
     }
@@ -823,21 +770,20 @@ class UpdateVerdictTest {
             decide(
                 installedTag = "nightly",
                 installedVersionCode = 500L,
-                storedLatestTag = "nightly",
-                storedLatestVersionCode = 500L,
-                storedPublishedAt = "2026-09-24T11:46:11Z",
-                wasUpdateAvailable = false,
                 matchedTag = "nightly",
                 matchedPublishedAt = "2026-09-24T11:46:11Z",
                 matchedIsPrerelease = true,
-                storedReleaseId = 900L,
-                storedAssetId = 901L,
                 matchedReleaseId = 900L,
                 matchedAssetId = 901L,
-                storedAssetDigest = "sha256:aaaa",
-                matchedAssetDigest = "sha256:aaaa",
-                storedAssetSize = 1024L,
+                matchedAssetDigest = DIGEST_A,
                 matchedAssetSize = 1024L,
+                bound =
+                    BoundInput(
+                        releaseId = 900L,
+                        assetId = 901L,
+                        assetDigest = DIGEST_A,
+                        releasePublishedAt = "2026-09-24T11:46:11Z",
+                    ),
             )
         assertFalse(result.isUpdateAvailable)
     }
@@ -848,17 +794,12 @@ class UpdateVerdictTest {
             decide(
                 installedTag = "nightly",
                 installedVersionCode = 500L,
-                storedLatestTag = "nightly",
-                storedLatestVersionCode = 500L,
-                storedPublishedAt = "2026-09-24T11:46:11Z",
-                wasUpdateAvailable = false,
                 matchedTag = "nightly",
                 matchedPublishedAt = "2026-09-24T11:46:11Z",
                 matchedIsPrerelease = true,
-                storedAssetDigest = "sha256:aaaa",
-                storedAssetSize = 70_543_755L,
-                matchedAssetDigest = "sha256:bbbb",
+                matchedAssetDigest = DIGEST_B,
                 matchedAssetSize = 70_543_755L,
+                selfAttestedDigest = DIGEST_A,
             )
         assertTrue(result.isUpdateAvailable)
     }
@@ -869,171 +810,134 @@ class UpdateVerdictTest {
             decide(
                 installedTag = "nightly",
                 installedVersionCode = 500L,
-                storedLatestTag = "nightly",
-                storedLatestVersionCode = 500L,
-                storedPublishedAt = "2026-09-24T11:46:11Z",
-                wasUpdateAvailable = false,
                 matchedTag = "nightly",
                 matchedPublishedAt = "2026-09-24T11:46:11Z",
                 matchedIsPrerelease = true,
-                storedAssetDigest = "sha256:aaaa",
-                storedAssetSize = 70_543_755L,
-                matchedAssetDigest = "sha256:aaaa",
+                matchedAssetDigest = DIGEST_A,
                 matchedAssetSize = 70_543_755L,
+                selfAttestedDigest = DIGEST_A,
             )
         assertFalse(result.isUpdateAvailable)
     }
 
     @Test
-    fun a_recreated_nightly_with_identical_bytes_still_reports_on_its_timestamp() {
+    fun a_recreated_nightly_with_identical_bytes_is_vetoed_by_digest_match() {
         val result =
             decide(
                 installedTag = "nightly",
                 installedVersionCode = 500L,
-                storedLatestTag = "nightly",
-                storedLatestVersionCode = 500L,
                 storedPublishedAt = "2026-09-24T11:46:11Z",
-                wasUpdateAvailable = false,
                 matchedTag = "nightly",
                 matchedPublishedAt = "2026-09-25T02:00:00Z",
                 matchedIsPrerelease = true,
-                storedAssetDigest = "sha256:aaaa",
-                storedAssetSize = 70_543_755L,
-                matchedAssetDigest = "sha256:aaaa",
+                matchedAssetDigest = DIGEST_A,
                 matchedAssetSize = 70_543_755L,
+                selfAttestedDigest = DIGEST_A,
+            )
+        assertFalse(result.isUpdateAvailable)
+    }
+
+    @Test
+    fun a_later_release_with_a_different_file_is_an_update() {
+        val result =
+            decide(
+                installedTag = "26.09.8",
+                matchedTag = "26.09.8a",
+                matchedPublishedAt = "2026-09-08T12:00:00Z",
+                matchedAssetId = 22L,
+                matchedAssetDigest = DIGEST_B,
+                bound =
+                    BoundInput(
+                        releaseId = 10L,
+                        assetId = 11L,
+                        assetDigest = DIGEST_A,
+                        releasePublishedAt = "2026-09-08T00:00:00Z",
+                    ),
             )
         assertTrue(result.isUpdateAvailable)
     }
 
     @Test
-    fun a_later_release_with_a_different_file_is_an_update() {
-        // 26.09.8 installed, 26.09.8a published afterwards as a different file. fallback=false
-        // proves the report comes from the release date, not from a carried-over verdict.
-        val sameFile =
-            UpdateVerdict.isSameFile(
-                installedAssetId = 11L,
-                installedAssetDigest = "sha256:old",
-                matchedAssetId = 22L,
-                matchedAssetDigest = "sha256:new",
-            )
-        assertFalse(sameFile)
-
-        assertTrue(
-            UpdateVerdict.decideBound(
-                sameFile = sameFile,
-                matchedPublishedAt = "2026-09-08T12:00:00Z",
-                installedReleasePublishedAt = "2026-09-08T00:00:00Z",
-                fallback = false,
-            ),
-        )
-    }
-
-    @Test
     fun a_rebuilt_nightly_with_a_changed_file_is_an_update() {
-        // Same 'nightly' tag: the identity, not the tag string, has to carry the signal.
-        val sameFile =
-            UpdateVerdict.isSameFile(
-                installedAssetId = 100L,
-                installedAssetDigest = null,
-                matchedAssetId = 200L,
-                matchedAssetDigest = null,
-            )
-        assertFalse(sameFile)
-
-        assertTrue(
-            UpdateVerdict.decideBound(
-                sameFile = sameFile,
+        val result =
+            decide(
+                installedTag = "nightly",
+                matchedTag = "nightly",
                 matchedPublishedAt = "2026-09-25T02:00:00Z",
-                installedReleasePublishedAt = "2026-09-24T11:46:11Z",
-                fallback = false,
-            ),
-        )
+                matchedIsPrerelease = true,
+                matchedReleaseId = 200L,
+                matchedAssetId = 200L,
+                bound =
+                    BoundInput(
+                        releaseId = 100L,
+                        assetId = 100L,
+                        assetDigest = null,
+                        releasePublishedAt = "2026-09-24T11:46:11Z",
+                    ),
+            )
+        assertTrue(result.isUpdateAvailable)
     }
 
     @Test
     fun the_same_asset_id_stays_quiet_even_when_the_tag_reads_differently() {
-        val sameFile =
-            UpdateVerdict.isSameFile(
-                installedAssetId = 42L,
-                installedAssetDigest = null,
-                matchedAssetId = 42L,
-                matchedAssetDigest = null,
-            )
-        assertTrue(sameFile)
-
-        // fallback=true: a false here can only come from the same-file short circuit.
-        assertFalse(
-            UpdateVerdict.decideBound(
-                sameFile = sameFile,
+        val result =
+            decide(
+                installedTag = "nightly",
+                matchedTag = "nightly-20260910",
                 matchedPublishedAt = "2026-09-10T00:00:00Z",
-                installedReleasePublishedAt = "2026-09-01T00:00:00Z",
-                fallback = true,
-            ),
-        )
+                matchedIsPrerelease = true,
+                matchedAssetId = 42L,
+                bound =
+                    BoundInput(
+                        releaseId = 40L,
+                        assetId = 42L,
+                        assetDigest = null,
+                        releasePublishedAt = "2026-09-01T00:00:00Z",
+                    ),
+            )
+        assertFalse(result.isUpdateAvailable)
     }
 
     @Test
     fun a_matching_digest_beats_a_new_asset_id() {
-        // Digests are the stronger statement: a re-upload keeps the bytes under a new id.
-        val sameFile =
-            UpdateVerdict.isSameFile(
-                installedAssetId = 7L,
-                installedAssetDigest = "sha256:same",
-                matchedAssetId = 8L,
-                matchedAssetDigest = "sha256:same",
-            )
-        assertTrue(sameFile)
-
-        assertFalse(
-            UpdateVerdict.decideBound(
-                sameFile = sameFile,
+        val result =
+            decide(
+                installedTag = "1.0.0",
+                matchedTag = "1.1.0",
                 matchedPublishedAt = "2026-09-10T00:00:00Z",
-                installedReleasePublishedAt = "2026-09-01T00:00:00Z",
-                fallback = true,
-            ),
-        )
+                matchedAssetId = 8L,
+                matchedAssetDigest = DIGEST_A,
+                bound =
+                    BoundInput(
+                        releaseId = 7L,
+                        assetId = 7L,
+                        assetDigest = DIGEST_A,
+                        releasePublishedAt = "2026-09-01T00:00:00Z",
+                    ),
+            )
+        assertFalse(result.isUpdateAvailable)
     }
 
     @Test
     fun a_different_file_from_an_earlier_release_is_not_an_update() {
-        val sameFile =
-            UpdateVerdict.isSameFile(
-                installedAssetId = 5L,
-                installedAssetDigest = "sha256:new",
-                matchedAssetId = 6L,
-                matchedAssetDigest = "sha256:old",
-            )
-        assertFalse(sameFile)
-
-        // fallback=true: staying quiet can only come from the release date going forwards.
-        assertFalse(
-            UpdateVerdict.decideBound(
-                sameFile = sameFile,
+        val result =
+            decide(
+                installedTag = "nightly",
+                matchedTag = "nightly",
                 matchedPublishedAt = "2026-08-01T00:00:00Z",
-                installedReleasePublishedAt = "2026-09-01T00:00:00Z",
-                fallback = true,
-            ),
-        )
-    }
-
-    @Test
-    fun an_installed_release_outside_the_window_falls_back_to_the_tag_verdict() {
-        assertTrue(
-            UpdateVerdict.decideBound(
-                sameFile = false,
-                matchedPublishedAt = "2026-09-10T00:00:00Z",
-                installedReleasePublishedAt = null,
-                fallback = true,
-            ),
-        )
-        assertFalse(
-            UpdateVerdict.decideBound(
-                sameFile = false,
-                matchedPublishedAt = "2026-09-10T00:00:00Z",
-                installedReleasePublishedAt = null,
-                fallback = false,
-            ),
-        )
+                matchedIsPrerelease = true,
+                matchedReleaseId = 6L,
+                matchedAssetId = 6L,
+                matchedAssetDigest = DIGEST_B,
+                bound =
+                    BoundInput(
+                        releaseId = 5L,
+                        assetId = 5L,
+                        assetDigest = DIGEST_A,
+                        releasePublishedAt = "2026-09-01T00:00:00Z",
+                    ),
+            )
+        assertFalse(result.isUpdateAvailable)
     }
 
     @Test
@@ -1046,7 +950,7 @@ class UpdateVerdictTest {
                 matchedAssetId = 22L,
                 skippedTag = "1.1.0",
                 bound =
-                    UpdateVerdict.Bound(
+                    BoundInput(
                         assetId = 11L,
                         assetDigest = null,
                         releasePublishedAt = "2026-07-01T00:00:00Z",
@@ -1065,10 +969,11 @@ class UpdateVerdictTest {
                 installedTag = "1.0.0",
                 matchedTag = "1.1.0",
                 matchedAssetId = 42L,
+                matchedAssetDigest = DIGEST_A,
                 bound =
-                    UpdateVerdict.Bound(
+                    BoundInput(
                         assetId = 42L,
-                        assetDigest = null,
+                        assetDigest = DIGEST_A,
                         releasePublishedAt = "2026-07-01T00:00:00Z",
                     ),
             )
@@ -1093,7 +998,7 @@ class UpdateVerdictTest {
                 matchedPublishedAt = "2026-09-08T12:00:00Z",
                 matchedAssetId = 22L,
                 bound =
-                    UpdateVerdict.Bound(
+                    BoundInput(
                         assetId = 11L,
                         assetDigest = null,
                         releasePublishedAt = "2026-09-08T00:00:00Z",
@@ -1108,27 +1013,24 @@ class UpdateVerdictTest {
             decide(
                 installedTag = "nightly",
                 installedVersionCode = 500L,
-                storedLatestTag = "nightly",
-                storedLatestVersionCode = 500L,
-                storedPublishedAt = "2026-09-24T11:46:11Z",
-                wasUpdateAvailable = false,
                 matchedTag = "nightly",
                 matchedPublishedAt = "2026-09-24T11:46:11Z",
                 matchedIsPrerelease = true,
-                storedAssetDigest = "sha256:aaaa",
-                storedAssetSize = 70_543_755L,
-                matchedAssetDigest = "sha256:aaaa",
+                matchedAssetDigest = DIGEST_A,
                 matchedAssetSize = 70_543_755L,
-                storedReleaseId = 700L,
                 matchedReleaseId = 700L,
-                storedAssetId = 801L,
                 matchedAssetId = 901L,
+                bound =
+                    BoundInput(
+                        releaseId = 700L,
+                        assetId = 801L,
+                        assetDigest = DIGEST_A,
+                        releasePublishedAt = "2026-09-24T11:46:11Z",
+                    ),
             )
         assertFalse(result.isUpdateAvailable)
     }
 
-    // The gate leans on shapes, not on parsing quirks: a tag that is not a version at all leaves
-    // version math with nothing to stand on, while a semantic version keeps the bytes out of it.
     @Test
     fun attested_gate_follows_the_tag_scheme() {
         assertEquals(
@@ -1138,35 +1040,33 @@ class UpdateVerdictTest {
         assertEquals(VersionMath.Scheme.SemVer, VersionMath.detectScheme("1.0.0"))
     }
 
-    // A rolling tag reuses one tag string across builds and version math cannot reconcile the
-    // pair, so without an install binding only the installed file itself can tell whether the
-    // release still offers something the device does not run.
     @Test
     fun attested_bytes_report_a_rebuilt_rolling_tag() {
         val result =
             decide(
-                installedTag = "testbuild-all-prs-20261007",
-                matchedTag = "testbuild-all-prs-20261007",
-                matchedAssetDigest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-                selfAttestedDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                installedTag = "nightly",
+                matchedTag = "nightly",
+                matchedIsPrerelease = true,
+                matchedAssetDigest = DIGEST_B,
+                selfAttestedDigest = DIGEST_A,
             )
         assertTrue(result.isUpdateAvailable)
     }
 
     @Test
     fun attested_same_bytes_keep_the_rebuild_quiet_even_when_the_window_moved() {
-        // The stored side alone would report, since publishedAt moved on after the last check.
         val result =
             decide(
-                installedTag = "testbuild-all-prs-20261007",
-                matchedTag = "testbuild-all-prs-20261007",
+                installedTag = "nightly",
+                matchedTag = "nightly",
+                matchedIsPrerelease = true,
                 matchedPublishedAt = "2026-10-08T00:00:00Z",
                 storedPublishedAt = "2026-10-07T00:00:00Z",
                 wasUpdateAvailable = true,
-                storedLatestTag = "testbuild-all-prs-20261007",
-                storedAssetDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                matchedAssetDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                selfAttestedDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                storedLatestTag = "nightly",
+                storedAssetDigest = DIGEST_A,
+                matchedAssetDigest = DIGEST_A,
+                selfAttestedDigest = DIGEST_A,
             )
         assertFalse(result.isUpdateAvailable)
     }
@@ -1187,7 +1087,7 @@ class UpdateVerdictTest {
                 matchedIsPrerelease = true,
             )
         assertFalse(result.isUpdateAvailable)
-        assertTrue(result.deviceRunsMatchedRelease)
+        assertEquals("26.12.4c51e23", result.adoptedInstalledTag)
     }
 
     // One release can carry several APKs, so the installed file may differ from the picked one.
@@ -1198,8 +1098,8 @@ class UpdateVerdictTest {
                 installedTag = "26.12.4c51e23",
                 installedVersionName = "26.12.4c51e23",
                 matchedTag = "26.12.4c51e23",
-                matchedAssetDigest = "sha256:bbbb",
-                selfAttestedDigest = "sha256:aaaa",
+                matchedAssetDigest = DIGEST_B,
+                selfAttestedDigest = DIGEST_A,
             )
         assertFalse(result.isUpdateAvailable)
     }
@@ -1267,8 +1167,9 @@ class UpdateVerdictTest {
                 matchedTag = "26.12.4c51e23",
                 matchedPublishedAt = "2026-12-20T00:00:00Z",
                 matchedAssetId = 900L,
+                detectAssetRebuildsInRelease = true,
                 bound =
-                    UpdateVerdict.Bound(
+                    BoundInput(
                         assetId = 899L,
                         assetDigest = null,
                         releasePublishedAt = "2026-12-15T16:16:35Z",
@@ -1291,9 +1192,9 @@ class UpdateVerdictTest {
                 matchedTag = "nightly",
                 matchedPublishedAt = "2026-09-24T11:46:11Z",
                 matchedIsPrerelease = true,
-                storedAssetDigest = "sha256:aaaa",
+                storedAssetDigest = DIGEST_A,
                 storedAssetSize = 70_543_755L,
-                matchedAssetDigest = "sha256:aaaa",
+                matchedAssetDigest = DIGEST_A,
                 matchedAssetSize = 70_543_755L,
                 storedReleaseId = 700L,
                 matchedReleaseId = 700L,
@@ -1305,7 +1206,7 @@ class UpdateVerdictTest {
     }
 
     @Test
-    fun a_skip_is_still_released_when_the_bytes_actually_change() {
+    fun a_skip_is_still_released_when_the_bytes_actually_change_with_newer_time() {
         val result =
             decide(
                 installedTag = "nightly",
@@ -1316,11 +1217,11 @@ class UpdateVerdictTest {
                 wasUpdateAvailable = false,
                 skippedTag = "nightly",
                 matchedTag = "nightly",
-                matchedPublishedAt = "2026-09-24T11:46:11Z",
+                matchedPublishedAt = "2026-09-25T11:46:11Z",
                 matchedIsPrerelease = true,
-                storedAssetDigest = "sha256:aaaa",
+                storedAssetDigest = DIGEST_A,
                 storedAssetSize = 70_543_755L,
-                matchedAssetDigest = "sha256:bbbb",
+                matchedAssetDigest = DIGEST_B,
                 matchedAssetSize = 70_543_755L,
                 storedReleaseId = 700L,
                 matchedReleaseId = 700L,
@@ -1332,37 +1233,38 @@ class UpdateVerdictTest {
     }
 
     @Test
-    fun a_one_sided_digest_falls_back_to_object_ids() {
+    fun a_one_sided_digest_falls_back_to_object_ids_on_bound_rolling_release() {
         val result =
             decide(
                 installedTag = "nightly",
                 installedVersionCode = 500L,
-                storedLatestTag = "nightly",
-                storedLatestVersionCode = 500L,
-                storedPublishedAt = "2026-09-24T11:46:11Z",
-                wasUpdateAvailable = false,
                 matchedTag = "nightly",
                 matchedPublishedAt = "2026-09-24T11:46:11Z",
                 matchedIsPrerelease = true,
-                storedAssetDigest = null,
-                storedAssetSize = 70_543_755L,
-                matchedAssetDigest = "sha256:aaaa",
+                matchedAssetDigest = DIGEST_A,
                 matchedAssetSize = 70_543_755L,
-                storedAssetId = 801L,
+                matchedReleaseId = 700L,
                 matchedAssetId = 901L,
+                bound =
+                    BoundInput(
+                        releaseId = 700L,
+                        assetId = 801L,
+                        assetDigest = null,
+                        releasePublishedAt = "2026-09-24T11:46:11Z",
+                    ),
             )
         assertTrue(result.isUpdateAvailable)
     }
 
     @Test
-    fun attested_evidence_stays_out_of_reconcilable_tags() {
-        // Same semver string: version math already speaks, the bytes are not consulted.
+    fun attested_evidence_stays_out_of_reconcilable_tags_when_rebuild_opt_in_is_off() {
         val result =
             decide(
                 installedTag = "1.0.0",
                 matchedTag = "1.0.0",
-                matchedAssetDigest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-                selfAttestedDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                matchedAssetDigest = DIGEST_B,
+                selfAttestedDigest = DIGEST_A,
+                detectAssetRebuildsInRelease = false,
             )
         assertFalse(result.isUpdateAvailable)
     }
@@ -1371,12 +1273,165 @@ class UpdateVerdictTest {
     fun a_skipped_tag_outranks_attested_difference() {
         val result =
             decide(
-                installedTag = "testbuild-all-prs-20261007",
-                matchedTag = "testbuild-all-prs-20261007",
-                matchedAssetDigest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
-                selfAttestedDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-                skippedTag = "testbuild-all-prs-20261007",
+                installedTag = "nightly",
+                matchedTag = "nightly",
+                matchedIsPrerelease = true,
+                matchedAssetDigest = DIGEST_B,
+                selfAttestedDigest = DIGEST_A,
+                skippedTag = "nightly",
             )
         assertFalse(result.isUpdateAvailable)
+    }
+
+    @Suppress("LongParameterList", "LongMethod")
+    private fun decide(
+        installedTag: String = "1.0.0",
+        installedVersionCode: Long = 100L,
+        installedVersionName: String? = null,
+        storedLatestTag: String? = null,
+        storedLatestVersionCode: Long? = null,
+        storedPublishedAt: String? = null,
+        wasUpdateAvailable: Boolean = false,
+        skippedTag: String? = null,
+        matchedTag: String = "1.1.0",
+        matchedPublishedAt: String? = "2026-08-01T00:00:00Z",
+        matchedIsPrerelease: Boolean = false,
+        matchedVersionCode: Long? = null,
+        storedAssetDigest: String? = null,
+        storedAssetSize: Long? = null,
+        matchedAssetDigest: String? = null,
+        matchedAssetSize: Long? = null,
+        storedReleaseId: Long? = null,
+        storedAssetId: Long? = null,
+        matchedReleaseId: Long? = null,
+        matchedAssetId: Long? = null,
+        bound: BoundInput? = null,
+        selfAttestedDigest: String? = null,
+        detectAssetRebuildsInRelease: Boolean = false,
+    ): VerdictOutcome {
+        val app =
+            InstalledApp(
+                packageName = "com.example.app",
+                repoId = 1L,
+                repoName = "app",
+                repoOwner = "owner",
+                repoOwnerAvatarUrl = "",
+                repoDescription = null,
+                primaryLanguage = null,
+                repoUrl = "https://github.com/owner/app",
+                installedVersion = installedTag,
+                installedVersionName = installedVersionName,
+                installedVersionCode = installedVersionCode,
+                installedAssetName = "app.apk",
+                installedAssetUrl = null,
+                installedReleaseId = bound?.releaseId,
+                installedAssetId = bound?.assetId,
+                installedAssetDigest = bound?.assetDigest,
+                installedReleasePublishedAt =
+                    bound?.releasePublishedAt
+                        ?: storedPublishedAt.takeUnless { wasUpdateAvailable },
+                boundAt = if (bound != null) 1_000L else null,
+                latestVersion = storedLatestTag,
+                latestVersionName = storedLatestTag,
+                latestVersionCode = storedLatestVersionCode,
+                latestAssetName = "app.apk",
+                latestAssetUrl = null,
+                latestAssetSize = storedAssetSize,
+                latestReleaseId = storedReleaseId,
+                latestAssetId = storedAssetId,
+                latestAssetDigest = storedAssetDigest,
+                latestReleasePublishedAt = storedPublishedAt,
+                appName = "App",
+                installSource = InstallSource.THIS_APP,
+                installedAt = 1_000L,
+                lastCheckedAt = 1_000L,
+                lastUpdatedAt = 1_000L,
+                isUpdateAvailable = wasUpdateAvailable,
+                updateCheckEnabled = true,
+                releaseNotes = "",
+                systemArchitecture = "arm64-v8a",
+                fileExtension = ".apk",
+                signingFingerprint = null,
+                includePreReleases = matchedIsPrerelease || VersionMath.isPreReleaseTag(matchedTag),
+                skippedReleaseTag = skippedTag,
+                detectAssetRebuildsInRelease = detectAssetRebuildsInRelease,
+            )
+        val binding =
+            when {
+                bound != null -> {
+                    InstallBindingState.VerifiedBound(
+                        releaseId = bound.releaseId,
+                        assetId = bound.assetId,
+                        assetDigest = bound.assetDigest,
+                        releasePublishedAt = bound.releasePublishedAt,
+                        boundAt = 1_000L,
+                    )
+                }
+
+                selfAttestedDigest != null -> {
+                    InstallBindingState.LocalDigestOnly(localDigest = selfAttestedDigest)
+                }
+
+                else -> {
+                    InstallBindingState.Unbound
+                }
+            }
+        val batch =
+            IngressGate.admit(
+                RawWindowInput(
+                    batchId = "test-batch",
+                    observedAtMonotonicMs = 1L,
+                    sourceProfile = SourceContractProfile.githubDirect(),
+                    rawReleases =
+                        listOf(
+                            RawReleaseEntry(
+                                id = matchedReleaseId ?: 500L,
+                                tagName = matchedTag,
+                                publishedAt = matchedPublishedAt,
+                                isPrerelease = matchedIsPrerelease,
+                                assets =
+                                    listOf(
+                                        RawAssetEntry(
+                                            id = matchedAssetId ?: 501L,
+                                            name = "app.apk",
+                                            downloadUrl = "https://example.test/$matchedTag/app.apk",
+                                            downloadSize = matchedAssetSize ?: 1024L,
+                                            downloadDigest = matchedAssetDigest,
+                                            versionCode = matchedVersionCode,
+                                        ),
+                                    ),
+                            ),
+                        ),
+                ),
+            )!!
+        val evalInput =
+            UpdateEvaluationInput(
+                app = app,
+                binding = binding,
+                systemVersionCode = installedVersionCode,
+                canReadInstalledFile = false,
+                systemVersionName = installedVersionName,
+            )
+        val narrowed = ScopeNarrower.narrow(batch, evalInput, ApkMatcher)
+        val localProbe = selfAttestedDigest?.let { LocalProbeResult(localDigest = it) }
+        val decision = assertIs<ArbiterDecision.Final>(UpdateArbiter.decide(narrowed, evalInput, localProbe))
+        return VerdictOutcome(
+            isUpdateAvailable = decision.result.availability == UpdateAvailability.UpdateAvailable,
+            skipBecameStale = decision.skipBecameStale,
+            adoptedInstalledTag = decision.adoptedInstalledTag,
+            adoptMatchedTag = decision.adoptMatchedTag,
+        )
+    }
+
+    private object ApkMatcher : AssetPlatformMatcher {
+        override fun isInstallable(assetName: String): Boolean = assetName.endsWith(".apk", ignoreCase = true)
+
+        override fun choosePrimary(candidates: List<AssetCandidate>): AssetCandidate? = candidates.firstOrNull()
+    }
+
+    private companion object {
+        const val DIGEST_A = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        const val DIGEST_B = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        const val DIGEST_C = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
     }
 }

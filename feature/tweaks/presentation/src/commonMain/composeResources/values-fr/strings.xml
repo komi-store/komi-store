@@ -1,0 +1,27 @@
+<resources>
+    <string name="tweaks_download_directory_title">Dossier de téléchargement</string>
+    <string name="tweaks_download_directory_effective">Actuel : %1$s</string>
+    <string name="tweaks_download_directory_configured">Choisi par vous : %1$s</string>
+    <string name="tweaks_download_directory_default">Utilise le dossier par défaut</string>
+    <string name="tweaks_download_directory_custom">Utilise le dossier que vous avez choisi</string>
+    <string name="tweaks_download_directory_internal_fallback">Utilise le dossier interne de compatibilité</string>
+    <string name="tweaks_download_directory_fallback_reason">Retour au dossier par défaut, raison : %1$s</string>
+    <string name="tweaks_download_directory_choose">Choisir un dossier</string>
+    <string name="tweaks_download_directory_reset">Rétablir par défaut</string>
+    <string name="tweaks_download_directory_exit_fallback">Quitter le dossier interne</string>
+    <string name="tweaks_download_directory_invalid">Ce dossier ne peut pas servir aux téléchargements. Choisissez un dossier local accessible en écriture.</string>
+    <string name="tweaks_download_directory_not_writable">Ce dossier n'existe pas ou n'est pas accessible en écriture.</string>
+    <string name="tweaks_download_directory_save_failed">Impossible d'enregistrer le dossier de téléchargement. Réessayez.</string>
+    <string name="tweaks_archive_destination_title">Copier les téléchargements dans un dossier</string>
+    <string name="tweaks_archive_destination_body">Choisissez un dossier, puis touchez Copier.</string>
+    <string name="tweaks_archive_destination_none">Aucun dossier choisi</string>
+    <string name="tweaks_archive_destination_selected">Dossier : %1$s</string>
+    <string name="tweaks_archive_destination_choose">Choisir un dossier</string>
+    <string name="tweaks_archive_destination_clear">Retirer</string>
+    <string name="tweaks_archive_destination_export">Copier</string>
+    <string name="tweaks_archive_destination_exporting">Copie en cours…</string>
+    <string name="tweaks_archive_destination_invalid">Ce dossier ne peut pas être utilisé. Choisissez-en un autre.</string>
+    <string name="tweaks_archive_destination_export_done">Téléchargements copiés : %1$d.</string>
+    <string name="tweaks_archive_destination_export_failed">Impossible de copier les téléchargements. Réessayez.</string>
+    <string name="tweaks_archive_destination_no_downloads">Aucun téléchargement terminé à copier.</string>
+</resources>

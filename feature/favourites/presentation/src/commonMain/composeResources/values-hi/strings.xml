@@ -1,0 +1,4 @@
+<resources>
+    <string name="import_stars_load_more">और लोड करें</string>
+    <string name="import_stars_load_more_failed">और तारांकित रिपॉजिटरी लोड नहीं हो सके। पुनः प्रयास करें।</string>
+</resources>

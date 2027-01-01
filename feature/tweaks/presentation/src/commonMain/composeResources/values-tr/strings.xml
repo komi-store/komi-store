@@ -1,0 +1,27 @@
+<resources>
+    <string name="tweaks_download_directory_title">İndirme klasörü</string>
+    <string name="tweaks_download_directory_effective">Şu anki: %1$s</string>
+    <string name="tweaks_download_directory_configured">Özel ayar: %1$s</string>
+    <string name="tweaks_download_directory_default">Varsayılan klasör kullanılıyor</string>
+    <string name="tweaks_download_directory_custom">Seçtiğiniz klasör kullanılıyor</string>
+    <string name="tweaks_download_directory_internal_fallback">Uyumluluk için dahili klasör kullanılıyor</string>
+    <string name="tweaks_download_directory_fallback_reason">Varsayılan klasöre geçildi. Neden: %1$s</string>
+    <string name="tweaks_download_directory_choose">Klasör seç</string>
+    <string name="tweaks_download_directory_reset">Varsayılana dön</string>
+    <string name="tweaks_download_directory_exit_fallback">Normal klasöre dön</string>
+    <string name="tweaks_download_directory_invalid">Bu klasör indirmeler için kullanılamaz. Yazılabilir bir yerel klasör seçin.</string>
+    <string name="tweaks_download_directory_not_writable">Bu klasör yok veya klasöre yazılamıyor.</string>
+    <string name="tweaks_download_directory_save_failed">İndirme klasörü ayarı kaydedilemedi. Tekrar deneyin.</string>
+    <string name="tweaks_archive_destination_title">İndirmeleri bir klasöre kopyala</string>
+    <string name="tweaks_archive_destination_body">Bir klasör seçin, ardından “Şimdi kopyala” düğmesine dokunun.</string>
+    <string name="tweaks_archive_destination_none">Klasör seçilmedi</string>
+    <string name="tweaks_archive_destination_selected">Klasör: %1$s</string>
+    <string name="tweaks_archive_destination_choose">Klasör seç</string>
+    <string name="tweaks_archive_destination_clear">Temizle</string>
+    <string name="tweaks_archive_destination_export">Şimdi kopyala</string>
+    <string name="tweaks_archive_destination_exporting">Kopyalanıyor…</string>
+    <string name="tweaks_archive_destination_invalid">Bu klasör kullanılamaz. Başka bir klasör seçin.</string>
+    <string name="tweaks_archive_destination_export_done">Kopyalanan indirme sayısı: %1$d.</string>
+    <string name="tweaks_archive_destination_export_failed">İndirmeler kopyalanamadı. Tekrar deneyin.</string>
+    <string name="tweaks_archive_destination_no_downloads">Kopyalanacak tamamlanmış indirme yok.</string>
+</resources>

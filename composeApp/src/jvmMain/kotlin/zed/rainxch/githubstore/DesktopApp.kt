@@ -28,6 +28,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.core.context.GlobalContext
+import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.services.LocalizationManager
 import zed.rainxch.core.domain.logging.KomiStoreLogger
@@ -85,6 +86,12 @@ fun main(args: Array<String>) {
 
     initKoin()
 
+    // The first window composes database-backed view models on the AWT thread, so the one-time
+    // conversion is awaited before any frame exists. The work itself runs on the IO dispatcher.
+    runBlocking(Dispatchers.IO) {
+        GlobalContext.get().get<AppDatabase>()
+    }
+
     // title/MenuBar compose outside App() and never recompose, so apply the stored language first.
     runBlocking {
         val koin = GlobalContext.get()
@@ -111,9 +118,9 @@ fun main(args: Array<String>) {
 
         DisposableEffect(windowState) {
             val hook = Thread { WindowStateStore.save(windowState) }
-            runCatching { Runtime.getRuntime().addShutdownHook(hook) }
+            val _ = runCatching { Runtime.getRuntime().addShutdownHook(hook) }
             onDispose {
-                runCatching { Runtime.getRuntime().removeShutdownHook(hook) }
+                val _ = runCatching { Runtime.getRuntime().removeShutdownHook(hook) }
             }
         }
 
@@ -144,11 +151,12 @@ fun main(args: Array<String>) {
                     }
                 }
                 if (desktop.isSupported(Desktop.Action.APP_ABOUT)) {
-                    runCatching {
-                        desktop.setAboutHandler {
-                            deepLinkUri = "githubstore://tweaks/app-info"
+                    val _ =
+                        runCatching {
+                            desktop.setAboutHandler {
+                                deepLinkUri = "githubstore://tweaks/app-info"
+                            }
                         }
-                    }
                 }
             }
         }
@@ -229,13 +237,14 @@ fun main(args: Array<String>) {
                     Item(
                         text = stringResource(Res.string.menubar_help_privacy),
                         onClick = {
-                            runCatching {
-                                if (Desktop.isDesktopSupported() &&
-                                    Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)
-                                ) {
-                                    Desktop.getDesktop().browse(URI(PRIVACY_POLICY_URL))
+                            val _ =
+                                runCatching {
+                                    if (Desktop.isDesktopSupported() &&
+                                        Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)
+                                    ) {
+                                        Desktop.getDesktop().browse(URI(PRIVACY_POLICY_URL))
+                                    }
                                 }
-                            }
                         },
                     )
                 }

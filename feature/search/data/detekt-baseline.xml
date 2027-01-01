@@ -4,6 +4,7 @@
   <CurrentIssues>
     <ID>CyclomaticComplexMethod:SearchRepositoryImpl.kt$SearchRepositoryImpl$private fun assetMatchesPlatform( nameRaw: String, platform: DiscoveryPlatform, ): Boolean</ID>
     <ID>CyclomaticComplexMethod:SearchRepositoryImpl.kt$SearchRepositoryImpl$private suspend fun tryBackendSearch( query: String, platform: DiscoveryPlatform, sortBy: SortBy, page: Int, ): PaginatedDiscoveryRepositories?</ID>
+    <ID>LargeClass:SearchRepositoryCancellationTest.kt$SearchRepositoryCancellationTest</ID>
     <ID>LongMethod:SearchRepositoryImpl.kt$SearchRepositoryImpl$private suspend fun kotlinx.coroutines.channels.ProducerScope&lt;PaginatedDiscoveryRepositories&gt;.fallbackGithubSearch( query: String, platform: DiscoveryPlatform, language: ProgrammingLanguage, sortBy: SortBy, sortOrder: SortOrder, page: Int, cacheKey: String, privateMatches: List&lt;GithubRepoSummary&gt;, )</ID>
     <ID>LongParameterList:SearchRepositoryImpl.kt$SearchRepositoryImpl$( query: String, platform: DiscoveryPlatform, language: ProgrammingLanguage, sortBy: SortBy, sortOrder: SortOrder, page: Int, )</ID>
     <ID>LongParameterList:SearchRepositoryImpl.kt$SearchRepositoryImpl$( query: String, platform: DiscoveryPlatform, language: ProgrammingLanguage, sortBy: SortBy, sortOrder: SortOrder, page: Int, cacheKey: String, privateMatches: List&lt;GithubRepoSummary&gt;, )</ID>
