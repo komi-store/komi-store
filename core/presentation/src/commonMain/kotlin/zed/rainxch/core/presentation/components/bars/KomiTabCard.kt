@@ -251,7 +251,7 @@ internal fun KomiTabCard(
                 }
             }
         }
-        CardSurface(modifier = tabSwitchModifier().widthIn(max = 560.dp).testTag(KomiTestTags.CLASSIC_TAB_CARD)) {
+        CardSurface(modifier = Modifier.tabSwitchModifier().widthIn(max = 560.dp).testTag(KomiTestTags.CLASSIC_TAB_CARD)) {
             Column(modifier = Modifier.animateContentSize(motion.bouncySpatial())) {
                 Row(
                     modifier = Modifier.fillMaxWidth().heightIn(min = SearchRowHeight).padding(horizontal = Spacing.sm),
@@ -315,12 +315,12 @@ private fun CardSurface(
 
 // Each tab screen draws its own card; matched across a tab switch, it stays where it is.
 @Composable
-private fun tabSwitchModifier(): Modifier {
+private fun Modifier.tabSwitchModifier(): Modifier {
     val sharedScope = LocalSharedTransitionScope.current
     val visibilityScope = LocalAnimatedVisibilityScope.current
-    if (sharedScope == null || visibilityScope == null) return Modifier
+    if (sharedScope == null || visibilityScope == null) return this
     return with(sharedScope) {
-        Modifier.sharedElement(rememberSharedContentState(key = SHARED_KEY), visibilityScope)
+        sharedElement(rememberSharedContentState(key = SHARED_KEY), visibilityScope)
     }
 }
 

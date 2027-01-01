@@ -35,12 +35,13 @@ class CategoryListViewModel(
     private val homeRepository: HomeRepository,
     private val tweaksRepository: TweaksRepository,
 ) : ViewModel() {
+    @Suppress("VisibleForTests")
     internal constructor(
         category: HomeCategory,
         homeRepository: HomeRepository,
         tweaksRepository: TweaksRepository,
     ) : this(
-        savedStateHandle = SavedStateHandle(mapOf("category" to category.name)),
+        savedStateHandle = SavedStateHandle().apply { set("category", category.name) },
         homeRepository = homeRepository,
         tweaksRepository = tweaksRepository,
     )
@@ -191,7 +192,6 @@ class CategoryListViewModel(
     }
 
     override fun onCleared() {
-        super.onCleared()
         loadJob?.cancel()
         loadMoreJob?.cancel()
     }

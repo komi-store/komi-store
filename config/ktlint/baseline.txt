@@ -67,12 +67,6 @@ compose:multiple-emitters-check feature/apps/presentation/src/commonMain/kotlin/
 compose:multiple-emitters-check feature/details/presentation/src/commonMain/kotlin/zed/rainxch/details/presentation/components/ReleaseAssetsPicker.kt
 compose:multiple-emitters-check feature/dev-profile/presentation/src/commonMain/kotlin/zed/rainxch/devprofile/presentation/components/ContributionCalendar.kt
 compose:multiple-emitters-check feature/profile/presentation/src/commonMain/kotlin/zed/rainxch/profile/presentation/components/ProfileSections.kt
-compose:naming-check feature/tweaks/presentation/src/commonMain/kotlin/zed/rainxch/tweaks/presentation/components/sections/AppearanceSectionContent.kt
-compose:naming-check feature/tweaks/presentation/src/commonMain/kotlin/zed/rainxch/tweaks/presentation/components/sections/ConnectionSectionContent.kt
-compose:naming-check feature/tweaks/presentation/src/commonMain/kotlin/zed/rainxch/tweaks/presentation/components/sections/Installation.kt
-compose:naming-check feature/tweaks/presentation/src/commonMain/kotlin/zed/rainxch/tweaks/presentation/components/sections/PrivacySectionContent.kt
-compose:naming-check feature/tweaks/presentation/src/commonMain/kotlin/zed/rainxch/tweaks/presentation/components/sections/StorageSectionContent.kt
-compose:naming-check feature/tweaks/presentation/src/commonMain/kotlin/zed/rainxch/tweaks/presentation/components/sections/Translation.kt
 compose:param-order-check core/presentation/src/commonMain/kotlin/zed/rainxch/core/presentation/components/buttons/KomiButton.kt
 compose:param-order-check core/presentation/src/commonMain/kotlin/zed/rainxch/core/presentation/components/buttons/KomiFab.kt
 compose:param-order-check core/presentation/src/commonMain/kotlin/zed/rainxch/core/presentation/components/buttons/KomiSegmented.kt

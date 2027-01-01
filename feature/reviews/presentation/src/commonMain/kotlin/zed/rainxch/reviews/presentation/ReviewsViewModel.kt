@@ -64,7 +64,7 @@ class ReviewsViewModel(
     private val userSessionRepository: UserSessionRepository,
     private val writeSubmissionRunner: WriteSubmissionRunner? = null,
 ) : ViewModel() {
-    @Suppress("LongParameterList")
+    @Suppress("LongParameterList", "VisibleForTests")
     internal constructor(
         owner: String,
         repo: String,
@@ -78,17 +78,15 @@ class ReviewsViewModel(
         writeSubmissionRunner: WriteSubmissionRunner? = null,
     ) : this(
         savedStateHandle =
-            SavedStateHandle(
-                buildMap {
-                    put("owner", owner)
-                    put("repo", repo)
-                    sourceHost?.let { put("sourceHost", it) }
-                    put("openComposer", openComposer)
-                    put("composerRating", composerRating)
-                    version?.let { put("version", it) }
-                    appLabel?.let { put("appLabel", it) }
-                },
-            ),
+            SavedStateHandle().apply {
+                set("owner", owner)
+                set("repo", repo)
+                sourceHost?.let { set("sourceHost", it) }
+                set("openComposer", openComposer)
+                set("composerRating", composerRating)
+                version?.let { set("version", it) }
+                appLabel?.let { set("appLabel", it) }
+            },
         repository = repository,
         userSessionRepository = userSessionRepository,
         writeSubmissionRunner = writeSubmissionRunner,
@@ -701,7 +699,6 @@ class ReviewsViewModel(
         }
 
     override fun onCleared() {
-        super.onCleared()
         loadJob?.cancel()
         loadMoreJob?.cancel()
     }

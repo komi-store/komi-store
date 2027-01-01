@@ -538,7 +538,7 @@ private fun zed.rainxch.details.presentation.components.ReleaseAssetsAboutDialog
     - properties: STABLE (marked @Stable or @Immutable)
 
 @Composable
-private fun zed.rainxch.details.presentation.components.ReleaseAssetsItemsPicker(assetsList: kotlinx.collections.immutable.ImmutableList<zed.rainxch.core.domain.model.account.github.GithubAsset>, crossPlatformAssets: kotlinx.collections.immutable.ImmutableList<zed.rainxch.core.domain.model.account.github.GithubAsset>, showAllPlatforms: kotlin.Boolean, selectedAsset: zed.rainxch.core.domain.model.account.github.GithubAsset?, pinnedVariant: kotlin.String?, showPicker: kotlin.Boolean, onDismiss: kotlin.Function0<kotlin.Unit>, onSelect: kotlin.Function1<zed.rainxch.core.domain.model.account.github.GithubAsset, kotlin.Unit>, onUnpin: kotlin.Function0<kotlin.Unit>, onToggleShowAllPlatforms: kotlin.Function1<kotlin.Boolean, kotlin.Unit>, onDownloadForTransfer: kotlin.Function1<zed.rainxch.core.domain.model.account.github.GithubAsset, kotlin.Unit>, installedApps: kotlinx.collections.immutable.ImmutableList<zed.rainxch.core.domain.model.installation.InstalledApp>, selectedReleaseTag: kotlin.String?, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+private fun zed.rainxch.details.presentation.components.ReleaseAssetsItemsPicker(assetsList: kotlinx.collections.immutable.ImmutableList<zed.rainxch.core.domain.model.account.github.GithubAsset>, crossPlatformAssets: kotlinx.collections.immutable.ImmutableList<zed.rainxch.core.domain.model.account.github.GithubAsset>, showAllPlatforms: kotlin.Boolean, selectedAsset: zed.rainxch.core.domain.model.account.github.GithubAsset?, pinnedVariant: kotlin.String?, showPicker: kotlin.Boolean, onDismiss: kotlin.Function0<kotlin.Unit>, onSelect: kotlin.Function1<zed.rainxch.core.domain.model.account.github.GithubAsset, kotlin.Unit>, onUnpin: kotlin.Function0<kotlin.Unit>, onToggleShowAllPlatforms: kotlin.Function1<kotlin.Boolean, kotlin.Unit>, onDownloadForTransfer: kotlin.Function1<zed.rainxch.core.domain.model.account.github.GithubAsset, kotlin.Unit>, modifier: androidx.compose.ui.Modifier, installedApps: kotlinx.collections.immutable.ImmutableList<zed.rainxch.core.domain.model.installation.InstalledApp>, selectedReleaseTag: kotlin.String?): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -553,9 +553,9 @@ private fun zed.rainxch.details.presentation.components.ReleaseAssetsItemsPicker
     - onUnpin: STABLE (function type)
     - onToggleShowAllPlatforms: STABLE (function type)
     - onDownloadForTransfer: STABLE (function type)
+    - modifier: STABLE (marked @Stable or @Immutable)
     - installedApps: UNKNOWN (interface or non-final class; concrete implementation unknown)
     - selectedReleaseTag: STABLE (class with no mutable properties)
-    - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
 public fun zed.rainxch.details.presentation.components.ReleaseAssetsPicker(onAction: kotlin.Function1<zed.rainxch.details.presentation.DetailsAction, kotlin.Unit>, assetsList: kotlinx.collections.immutable.ImmutableList<zed.rainxch.core.domain.model.account.github.GithubAsset>, modifier: androidx.compose.ui.Modifier, selectedAsset: zed.rainxch.core.domain.model.account.github.GithubAsset?, isPickerVisible: kotlin.Boolean, pinnedVariant: kotlin.String?, showAllPlatforms: kotlin.Boolean, crossPlatformAssets: kotlinx.collections.immutable.ImmutableList<zed.rainxch.core.domain.model.account.github.GithubAsset>, installedApps: kotlinx.collections.immutable.ImmutableList<zed.rainxch.core.domain.model.installation.InstalledApp>, selectedReleaseTag: kotlin.String?): kotlin.Unit

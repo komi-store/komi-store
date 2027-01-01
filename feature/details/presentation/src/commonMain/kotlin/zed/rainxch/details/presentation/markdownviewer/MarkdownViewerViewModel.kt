@@ -39,12 +39,13 @@ class MarkdownViewerViewModel(
     private val detailsRepository: DetailsRepository,
     private val translationRepository: TranslationRepository,
 ) : ViewModel() {
+    @Suppress("VisibleForTests")
     internal constructor(
         url: String,
         detailsRepository: DetailsRepository,
         translationRepository: TranslationRepository,
     ) : this(
-        savedStateHandle = SavedStateHandle(mapOf("url" to url)),
+        savedStateHandle = SavedStateHandle().apply { set("url", url) },
         detailsRepository = detailsRepository,
         translationRepository = translationRepository,
     )
@@ -200,7 +201,6 @@ class MarkdownViewerViewModel(
     }
 
     override fun onCleared() {
-        super.onCleared()
         loadJob?.cancel()
         translateJob?.cancel()
         renderJob?.cancel()
