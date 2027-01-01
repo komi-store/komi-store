@@ -35,6 +35,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -137,7 +138,8 @@ private fun ThemeOnboardingBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onSkip,
         sheetState = sheetState,
-        shape = RoundedCornerShape(topStart = topCorner, topEnd = topCorner),
+        // The spring swings below zero on its way to Manga's square corners, and a negative corner crashes.
+        shape = topCorner.coerceAtLeast(0.dp).let { RoundedCornerShape(topStart = it, topEnd = it) },
         containerColor = containerColor,
         contentColor = colors.onSurface,
         scrimColor = colors.scrimOverlay,
