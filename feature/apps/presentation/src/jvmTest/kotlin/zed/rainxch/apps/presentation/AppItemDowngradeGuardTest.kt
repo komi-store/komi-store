@@ -6,6 +6,7 @@ import kotlinx.coroutines.runBlocking
 import org.jetbrains.compose.resources.getString
 import zed.rainxch.apps.presentation.mappers.toAppItem
 import zed.rainxch.apps.presentation.model.InstalledAppUi
+import zed.rainxch.apps.presentation.model.VersionLabel
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.update.UpdateAdvisory
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -88,8 +89,10 @@ class AppItemDowngradeGuardTest {
                 )
             val mark = getString(Res.string.apps_recheck_pending)
 
-            assertFalse(mark in offered.toAppItem().versionLabel)
-            val label = offered.toAppItem(isRecheckPending = true).versionLabel
+            val settled = offered.toAppItem().versionLabel
+            assertFalse(mark in settled.target.orEmpty())
+            val rechecking = offered.toAppItem(isRecheckPending = true).versionLabel
+            val label = rechecking.target.orEmpty()
             assertTrue("v2.0.0" in label && mark in label, "the update stays on offer and names the open check: $label")
         }
 
@@ -104,7 +107,7 @@ class AppItemDowngradeGuardTest {
                     isPendingInstall = false,
                 )
 
-            val label = linked.toAppItem(isRecheckPending = true).idleVersionLabel
+            val label = linked.toAppItem(isRecheckPending = true).idleVersionLabel.text
             assertTrue("v1.0.0" in label && getString(Res.string.apps_recheck_pending) in label, label)
         }
 
@@ -119,7 +122,7 @@ class AppItemDowngradeGuardTest {
                     isPendingInstall = true,
                 ).copy(pendingInstallVersion = "v2.0.0")
 
-            assertEquals("v2.0.0", waiting.toAppItem().versionLabel)
+            assertEquals(VersionLabel("v2.0.0"), waiting.toAppItem().versionLabel)
         }
 
     @Suppress("LongParameterList")

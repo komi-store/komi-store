@@ -316,7 +316,7 @@
     <string name="rate_limit_used_all">Bạn đã dùng hết %1$d lượt yêu cầu API.</string>
     <string name="rate_limit_used_all_free">Bạn đã dùng hết %1$d lượt yêu cầu API miễn phí.</string>
     <string name="rate_limit_resets_in_minutes">Làm mới sau %1$d phút</string>
-    <string name="rate_limit_tip_sign_in">💡 Đăng nhập để có 5.000 lượt yêu cầu mỗi giờ thay vì 60!</string>
+    <string name="rate_limit_tip_sign_in">Đăng nhập để có 5.000 lượt yêu cầu mỗi giờ thay vì 60!</string>
     <string name="releases_unavailable_temporarily">Các bản phát hành tạm thời không khả dụng. Vui lòng thử lại sau ít phút.</string>
     <string name="rate_limit_sign_in">Đăng nhập</string>
     <string name="rate_limit_ok">OK</string>
@@ -630,7 +630,7 @@
     <string name="starred_picker_progress">Đang kiểm tra %1$d / %2$d…</string>
     <string name="starred_picker_search_hint">Tìm chủ sở hữu / kho / mô tả</string>
     <string name="starred_picker_sort_recent">Gắn sao gần đây</string>
-    <string name="starred_picker_sort_alphabetical">A → Z</string>
+    <string name="starred_picker_sort_alphabetical">Từ A đến Z</string>
     <string name="starred_picker_sort_stars">Nhiều sao nhất</string>
     <string name="starred_picker_filter_show_all">Hiện kho không có bản phát hành APK</string>
     <string name="starred_picker_apk_badge">APK</string>
@@ -833,14 +833,14 @@
     <string name="translation_deepl_auth_key">Khóa xác thực</string>
     <string name="translation_deepl_save">Lưu khóa</string>
     <string name="translation_deepl_saved">Đã lưu khóa DeepL</string>
-    <string name="translation_deepl_get_free_key">Lấy khóa DeepL miễn phí →</string>
+    <string name="translation_deepl_get_free_key">Lấy khóa DeepL miễn phí</string>
     <string name="translation_provider_microsoft">Microsoft</string>
     <string name="translation_microsoft_help">Azure Translator tôn trọng quyền riêng tư (mặc định No-Trace — văn bản của bạn không bao giờ được lưu hay dùng để huấn luyện). Gói miễn phí có 2 triệu ký tự mỗi tháng. Chỉ cần nhập khu vực với tài nguyên không phải global.</string>
     <string name="translation_microsoft_key">Khóa đăng ký</string>
     <string name="translation_microsoft_region">Khu vực (ví dụ: westeurope, để trống cho Global)</string>
     <string name="translation_microsoft_save">Lưu thông tin xác thực</string>
     <string name="translation_microsoft_saved">Đã lưu thông tin xác thực Microsoft Translator</string>
-    <string name="translation_microsoft_get_free_key">Lấy khóa Azure miễn phí →</string>
+    <string name="translation_microsoft_get_free_key">Lấy khóa Azure miễn phí</string>
 
     <string name="external_import_top_bar_title">Nhập ứng dụng đã cài</string>
     <string name="external_import_top_bar_back">Quay lại</string>
@@ -1021,8 +1021,7 @@
     <string name="apps_section_state_expanded">Đã mở rộng</string>
     <string name="apps_section_state_collapsed">Đã thu gọn</string>
     <string name="apps_compact_more_actions">Thao tác khác cho %1$s</string>
-    <string name="apps_menu_item_active">%1$s  ✓</string>
-    <string name="apps_version_update">%1$s → %2$s</string>
+    <string name="apps_version_update_cd">%1$s sang %2$s</string>
     <string name="apps_version_dated">%1$s (%2$s)</string>
     <string name="apps_variant_subtitle">%1$s  ·  %2$s</string>
     <string name="apps_section_header_cd">%1$s, %2$d, %3$s</string>
@@ -1543,7 +1542,6 @@
     <string name="reviews_sort_newest">Mới nhất</string>
     <string name="reviews_sort_highest">Điểm cao nhất</string>
     <string name="reviews_sort_lowest">Điểm thấp nhất</string>
-    <string name="reviews_filter_stars">%1$d★</string>
     <string name="reviews_hidden_notice">Một người điều hành đã ẩn nhận xét này. Chỉ bạn nhìn thấy nó và nó không được tính vào điểm đánh giá.</string>
     <string name="reviews_composer_title_new">Đánh giá ứng dụng này</string>
     <string name="reviews_composer_title_edit">Sửa nhận xét của bạn</string>

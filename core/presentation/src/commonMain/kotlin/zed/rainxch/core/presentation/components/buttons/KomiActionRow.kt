@@ -91,6 +91,7 @@ fun KomiActionRow(
                         icon = item.icon,
                         tone = if (item.variant == KomiButtonVariant.Destructive) KomiMenuTone.Danger else KomiMenuTone.Default,
                         enabled = item.enabled,
+                        checked = item.checked,
                     )
                 }.toImmutableList()
         }
