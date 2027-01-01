@@ -147,6 +147,7 @@ import zed.rainxch.details.presentation.utils.deviceTranslationTarget
 import zed.rainxch.details.presentation.utils.hasCurrentInstaller
 import zed.rainxch.details.presentation.utils.likelyWindowsZips
 import zed.rainxch.details.presentation.utils.shouldAutoTranslate
+import zed.rainxch.details.presentation.utils.starErrorResource
 import zed.rainxch.details.presentation.utils.windowsZipsIn
 import zed.rainxch.details.presentation.utils.withoutRefusedMsix
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -168,10 +169,10 @@ import zed.rainxch.githubstore.core.presentation.res.rate_limit_exceeded_signin_
 import zed.rainxch.githubstore.core.presentation.res.releases_unavailable_temporarily
 import zed.rainxch.githubstore.core.presentation.res.remove_from_library_done
 import zed.rainxch.githubstore.core.presentation.res.removed_from_favourites
-import zed.rainxch.githubstore.core.presentation.res.reviews_error_generic
 import zed.rainxch.githubstore.core.presentation.res.star_added
 import zed.rainxch.githubstore.core.presentation.res.star_removed
 import zed.rainxch.githubstore.core.presentation.res.star_sign_in_required
+import zed.rainxch.githubstore.core.presentation.res.star_update_failed
 import zed.rainxch.githubstore.core.presentation.res.translation_failed
 import zed.rainxch.githubstore.core.presentation.res.update_package_mismatch
 import zed.rainxch.githubstore.core.presentation.res.variant_first_pin_toast
@@ -2282,14 +2283,14 @@ class DetailsViewModel(
 
                     is WriteOutcome.TimedOut -> {
                         _state.update { it.copy(isStarred = previousStarred) }
-                        _events.trySend(DetailsEvent.OnMessage(getString(Res.string.reviews_error_generic)))
+                        _events.trySend(DetailsEvent.OnMessage(getString(Res.string.star_update_failed)))
                     }
 
                     is WriteOutcome.Failed -> {
                         logger.warn("Star update failed: ${outcome.error.message}")
                         _state.update { it.copy(isStarred = previousStarred) }
                         _events.trySend(
-                            DetailsEvent.OnMessage(outcome.error.toLoadErrorMessage(Res.string.reviews_error_generic)),
+                            DetailsEvent.OnMessage(outcome.error.toLoadErrorMessage(outcome.error.starErrorResource())),
                         )
                     }
                 }

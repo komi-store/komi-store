@@ -1469,6 +1469,8 @@
     <string name="star_added">Oznaczono gwiazdką</string>
     <string name="star_removed">Usunięto gwiazdkę</string>
     <string name="star_sign_in_required">Zaloguj się, aby oznaczać repozytoria gwiazdką.</string>
+    <string name="star_not_allowed">GitHub nie przyjął tej zmiany. Zaloguj się ponownie lub użyj tokena, który pozwala oznaczać repozytoria gwiazdką.</string>
+    <string name="star_update_failed">Nie udało się zaktualizować gwiazdki. Spróbuj ponownie później.</string>
 
     <!-- Repo interactions: comments -->
     <string name="repo_pages_comment_hint">Dodaj komentarz…</string>

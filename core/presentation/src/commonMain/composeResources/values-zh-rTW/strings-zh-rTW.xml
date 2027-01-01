@@ -1424,6 +1424,8 @@
     <string name="star_added">已加星</string>
     <string name="star_removed">已取消加星</string>
     <string name="star_sign_in_required">登入後即可為倉庫加星。</string>
+    <string name="star_not_allowed">GitHub 未接受此變更。請重新登入，或使用有權為倉庫加星的令牌。</string>
+    <string name="star_update_failed">無法更新加星狀態，請稍後重試。</string>
 
     <!-- Repo interactions: comments -->
     <string name="repo_pages_comment_hint">新增評論…</string>

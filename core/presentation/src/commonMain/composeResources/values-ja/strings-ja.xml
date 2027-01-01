@@ -1421,6 +1421,8 @@
     <string name="star_added">スターを付けました</string>
     <string name="star_removed">スターを解除しました</string>
     <string name="star_sign_in_required">リポジトリにスターを付けるにはサインインしてください。</string>
+    <string name="star_not_allowed">GitHub がこの変更を受け付けませんでした。再度サインインするか、リポジトリにスターを付ける権限のあるトークンを使用してください。</string>
+    <string name="star_update_failed">スターを更新できませんでした。しばらくしてからもう一度お試しください。</string>
 
     <!-- Repo interactions: comments -->
     <string name="repo_pages_comment_hint">コメントを追加…</string>
