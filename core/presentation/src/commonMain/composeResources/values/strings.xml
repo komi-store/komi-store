@@ -556,6 +556,7 @@
     <string name="auth_hint_wait">Wait a few minutes, then try again.</string>
     <string name="auth_error_denied">Authorization was denied</string>
     <string name="auth_error_browser">Couldn't open the browser</string>
+    <string name="auth_error_sign_in_expired">The sign-in took too long</string>
     <string name="auth_hint_other_method">Use a device code or a personal access token instead.</string>
 
     <!-- Read More / Show Less -->

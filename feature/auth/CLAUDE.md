@@ -32,10 +32,10 @@ feature/auth/
 3. VM saves `state` in `SavedStateHandle` and opens `auth_url` in user's browser via `BrowserHelper`. A watchdog errors out if no callback arrives in 11 minutes.
 4. User authorizes on GitHub. GitHub redirects to `https://github-store.org/auth/callback?code=...&state=...`.
 5. Worker re-validates `state`, exchanges `code` against `api.github-store.org` (backend posts to GitHub `/oauth/access_token` with the stored verifier), backend writes `(handoffId -> access_token)` to Postgres with 60s TTL.
-6. Worker redirects browser to `githubstore://auth?handoff=<handoffId>&state=<state>` (or `?error=<reason>&state=<state>`), picked up by the app via OS deep link.
+6. Worker redirects browser to `githubstore://auth?handoff=<handoffId>&state=<state>` (or `?error=<reason>`, with `&state=<state>` unless the Worker couldn't read it), picked up by the app via OS deep link.
 7. App-level `DeepLinkParser` result is published to `AuthDeepLinkBus` and the app navigates to `AuthenticationScreen`. VM calls `exchangeWebAuthHandoff(handoffId)` -> `WebAuthApi.consumeHandoff` -> POST `api.github-store.org/v1/oauth/handoff/<id>` (atomic `DELETE...RETURNING`, single-use). Token lands in `TokenStore`.
 
-Custom scheme is public: any app can fire `githubstore://auth?...`. The VM exchanges a handoff only when a web-auth session is pending and its `state` matches the one saved in step 3; server side the handoff is single-use with a 60s TTL.
+Custom scheme is public: any app can fire `githubstore://auth?...`. The VM exchanges a handoff only when a web-auth session is pending and its `state` matches the one saved in step 3; server side the handoff is single-use with a 60s TTL. An error link ends the pending sign-in only when its `state` matches too. Without a valid `state` it shows its error at most, and the real callback still signs the user in; it is ignored while a device code is shown.
 
 ## Device flow path (fallback)
 

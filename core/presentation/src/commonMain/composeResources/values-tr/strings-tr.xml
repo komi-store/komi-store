@@ -431,6 +431,7 @@
     <string name="auth_hint_wait">Birkaç dakika bekleyin, sonra tekrar deneyin.</string>
     <string name="auth_error_denied">Yetkilendirme reddedildi</string>
     <string name="auth_error_browser">Tarayıcı açılamadı</string>
+    <string name="auth_error_sign_in_expired">Giriş çok uzun sürdü</string>
     <string name="auth_hint_other_method">Bunun yerine cihaz kodu veya personal access token kullanın.</string>
 
     <!-- Read More / Show Less -->

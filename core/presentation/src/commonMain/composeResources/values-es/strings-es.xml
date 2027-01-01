@@ -404,6 +404,7 @@
     <string name="auth_hint_wait">Espera unos minutos e intenta de nuevo.</string>
     <string name="auth_error_denied">Se denegó la autorización</string>
     <string name="auth_error_browser">No se pudo abrir el navegador</string>
+    <string name="auth_error_sign_in_expired">El inicio de sesión tardó demasiado</string>
     <string name="auth_hint_other_method">Usa un código de dispositivo o un token de acceso personal en su lugar.</string>
 
     <!-- Read More / Show Less -->

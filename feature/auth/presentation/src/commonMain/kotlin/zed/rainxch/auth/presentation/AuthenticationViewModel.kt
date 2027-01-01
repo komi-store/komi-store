@@ -413,15 +413,19 @@ class AuthenticationViewModel(
             logger.debug("Ignoring web-auth error with no pending session")
             return
         }
-        if (state.isNotEmpty() && expected != state) {
+        val isOwnCallback = state == expected
+        if (!isOwnCallback && (state.isNotEmpty() || _state.value.loginState is AuthLoginState.DevicePrompt)) {
             logger.warn(
                 "Web-auth error state mismatch (ignored). " +
                     "expected=${expected.take(8)} got=${state.take(8)}",
             )
             return
         }
-        webAuthWatchdogJob?.cancel()
-        savedStateHandle.remove<String>(KEY_WEB_AUTH_STATE)
+        // Any app or web page can open an error link without a state, so the browser sign-in stays open for its real callback.
+        if (isOwnCallback) {
+            webAuthWatchdogJob?.cancel()
+            savedStateHandle.remove<String>(KEY_WEB_AUTH_STATE)
+        }
         authFreeze.releaseAsync()
         logger.warn("Web-auth flow returned error: $reason")
         _state.update {
@@ -445,7 +449,7 @@ class AuthenticationViewModel(
                 _state.update {
                     it.copy(
                         isWebAuthInFlight = false,
-                        loginState = AuthLoginState.Error(AuthError.Unknown),
+                        loginState = AuthLoginState.Error(AuthError.SignInExpired),
                     )
                 }
             }

@@ -404,6 +404,7 @@
     <string name="auth_hint_wait">Patientez quelques minutes, puis réessayez.</string>
     <string name="auth_error_denied">L'autorisation a été refusée</string>
     <string name="auth_error_browser">Impossible d'ouvrir le navigateur</string>
+    <string name="auth_error_sign_in_expired">La connexion a pris trop de temps</string>
     <string name="auth_hint_other_method">Utilisez plutôt un code appareil ou un personal access token.</string>
 
     <!-- Read More / Show Less -->

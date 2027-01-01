@@ -434,6 +434,7 @@
     <string name="auth_hint_wait">Attendi qualche minuto, poi riprova.</string>
     <string name="auth_error_denied">Autorizzazione negata</string>
     <string name="auth_error_browser">Impossibile aprire il browser</string>
+    <string name="auth_error_sign_in_expired">L'accesso ha richiesto troppo tempo</string>
     <string name="auth_hint_other_method">Usa invece un codice dispositivo o un personal access token.</string>
 
     <!-- Read More / Show Less -->

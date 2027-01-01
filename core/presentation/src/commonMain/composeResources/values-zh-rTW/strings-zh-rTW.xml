@@ -399,6 +399,7 @@
     <string name="auth_hint_wait">請等待幾分鐘後重試。</string>
     <string name="auth_error_denied">授權被拒絕</string>
     <string name="auth_error_browser">無法開啟瀏覽器</string>
+    <string name="auth_error_sign_in_expired">登入用時過長</string>
     <string name="auth_hint_other_method">請改用裝置程式碼或個人訪問令牌。</string>
 
     <!-- Read More / Show Less -->

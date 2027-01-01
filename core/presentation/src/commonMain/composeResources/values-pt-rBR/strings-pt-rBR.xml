@@ -554,6 +554,7 @@
     <string name="auth_hint_wait">Aguarde alguns minutos e tente novamente.</string>
     <string name="auth_error_denied">A autorização foi negada</string>
     <string name="auth_error_browser">Não foi possível abrir o navegador</string>
+    <string name="auth_error_sign_in_expired">O login demorou demais</string>
     <string name="auth_hint_other_method">Use um código do dispositivo ou um Personal Access Token.</string>
 
     <!-- Read More / Show Less -->

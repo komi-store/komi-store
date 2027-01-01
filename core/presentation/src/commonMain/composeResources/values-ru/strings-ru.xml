@@ -410,6 +410,7 @@
     <string name="auth_hint_wait">Подожди несколько минут и попробуй снова.</string>
     <string name="auth_error_denied">В авторизации отказано</string>
     <string name="auth_error_browser">Не удалось открыть браузер</string>
+    <string name="auth_error_sign_in_expired">Вход занял слишком много времени</string>
     <string name="auth_hint_other_method">Используй вместо этого код устройства или персональный токен доступа.</string>
 
     <!-- Read More / Show Less -->

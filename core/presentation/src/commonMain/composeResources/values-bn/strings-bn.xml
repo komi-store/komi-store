@@ -433,6 +433,7 @@
     <string name="auth_hint_wait">কয়েক মিনিট অপেক্ষা করুন, তারপর আবার চেষ্টা করুন।</string>
     <string name="auth_error_denied">অনুমোদন প্রত্যাখ্যান করা হয়েছে</string>
     <string name="auth_error_browser">ব্রাউজার খোলা যায়নি</string>
+    <string name="auth_error_sign_in_expired">সাইন ইন করতে খুব বেশি সময় লেগেছে</string>
     <string name="auth_hint_other_method">এর পরিবর্তে ডিভাইস কোড বা Personal Access Token ব্যবহার করুন।</string>
 
     <!-- Read More / Show Less -->
