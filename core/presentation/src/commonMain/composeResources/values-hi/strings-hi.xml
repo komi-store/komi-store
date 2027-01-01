@@ -431,6 +431,7 @@
     <string name="auth_hint_wait">कुछ मिनट रुकें, फिर पुनः प्रयास करें।</string>
     <string name="auth_error_denied">प्राधिकरण अस्वीकार कर दिया गया</string>
     <string name="auth_error_browser">ब्राउज़र नहीं खुल सका</string>
+    <string name="auth_error_sign_in_expired">साइन-इन में बहुत अधिक समय लगा</string>
     <string name="auth_hint_other_method">इसके बजाय डिवाइस कोड या पर्सनल एक्सेस टोकन का उपयोग करें।</string>
 
     <!-- Read More / Show Less -->

@@ -5,6 +5,7 @@ enum class AuthError {
     RateLimited,
     Denied,
     CodeExpired,
+    SignInExpired,
     BrowserUnavailable,
     Unknown,
 }

@@ -9,10 +9,13 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
@@ -24,6 +27,7 @@ import zed.rainxch.auth.domain.repository.DeviceFlowStart
 import zed.rainxch.auth.domain.repository.DevicePollResult
 import zed.rainxch.auth.domain.repository.PollOutcome
 import zed.rainxch.auth.domain.repository.WebAuthRegistration
+import zed.rainxch.auth.presentation.model.AuthError
 import zed.rainxch.auth.presentation.model.AuthLoginState
 import zed.rainxch.core.domain.helpers.BrowserHelper
 import zed.rainxch.core.domain.helpers.ClipboardHelper
@@ -182,6 +186,79 @@ class AuthenticationViewModelControlTest {
                 store.clear()
             }
         }
+    }
+
+    @Test
+    fun an_error_link_without_a_state_shows_the_error_but_the_real_callback_still_signs_in() {
+        withPendingBrowserSignIn { vm ->
+            vm.onAction(AuthenticationAction.ConsumeAuthError(reason = "invalid_state", state = ""))
+            awaitLoginState(vm) { it == AuthLoginState.Error(AuthError.SignInExpired) }
+
+            vm.onAction(AuthenticationAction.ConsumeAuthHandoff(handoffId = "handoff", state = "st"))
+            awaitLoginState(vm) { it is AuthLoginState.LoggedIn }
+        }
+    }
+
+    @Test
+    fun an_error_link_without_a_state_leaves_the_device_code_on_the_screen() {
+        withPendingBrowserSignIn(onStartDeviceFlow = { sampleDeviceStart() }) { vm ->
+            vm.onAction(AuthenticationAction.StartLogin)
+            awaitLoginState(vm) { it is AuthLoginState.DevicePrompt }
+
+            vm.onAction(AuthenticationAction.ConsumeAuthError(reason = "invalid_state", state = ""))
+            delay(30L)
+            assertIs<AuthLoginState.DevicePrompt>(vm.state.value.loginState)
+        }
+    }
+
+    @Test
+    fun a_sign_in_cancelled_on_github_says_so_and_ends() {
+        withPendingBrowserSignIn { vm ->
+            vm.onAction(AuthenticationAction.ConsumeAuthError(reason = "access_denied", state = "other"))
+            delay(30L)
+            assertIs<AuthLoginState.Pending>(vm.state.value.loginState)
+
+            vm.onAction(AuthenticationAction.ConsumeAuthError(reason = "access_denied", state = "st"))
+            awaitLoginState(vm) { it == AuthLoginState.Error(AuthError.Denied) }
+
+            vm.onAction(AuthenticationAction.ConsumeAuthHandoff(handoffId = "handoff", state = "st"))
+            delay(30L)
+            assertEquals(AuthLoginState.Error(AuthError.Denied), vm.state.value.loginState)
+        }
+    }
+
+    private fun withPendingBrowserSignIn(
+        onStartDeviceFlow: suspend () -> DeviceFlowStart = { error("unused") },
+        block: suspend (AuthenticationViewModel) -> Unit,
+    ) {
+        runBlocking {
+            val signedOutShown = CompletableDeferred<Unit>()
+            val noToken =
+                flow<String?> {
+                    emit(null)
+                    signedOutShown.complete(Unit)
+                    awaitCancellation()
+                }
+            val vm = createViewModel(FakeAuthRepository(noToken, onStartDeviceFlow), RecordingAuthFreezeController())
+            val store = attachToStore(vm)
+            val stateCollector = launch { vm.state.collect {} }
+            try {
+                withTimeout(5_000L) { signedOutShown.await() }
+                vm.onAction(AuthenticationAction.StartWebAuth)
+                withTimeout(5_000L) { vm.state.first { it.loginState is AuthLoginState.Pending && !it.isWebAuthInFlight } }
+                block(vm)
+            } finally {
+                stateCollector.cancel()
+                store.clear()
+            }
+        }
+    }
+
+    private suspend fun awaitLoginState(
+        vm: AuthenticationViewModel,
+        matches: (AuthLoginState) -> Boolean,
+    ) {
+        withTimeout(5_000L) { vm.state.first { matches(it.loginState) } }
     }
 
     private fun <VM : ViewModel> attachToStore(vm: VM): ViewModelStore {

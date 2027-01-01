@@ -26,6 +26,15 @@ class AuthErrorMapperTest {
     }
 
     @Test
+    fun oauth_callback_errors_map_to_typed_errors() {
+        assertEquals(AuthError.Denied, callbackErrorToAuthError("access_denied"))
+        assertEquals(AuthError.SignInExpired, callbackErrorToAuthError("invalid_state"))
+        assertEquals(AuthError.Unreachable, callbackErrorToAuthError("exchange_unreachable"))
+        assertEquals(AuthError.Unknown, callbackErrorToAuthError("exchange_failed"))
+        assertEquals(AuthError.Unknown, callbackErrorToAuthError("something_new"))
+    }
+
+    @Test
     fun pat_failures_map_to_pat_errors() {
         assertEquals(PatError.InvalidFormat, IllegalArgumentException("Token format not recognized").toPatError())
         assertEquals(PatError.BadCredentials, PatRejectedException(RejectedKind.BadCredentials).toPatError())

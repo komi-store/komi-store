@@ -401,6 +401,7 @@
     <string name="auth_hint_wait">数分待ってから再試行してください。</string>
     <string name="auth_error_denied">認証が拒否されました</string>
     <string name="auth_error_browser">ブラウザを開けませんでした</string>
+    <string name="auth_error_sign_in_expired">サインインに時間がかかりすぎました</string>
     <string name="auth_hint_other_method">代わりにデバイスコードまたは個人アクセストークンを使用してください。</string>
 
     <!-- Read More / Show Less -->

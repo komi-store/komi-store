@@ -428,6 +428,7 @@
     <string name="auth_hint_wait">몇 분 기다린 후 다시 시도하세요.</string>
     <string name="auth_error_denied">인증이 거부되었습니다</string>
     <string name="auth_error_browser">브라우저를 열 수 없습니다</string>
+    <string name="auth_error_sign_in_expired">로그인하는 데 시간이 너무 오래 걸렸습니다</string>
     <string name="auth_hint_other_method">대신 기기 코드나 개인 액세스 토큰을 사용하세요.</string>
 
     <!-- Read More / Show Less -->

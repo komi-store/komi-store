@@ -442,6 +442,7 @@
     <string name="auth_hint_wait">انتظر بضع دقائق، ثم حاول مرة أخرى.</string>
     <string name="auth_error_denied">تم رفض التفويض</string>
     <string name="auth_error_browser">تعذّر فتح المتصفح</string>
+    <string name="auth_error_sign_in_expired">استغرق تسجيل الدخول وقتًا طويلًا جدًا</string>
     <string name="auth_hint_other_method">استخدم رمز الجهاز أو رمز الوصول الشخصي بدلاً من ذلك.</string>
 
     <!-- Read More / Show Less -->

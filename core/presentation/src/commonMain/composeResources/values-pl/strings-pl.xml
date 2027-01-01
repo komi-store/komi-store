@@ -408,6 +408,7 @@
     <string name="auth_hint_wait">Odczekaj kilka minut i spróbuj ponownie.</string>
     <string name="auth_error_denied">Odmówiono autoryzacji</string>
     <string name="auth_error_browser">Nie udało się otworzyć przeglądarki</string>
+    <string name="auth_error_sign_in_expired">Logowanie trwało zbyt długo</string>
     <string name="auth_hint_other_method">Zamiast tego użyj kodu urządzenia lub Personal Access Token.</string>
 
     <!-- Read More / Show Less -->

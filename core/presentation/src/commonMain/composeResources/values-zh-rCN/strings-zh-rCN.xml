@@ -393,6 +393,7 @@
     <string name="auth_hint_wait">请等待几分钟后重试。</string>
     <string name="auth_error_denied">授权被拒绝</string>
     <string name="auth_error_browser">无法打开浏览器</string>
+    <string name="auth_error_sign_in_expired">登录用时过长</string>
     <string name="auth_hint_other_method">请改用设备代码或个人访问令牌。</string>
 
     <!-- Read More / Show Less -->

@@ -22,6 +22,7 @@ import org.jetbrains.compose.resources.getString
 import zed.rainxch.auth.domain.repository.AuthPath
 import zed.rainxch.auth.domain.repository.AuthenticationRepository
 import zed.rainxch.auth.domain.repository.DevicePollResult
+import zed.rainxch.auth.presentation.mapper.callbackErrorToAuthError
 import zed.rainxch.auth.presentation.mapper.toAuthError
 import zed.rainxch.auth.presentation.mapper.toPatError
 import zed.rainxch.auth.presentation.mapper.toUi
@@ -412,21 +413,25 @@ class AuthenticationViewModel(
             logger.debug("Ignoring web-auth error with no pending session")
             return
         }
-        if (expected != state) {
+        val isOwnCallback = state == expected
+        if (!isOwnCallback && (state.isNotEmpty() || _state.value.loginState is AuthLoginState.DevicePrompt)) {
             logger.warn(
                 "Web-auth error state mismatch (ignored). " +
                     "expected=${expected.take(8)} got=${state.take(8)}",
             )
             return
         }
-        webAuthWatchdogJob?.cancel()
-        savedStateHandle.remove<String>(KEY_WEB_AUTH_STATE)
+        // Any app or web page can open an error link without a state, so the browser sign-in stays open for its real callback.
+        if (isOwnCallback) {
+            webAuthWatchdogJob?.cancel()
+            savedStateHandle.remove<String>(KEY_WEB_AUTH_STATE)
+        }
         authFreeze.releaseAsync()
         logger.warn("Web-auth flow returned error: $reason")
         _state.update {
             it.copy(
                 isWebAuthInFlight = false,
-                loginState = AuthLoginState.Error(AuthError.Unknown),
+                loginState = AuthLoginState.Error(callbackErrorToAuthError(reason)),
             )
         }
     }
@@ -444,7 +449,7 @@ class AuthenticationViewModel(
                 _state.update {
                     it.copy(
                         isWebAuthInFlight = false,
-                        loginState = AuthLoginState.Error(AuthError.Unknown),
+                        loginState = AuthLoginState.Error(AuthError.SignInExpired),
                     )
                 }
             }
