@@ -384,7 +384,11 @@ class ReviewsReplaceCancelTest {
                 releaseSubmit.complete(Unit)
                 assertTrue(withTimeout(5_000L) { submitFinished.await() })
                 withTimeout(5_000L) {
-                    while (runner.isInFlight("review:submit::acme/app")) delay(10L)
+                    while (vm.state.value.mine
+                            ?.id != "rev-2"
+                    ) {
+                        delay(10L)
+                    }
                 }
                 assertEquals(1, submitCalls.get(), "Dismissing composer must not cancel or retry in-flight submit")
 
@@ -436,6 +440,80 @@ class ReviewsReplaceCancelTest {
             } finally {
                 store.clear()
                 runnerScope.cancel()
+            }
+        }
+
+    @Test
+    fun aReviewThatIsSentLaterKeepsTheDraftWrittenMeanwhile() =
+        runBlocking {
+            val submitEntered = CompletableDeferred<Unit>()
+            val releaseSubmit = CompletableDeferred<Unit>()
+            val repo =
+                StubReviewsRepository(
+                    onGetMine = {
+                        Result.success(
+                            MyReviewState(
+                                review = null,
+                                votes = emptyMap(),
+                                canReview = true,
+                                cannotReviewReason = null,
+                                canReply = false,
+                                isModerator = false,
+                            ),
+                        )
+                    },
+                    onSubmit = { draft ->
+                        submitEntered.complete(Unit)
+                        releaseSubmit.await()
+                        Result.success(
+                            Review(
+                                id = "rev-2",
+                                rating = draft.rating,
+                                text = draft.text,
+                                version = null,
+                                platform = null,
+                                appLabel = null,
+                                author = ReviewAuthor(id = 2L, login = "bob", avatarUrl = null),
+                                createdAt = null,
+                                updatedAt = null,
+                                edited = false,
+                                score = 1,
+                                hidden = false,
+                                reply = null,
+                            ),
+                        )
+                    },
+                )
+            val session =
+                object : UserSessionRepository by LoggedOutSession {
+                    override fun isUserLoggedIn(): Flow<Boolean> = MutableStateFlow(true)
+                }
+            val vm = reviewsViewModel(repo, session)
+            val store = attachToStore(vm)
+            try {
+                withTimeout(5_000L) {
+                    while (!vm.state.value.canReview || vm.state.value.isLoading) delay(10L)
+                }
+                vm.onAction(ReviewsAction.OnOpenComposer)
+                vm.onAction(ReviewsAction.OnComposerRatingChange(5))
+                vm.onAction(ReviewsAction.OnSubmitReview)
+                withTimeout(5_000L) { submitEntered.await() }
+
+                vm.onAction(ReviewsAction.OnDismissComposer)
+                vm.onAction(ReviewsAction.OnOpenComposer)
+                vm.onAction(ReviewsAction.OnComposerTextChange("One more thing"))
+                releaseSubmit.complete(Unit)
+                withTimeout(5_000L) {
+                    while (vm.state.value.mine
+                            ?.id != "rev-2"
+                    ) {
+                        delay(10L)
+                    }
+                }
+
+                assertEquals("One more thing", assertNotNull(vm.state.value.composer).text)
+            } finally {
+                store.clear()
             }
         }
 
