@@ -481,7 +481,8 @@ class ReviewsViewModel(
                         val review = outcome.value
                         mine = review
                         if (!review.hidden) adjustSummary(removed = previous?.rating, added = review.rating)
-                        _state.update { it.copy(composer = null) }
+                        // The composer can be closed and opened again while a review is on its way. That new draft stays.
+                        _state.update { st -> st.copy(composer = st.composer?.takeUnless { it.isSubmitting }) }
                         publishReviews()
                         emitMessage(if (composer.isEditing) Res.string.reviews_saved else Res.string.reviews_posted)
                     }
