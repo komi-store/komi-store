@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -29,6 +30,7 @@ import zed.rainxch.core.domain.model.appearance.AccentId
 import zed.rainxch.core.domain.model.appearance.AppPersonality
 import zed.rainxch.core.presentation.ProfileAvatarSpec
 import zed.rainxch.core.presentation.locals.applyBackgroundResidentMedia
+import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.core.presentation.personality.classic.systemWallpaperColorScheme
 import zed.rainxch.core.presentation.personality.classicPersonality
 import zed.rainxch.core.presentation.personality.mangaPersonality
@@ -39,8 +41,8 @@ import zed.rainxch.core.presentation.utils.ObserveTimeZoneChanges
 import zed.rainxch.githubstore.app.components.DatabaseNoticeDialog
 import zed.rainxch.githubstore.app.components.RateLimitDialog
 import zed.rainxch.githubstore.app.components.SessionExpiredDialog
+import zed.rainxch.githubstore.app.components.ThemeOnboardingSheet
 import zed.rainxch.githubstore.app.images.appImageLoader
-import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.githubstore.app.navigation.AppNavigation
 import zed.rainxch.githubstore.app.navigation.getCurrentScreen
 import zed.rainxch.githubstore.app.whatsnew.WhatsNewSheet
@@ -129,23 +131,25 @@ fun App(
     }
 
     val resolvedDarkTheme = mainState.isDarkTheme ?: isSystemInDarkTheme()
+    val activePersonality = mainState.onboardingPreviewPersonality ?: mainState.personality
+    val activeAccent = mainState.onboardingPreviewAccent ?: mainState.accent
 
     val personality =
-        when (mainState.personality) {
+        when (activePersonality) {
             AppPersonality.MANGA -> {
                 mangaPersonality(
                     paper = mainState.mangaPaper.toMangaPaper(),
-                    accent = mainState.accent.toMangaAccent(),
+                    accent = activeAccent.toMangaAccent(),
                 )
             }
 
             AppPersonality.CLASSIC -> {
-                val wallpaper = if (mainState.accent == AccentId.WALLPAPER) systemWallpaperColorScheme(resolvedDarkTheme) else null
-                remember(resolvedDarkTheme, mainState.isAmoledTheme, mainState.accent, wallpaper) {
+                val wallpaper = if (activeAccent == AccentId.WALLPAPER) systemWallpaperColorScheme(resolvedDarkTheme) else null
+                remember(resolvedDarkTheme, mainState.isAmoledTheme, activeAccent, wallpaper) {
                     classicPersonality(
                         dark = resolvedDarkTheme,
                         amoled = mainState.isAmoledTheme,
-                        accent = mainState.accent,
+                        accent = activeAccent,
                         wallpaper = wallpaper,
                     )
                 }
@@ -153,6 +157,23 @@ fun App(
         }
 
     LaunchedEffect(personality.colors.isDark) { onResolvedDarkTheme(personality.colors.isDark) }
+
+    // PersonalityTheme builds a new tree when the personality changes. Moving the sheet keeps it open during a preview.
+    val themeOnboardingSheet =
+        remember(mainViewModel) {
+            movableContentOf { selectedPersonality: AppPersonality, selectedAccent: AccentId ->
+                ThemeOnboardingSheet(
+                    selectedPersonality = selectedPersonality,
+                    selectedAccent = selectedAccent,
+                    onSelectPersonality = { mainViewModel.onAction(MainAction.SelectOnboardingPersonality(it)) },
+                    onSelectAccent = { mainViewModel.onAction(MainAction.SelectOnboardingAccent(it)) },
+                    onConfirm = {
+                        mainViewModel.onAction(MainAction.CompleteThemeOnboarding(selectedPersonality, selectedAccent))
+                    },
+                    onSkip = { mainViewModel.onAction(MainAction.SkipThemeOnboarding) },
+                )
+            }
+        }
 
     PersonalityTheme(personality, languageTag = mainState.appLanguageTag) {
         AppNavigation(
@@ -197,11 +218,15 @@ fun App(
         }
 
         val pendingEntry by whatsNewViewModel.pendingEntry.collectAsStateWithLifecycle()
+        val canShowSheet =
+            currentScreen is GithubStoreGraph.ExploreScreen && !mainState.showRateLimitDialog && mainState.databaseNotice == null
+
+        if (canShowSheet && mainState.showThemeOnboarding) {
+            themeOnboardingSheet(activePersonality, activeAccent)
+        }
 
         pendingEntry?.let { entryToShow ->
-            val onHomeScreen = currentScreen is GithubStoreGraph.ExploreScreen
-
-            if (onHomeScreen && !mainState.showRateLimitDialog && mainState.databaseNotice == null) {
+            if (canShowSheet && !mainState.showThemeOnboarding) {
                 val hasHistory by whatsNewViewModel.hasHistory.collectAsStateWithLifecycle()
 
                 WhatsNewSheet(

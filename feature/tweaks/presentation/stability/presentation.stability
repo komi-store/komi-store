@@ -165,11 +165,11 @@ public fun zed.rainxch.tweaks.presentation.components.appearance.AppearanceHeadl
     - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
-private fun zed.rainxch.tweaks.presentation.components.appearance.HeadlineLabel(latin: kotlin.String, slot: zed.rainxch.tweaks.presentation.components.shell.TweaksDecorSlot, modifier: androidx.compose.ui.Modifier): kotlin.Unit
+private fun zed.rainxch.tweaks.presentation.components.appearance.HeadlineLabel(label: kotlin.String, slot: zed.rainxch.tweaks.presentation.components.shell.TweaksDecorSlot, modifier: androidx.compose.ui.Modifier): kotlin.Unit
   skippable: true
   restartable: true
   params:
-    - latin: STABLE (String is immutable)
+    - label: STABLE (String is immutable)
     - slot: STABLE (class with no mutable properties)
     - modifier: STABLE (marked @Stable or @Immutable)
 

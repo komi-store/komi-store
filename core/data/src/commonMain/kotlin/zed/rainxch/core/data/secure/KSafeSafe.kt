@@ -2,6 +2,7 @@ package zed.rainxch.core.data.secure
 
 import co.touchlab.kermit.Logger
 import eu.anifantakis.lib.ksafe.KSafe
+import eu.anifantakis.lib.ksafe.KSafeWriteMode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -46,9 +47,10 @@ inline fun <reified T> KSafe.safeGetFlow(
 suspend inline fun <reified T> KSafe.safePut(
     key: String,
     value: T,
+    mode: KSafeWriteMode = defaultWriteMode,
 ): Boolean =
     try {
-        put(key, value)
+        put(key, value, mode)
         true
     } catch (ce: CancellationException) {
         throw ce

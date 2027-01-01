@@ -1375,6 +1375,10 @@
     <string name="profile_section_account">Konto</string>
     <string name="appearance_section_mode">Tryb</string>
     <string name="appearance_section_display">Wyświetlanie</string>
+    <string name="tweaks_personality_label">Styl</string>
+    <string name="tweaks_personality_manga_caption">Komiksowe kadry rysowane tuszem</string>
+    <string name="tweaks_personality_classic_caption">Przejrzysty Material 3</string>
+    <string name="tweaks_accent_label">Kolor akcentu</string>
     <string name="tweaks_accent_crimson">Karmazyn</string>
     <string name="tweaks_accent_cobalt">Kobalt</string>
     <string name="tweaks_accent_sun">Słońce</string>
@@ -1398,6 +1402,9 @@
     <string name="interval_monthly">Co 30 dni</string>
 
     <!-- Onboarding -->
+    <string name="onboarding_theme_title">Wybierz wygląd</string>
+    <string name="onboarding_theme_subtitle">Wybierz styl interfejsu na początek. Dotknij karty, aby zobaczyć podgląd na żywo.</string>
+    <string name="onboarding_theme_hint">Styl i kolor akcentu możesz później zmienić w Ustawieniach.</string>
     <string name="onboarding_palette_title">Wybierz swoją paletę</string>
     <string name="onboarding_palette_subtitle">Cztery palety × Jasny, Ciemny, AMOLED, Systemowy.</string>
     <string name="onboarding_signin_subtitle">Gwiazdki, profil i wyższe limity zapytań. Opcjonalne — pomiń, aby przeglądać anonimowo.</string>

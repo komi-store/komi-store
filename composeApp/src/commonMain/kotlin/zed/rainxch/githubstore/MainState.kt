@@ -22,5 +22,8 @@ data class MainState(
     val appLanguageTag: String? = null,
     val signedInAvatarUrl: String? = null,
     val isAppearanceLoaded: Boolean = false,
+    val showThemeOnboarding: Boolean = false,
+    val onboardingPreviewPersonality: AppPersonality? = null,
+    val onboardingPreviewAccent: AccentId? = null,
     val databaseNotice: DatabaseRecoverySource.Notice? = null,
 )

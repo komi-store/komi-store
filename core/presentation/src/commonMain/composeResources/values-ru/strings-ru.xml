@@ -1375,6 +1375,10 @@
     <string name="profile_section_account">Аккаунт</string>
     <string name="appearance_section_mode">Режим</string>
     <string name="appearance_section_display">Отображение</string>
+    <string name="tweaks_personality_label">Стиль</string>
+    <string name="tweaks_personality_manga_caption">Комикс, нарисованный тушью</string>
+    <string name="tweaks_personality_classic_caption">Лаконичный Material 3</string>
+    <string name="tweaks_accent_label">Акцентный цвет</string>
     <string name="tweaks_accent_crimson">Багровый</string>
     <string name="tweaks_accent_cobalt">Кобальт</string>
     <string name="tweaks_accent_sun">Солнце</string>
@@ -1398,6 +1402,9 @@
     <string name="interval_monthly">Каждые 30 дней</string>
 
     <!-- Onboarding -->
+    <string name="onboarding_theme_title">Выбери оформление</string>
+    <string name="onboarding_theme_subtitle">Выбери стиль интерфейса для начала. Нажми на карточку, чтобы сразу его увидеть.</string>
+    <string name="onboarding_theme_hint">Стиль и акцентный цвет можно изменить позже в Настройках.</string>
     <string name="onboarding_palette_title">Выбери палитру</string>
     <string name="onboarding_palette_subtitle">Четыре палитры × Светлая, Тёмная, AMOLED, Системная.</string>
     <string name="onboarding_signin_subtitle">Звёзды, профиль и более высокий лимит запросов. Необязательно — пропусти, чтобы просматривать анонимно.</string>

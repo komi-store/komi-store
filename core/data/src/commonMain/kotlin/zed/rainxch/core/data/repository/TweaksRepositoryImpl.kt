@@ -51,6 +51,7 @@ class TweaksRepositoryImpl(
 ) : TweaksRepository {
     private val migrationGate =
         KSafeMigrationGate {
+            prepareThemeOnboarding(ksafe, legacyDataStore)
             migrateDataStoreToKSafe(
                 legacy = legacyDataStore,
                 ksafe = ksafe,
@@ -112,6 +113,13 @@ class TweaksRepositoryImpl(
     override suspend fun setPersonality(personality: AppPersonality) {
         migrationGate.await()
         ksafe.safePut(K_PERSONALITY, personality.name)
+    }
+
+    override fun getThemeOnboardingCompleted(): Flow<Boolean> = gatedGetFlow(K_THEME_ONBOARDING_COMPLETED, true)
+
+    override suspend fun setThemeOnboardingCompleted(completed: Boolean) {
+        migrationGate.await()
+        ksafe.safePut(K_THEME_ONBOARDING_COMPLETED, completed, KSafeWriteMode.Plain)
     }
 
     override fun getAccentId(): Flow<AccentId> = gatedGetFlow(K_ACCENT, "").map { AccentId.fromName(it.ifEmpty { null }) }
@@ -714,15 +722,15 @@ class TweaksRepositoryImpl(
 
     companion object {
         private const val DEFAULT_UPDATE_CHECK_INTERVAL_HOURS = 12L
-        private const val MIGRATION_MARKER = "__migrated_from_datastore_v1__"
+        internal const val MIGRATION_MARKER = "__migrated_from_datastore_v1__"
 
         private const val K_DOWNLOAD_DIRECTORY = "custom_download_directory"
         private const val K_DETAILS_SEED_COLORS = "details_seed_colors"
-        private const val K_THEME = "app_theme"
+        internal const val K_THEME = "app_theme"
         private const val K_AMOLED = "amoled_theme"
         private const val K_IS_DARK = "is_dark_theme"
         private const val K_FONT = "font_theme"
-        private const val K_PERSONALITY = "app_personality"
+        internal const val K_PERSONALITY = "app_personality"
         private const val K_ACCENT = "app_accent"
         private const val K_DISCOVERY_PLATFORMS = "discovery_platforms"
         private const val K_AUTO_DETECT_CLIPBOARD = "auto_detect_clipboard_links"
@@ -758,7 +766,7 @@ class TweaksRepositoryImpl(
         private const val K_DETAIL_AUTO_LOAD_SECTIONS = "detail_auto_load_sections"
         private const val K_REPO_GRID_LAYOUT = "repo_grid_layout"
         private const val K_BATTERY_OPT_PROMPT_DISMISSED = "battery_opt_prompt_dismissed"
-        private const val K_LAST_SEEN_WHATS_NEW_VERSION_CODE = "last_seen_whats_new_version_code"
+        internal const val K_LAST_SEEN_WHATS_NEW_VERSION_CODE = "last_seen_whats_new_version_code"
         private const val K_MANGA_PAPER = "manga_paper"
         private const val K_ANNOUNCEMENTS_DISMISSED_IDS = "announcements_dismissed_ids"
         private const val K_ANNOUNCEMENTS_ACKNOWLEDGED_IDS = "announcements_acknowledged_ids"
@@ -778,6 +786,7 @@ class TweaksRepositoryImpl(
         private const val K_CUSTOM_DOWNLOAD_DIRECTORY = "live_download_directory"
         private const val K_CONTENT_WIDTH = "content_width"
         private const val K_CUSTOM_FORGE_HOSTS = "custom_forge_hosts"
+        internal const val K_THEME_ONBOARDING_COMPLETED = "theme_onboarding_completed"
         private const val K_MAX_CONCURRENT_REQUESTS = "max_concurrent_requests"
     }
 }

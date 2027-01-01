@@ -1201,6 +1201,10 @@
     <string name="paper_night">Night</string>
     <string name="paper_nord">Nord</string>
     <string name="appearance_section_display">Display</string>
+    <string name="tweaks_personality_label">Personality</string>
+    <string name="tweaks_personality_manga_caption">Inked comic panels</string>
+    <string name="tweaks_personality_classic_caption">Clean Material 3</string>
+    <string name="tweaks_accent_label">Accent</string>
     <string name="tweaks_accent_crimson">Crimson</string>
     <string name="tweaks_accent_cobalt">Cobalt</string>
     <string name="tweaks_accent_sun">Sun</string>
@@ -1467,6 +1471,9 @@
     <string name="tweaks_licenses_intro_body">Tap any entry to open its project page.</string>
 
     <!-- Onboarding -->
+    <string name="onboarding_theme_title">Choose your look</string>
+    <string name="onboarding_theme_subtitle">Pick a UI style to start with. Tap a card to preview it live.</string>
+    <string name="onboarding_theme_hint">You can change the style and accent later in Tweaks.</string>
     <string name="onboarding_palette_title">Pick your palette</string>
     <string name="onboarding_palette_subtitle">Four palettes × Light, Dark, AMOLED, System.</string>
     <string name="onboarding_signin_subtitle">Stars, profile, and rate-limit headroom. Optional — skip to browse anonymously.</string>

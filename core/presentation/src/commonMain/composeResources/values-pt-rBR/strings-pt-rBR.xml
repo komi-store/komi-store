@@ -1198,6 +1198,10 @@
     <string name="paper_night">Noite</string>
     <string name="paper_nord">Nord</string>
     <string name="appearance_section_display">Tela</string>
+    <string name="tweaks_personality_label">Estilo</string>
+    <string name="tweaks_personality_manga_caption">Quadros de HQ a nanquim</string>
+    <string name="tweaks_personality_classic_caption">Material 3 limpo</string>
+    <string name="tweaks_accent_label">Cor de destaque</string>
     <string name="tweaks_accent_crimson">Carmesim</string>
     <string name="tweaks_accent_cobalt">Cobalto</string>
     <string name="tweaks_accent_sun">Sol</string>
@@ -1464,6 +1468,9 @@
     <string name="tweaks_licenses_intro_body">Toque em um item para abrir a página do projeto.</string>
 
     <!-- Onboarding -->
+    <string name="onboarding_theme_title">Escolha seu visual</string>
+    <string name="onboarding_theme_subtitle">Escolha um estilo de interface para começar. Toque em um cartão para ver a prévia na hora.</string>
+    <string name="onboarding_theme_hint">Você pode mudar o estilo e a cor de destaque depois em Ajustes.</string>
     <string name="onboarding_palette_title">Escolha sua paleta</string>
     <string name="onboarding_palette_subtitle">Quatro paletas × Claro, Escuro, AMOLED, Sistema.</string>
     <string name="onboarding_signin_subtitle">Estrelas, perfil e mais folga no limite de requisições. Opcional — pule para navegar anonimamente.</string>

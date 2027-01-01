@@ -38,6 +38,9 @@ class MainViewModel(
     private val _state = MutableStateFlow(MainState())
     val state = _state.asStateFlow()
 
+    // The store reports an answer only after its last write, and the sheet must not come back before that.
+    private var isThemeOnboardingAnswered = false
+
     init {
         viewModelScope.launch(Dispatchers.IO + RequestResidencyElement(RequestResidency.BackgroundResident)) {
             try {
@@ -116,6 +119,8 @@ class MainViewModel(
                     Appearance(personality, accent, paper, amoled, isDark)
                 }.combine(tweaksRepository.getAppLanguage()) { appearance, appLanguageTag ->
                     appearance.copy(appLanguageTag = appLanguageTag)
+                }.combine(tweaksRepository.getThemeOnboardingCompleted()) { appearance, onboardingCompleted ->
+                    appearance.copy(showThemeOnboarding = !onboardingCompleted && !isThemeOnboardingAnswered)
                 }.collect { snapshot ->
                     localizationManager.setActiveLanguageTag(snapshot.appLanguageTag)
                     _state.update { it.withAppearance(snapshot).copy(isAppearanceLoaded = true) }
@@ -181,6 +186,44 @@ class MainViewModel(
                 _state.update { it.copy(showSessionExpiredDialog = false) }
             }
 
+            is MainAction.SelectOnboardingPersonality -> {
+                _state.update { it.copy(onboardingPreviewPersonality = action.personality) }
+            }
+
+            is MainAction.SelectOnboardingAccent -> {
+                _state.update { it.copy(onboardingPreviewAccent = action.accent) }
+            }
+
+            is MainAction.CompleteThemeOnboarding -> {
+                isThemeOnboardingAnswered = true
+                _state.update {
+                    it.copy(
+                        showThemeOnboarding = false,
+                        onboardingPreviewPersonality = action.personality,
+                        onboardingPreviewAccent = action.accent,
+                    )
+                }
+                viewModelScope.launch {
+                    tweaksRepository.setPersonality(action.personality)
+                    tweaksRepository.setAccentId(action.accent)
+                    tweaksRepository.setThemeOnboardingCompleted(true)
+                }
+            }
+
+            MainAction.SkipThemeOnboarding -> {
+                isThemeOnboardingAnswered = true
+                _state.update {
+                    it.copy(
+                        showThemeOnboarding = false,
+                        onboardingPreviewPersonality = null,
+                        onboardingPreviewAccent = null,
+                    )
+                }
+                viewModelScope.launch {
+                    tweaksRepository.setThemeOnboardingCompleted(true)
+                }
+            }
+
             MainAction.DismissDatabaseNotice -> {
                 val _ = databaseRecoverySource.consumeRecoveryNotice()
             }
@@ -195,6 +238,7 @@ private data class Appearance(
     val isAmoledTheme: Boolean,
     val isDarkTheme: Boolean?,
     val appLanguageTag: String? = null,
+    val showThemeOnboarding: Boolean = false,
 )
 
 private fun MainState.withAppearance(snapshot: Appearance): MainState =
@@ -205,4 +249,8 @@ private fun MainState.withAppearance(snapshot: Appearance): MainState =
         isAmoledTheme = snapshot.isAmoledTheme,
         isDarkTheme = snapshot.isDarkTheme,
         appLanguageTag = snapshot.appLanguageTag,
+        showThemeOnboarding = snapshot.showThemeOnboarding,
+        // A saved choice arrives one value at a time, so each preview stays until the stored value changes.
+        onboardingPreviewPersonality = onboardingPreviewPersonality.takeIf { snapshot.personality == personality },
+        onboardingPreviewAccent = onboardingPreviewAccent.takeIf { snapshot.accent == accent },
     )

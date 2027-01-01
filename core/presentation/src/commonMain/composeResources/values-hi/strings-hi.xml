@@ -1376,6 +1376,10 @@
     <string name="profile_section_account">अकाउंट</string>
     <string name="appearance_section_mode">मोड</string>
     <string name="appearance_section_display">डिस्प्ले</string>
+    <string name="tweaks_personality_label">स्टाइल</string>
+    <string name="tweaks_personality_manga_caption">स्याही से बने कॉमिक पैनल</string>
+    <string name="tweaks_personality_classic_caption">साफ़-सुथरा Material 3</string>
+    <string name="tweaks_accent_label">एक्सेंट रंग</string>
     <string name="tweaks_accent_crimson">किरमिजी</string>
     <string name="tweaks_accent_cobalt">कोबाल्ट</string>
     <string name="tweaks_accent_sun">सूर्य</string>
@@ -1399,6 +1403,9 @@
     <string name="interval_monthly">हर 30 दिन</string>
 
     <!-- Onboarding -->
+    <string name="onboarding_theme_title">अपना लुक चुनें</string>
+    <string name="onboarding_theme_subtitle">शुरुआत के लिए एक UI स्टाइल चुनें। लाइव झलक देखने के लिए किसी कार्ड पर टैप करें।</string>
+    <string name="onboarding_theme_hint">स्टाइल और एक्सेंट रंग बाद में ट्वीक्स में बदल सकते हैं।</string>
     <string name="onboarding_palette_title">अपना पैलेट चुनें</string>
     <string name="onboarding_palette_subtitle">चार पैलेट × हल्का, डार्क, AMOLED, सिस्टम।</string>
     <string name="onboarding_signin_subtitle">स्टार्स, प्रोफ़ाइल और ज़्यादा रेट-लिमिट हेडरूम। वैकल्पिक — गुमनाम रूप से ब्राउज़ करने के लिए छोड़ें।</string>

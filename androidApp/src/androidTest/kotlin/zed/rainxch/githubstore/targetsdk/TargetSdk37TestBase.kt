@@ -7,8 +7,12 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.test.core.app.ApplicationProvider
+import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Before
+import org.koin.core.context.GlobalContext
+import zed.rainxch.core.domain.model.appearance.AppPersonality
+import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.presentation.testing.KomiTestTags
 
 abstract class TargetSdk37TestBase {
@@ -22,6 +26,15 @@ abstract class TargetSdk37TestBase {
             "activates once the app targets SDK 37",
             context.applicationInfo.targetSdkVersion >= 37,
         )
+    }
+
+    // A new install starts in Classic and asks for a look, and the top bar and bottom bar exist only in Manga.
+    protected fun switchToManga() {
+        runBlocking {
+            val tweaks = GlobalContext.get().get<TweaksRepository>()
+            tweaks.setPersonality(AppPersonality.MANGA)
+            tweaks.setThemeOnboardingCompleted(true)
+        }
     }
 
     protected fun ComposeTestRule.waitForTag(

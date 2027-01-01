@@ -1310,6 +1310,10 @@
     <string name="profile_section_account">账户</string>
     <string name="appearance_section_mode">模式</string>
     <string name="appearance_section_display">显示</string>
+    <string name="tweaks_personality_label">风格</string>
+    <string name="tweaks_personality_manga_caption">墨线漫画分格</string>
+    <string name="tweaks_personality_classic_caption">简洁的 Material 3</string>
+    <string name="tweaks_accent_label">强调色</string>
     <string name="tweaks_accent_crimson">绯红</string>
     <string name="tweaks_accent_cobalt">钴蓝</string>
     <string name="tweaks_accent_sun">暖阳</string>
@@ -1333,6 +1337,9 @@
     <string name="interval_monthly">每 30 天</string>
 
     <!-- Onboarding -->
+    <string name="onboarding_theme_title">选择你的外观</string>
+    <string name="onboarding_theme_subtitle">选择一种界面风格作为开始，点按卡片即可实时预览。</string>
+    <string name="onboarding_theme_hint">你随时可以在“设置”中更改风格和强调色。</string>
     <string name="onboarding_palette_title">选择你的配色</string>
     <string name="onboarding_palette_subtitle">四种配色 × 浅色、深色、AMOLED、跟随系统。</string>
     <string name="onboarding_signin_subtitle">星标、个人资料，以及更高的请求限额。可选，跳过即可匿名浏览。</string>

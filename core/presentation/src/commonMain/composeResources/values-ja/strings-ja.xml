@@ -1327,6 +1327,10 @@
     <string name="profile_section_account">アカウント</string>
     <string name="appearance_section_mode">モード</string>
     <string name="appearance_section_display">表示</string>
+    <string name="tweaks_personality_label">スタイル</string>
+    <string name="tweaks_personality_manga_caption">インクで描いた漫画のコマ</string>
+    <string name="tweaks_personality_classic_caption">すっきりした Material 3</string>
+    <string name="tweaks_accent_label">アクセントカラー</string>
     <string name="tweaks_accent_crimson">クリムゾン</string>
     <string name="tweaks_accent_cobalt">コバルト</string>
     <string name="tweaks_accent_sun">サン</string>
@@ -1350,6 +1354,9 @@
     <string name="interval_monthly">30 日ごと</string>
 
     <!-- Onboarding -->
+    <string name="onboarding_theme_title">外観を選択</string>
+    <string name="onboarding_theme_subtitle">最初に使う UI スタイルを選んでください。カードをタップするとその場でプレビューできます。</string>
+    <string name="onboarding_theme_hint">スタイルとアクセントカラーは、あとから「調整」で変更できます。</string>
     <string name="onboarding_palette_title">パレットを選択</string>
     <string name="onboarding_palette_subtitle">4 つのパレット × ライト、ダーク、AMOLED、システム。</string>
     <string name="onboarding_signin_subtitle">スター、プロフィール、レート制限の余裕。任意です — スキップして匿名で閲覧できます。</string>
