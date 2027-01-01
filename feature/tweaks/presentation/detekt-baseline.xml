@@ -7,6 +7,7 @@
     <ID>CyclomaticComplexMethod:HostTokensRoot.kt$@Composable private fun AddTokenDialog( state: HostTokensState, replacingExisting: HostToken?, onAction: (HostTokensAction) -&gt; Unit, )</ID>
     <ID>CyclomaticComplexMethod:HostTokensRoot.kt$@Composable private fun TokenRow( token: HostToken, isValidating: Boolean, validation: ValidationLine?, onValidate: () -&gt; Unit, onDelete: () -&gt; Unit, onReplace: () -&gt; Unit, onEditLabel: () -&gt; Unit, onOpenManagePage: (ForgeKind) -&gt; Unit, last: Boolean, )</ID>
     <ID>CyclomaticComplexMethod:HostTokensViewModel.kt$HostTokensViewModel$fun onAction(action: HostTokensAction)</ID>
+    <ID>CyclomaticComplexMethod:MirrorPickerRoot.kt$@Composable fun MirrorPickerRoot( onNavigateBack: () -&gt; Unit, onOpenConnectivitySettings: (() -&gt; Unit)? = null, viewModel: MirrorPickerViewModel = koinViewModel(), )</ID>
     <ID>CyclomaticComplexMethod:PasteProxyUrlSheet.kt$fun parseProxyUrl(raw: String): PastedProxy?</ID>
     <ID>CyclomaticComplexMethod:TweaksKicker.kt$private fun mangaKicker(slot: TweaksDecorSlot): String</ID>
     <ID>CyclomaticComplexMethod:TweaksRoot.kt$@Composable fun TweaksRoot( onNavigateBack: () -&gt; Unit, onNavigateToHostTokens: () -&gt; Unit, onNavigateToMirrorPicker: () -&gt; Unit, onNavigateToSkippedUpdates: () -&gt; Unit, onNavigateToHiddenRepositories: () -&gt; Unit, viewModel: TweaksViewModel = koinViewModel(), )</ID>

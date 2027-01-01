@@ -32,18 +32,18 @@ feature/auth/
 3. VM saves `state` in `SavedStateHandle` and opens `auth_url` in user's browser via `BrowserHelper`. A watchdog errors out if no callback arrives in 11 minutes.
 4. User authorizes on GitHub. GitHub redirects to `https://github-store.org/auth/callback?code=...&state=...`.
 5. Worker re-validates `state`, exchanges `code` against `api.github-store.org` (backend posts to GitHub `/oauth/access_token` with the stored verifier), backend writes `(handoffId -> access_token)` to Postgres with 60s TTL.
-6. Worker redirects browser to `githubstore://auth?handoff=<handoffId>&state=<state>` (or `?error=<reason>&state=<state>`), picked up by the app via OS deep link.
+6. Worker redirects browser to `githubstore://auth?handoff=<handoffId>&state=<state>` (or `?error=<reason>`, with `&state=<state>` unless the Worker couldn't read it), picked up by the app via OS deep link.
 7. App-level `DeepLinkParser` result is published to `AuthDeepLinkBus` and the app navigates to `AuthenticationScreen`. VM calls `exchangeWebAuthHandoff(handoffId)` -> `WebAuthApi.consumeHandoff` -> POST `api.github-store.org/v1/oauth/handoff/<id>` (atomic `DELETE...RETURNING`, single-use). Token lands in `TokenStore`.
 
-Custom scheme is public: any app can fire `githubstore://auth?...`. The VM exchanges a handoff only when a web-auth session is pending and its `state` matches the one saved in step 3; server side the handoff is single-use with a 60s TTL.
+Custom scheme is public: any app can fire `githubstore://auth?...`. The VM exchanges a handoff only when a web-auth session is pending and its `state` matches the one saved in step 3; server side the handoff is single-use with a 60s TTL. An error link ends the pending sign-in only when its `state` matches too. Without a valid `state` it shows its error at most, and the real callback still signs the user in; it is ignored while a device code is shown.
 
 ## Device flow path (fallback)
 
 User picks it ("Use device code instead") when the web flow can't complete (browser unreachable, deep link not registered).
 
 - Primary sub-path: backend proxy `/v1/auth/device/start` + `/poll` on `api.github-store.org` for networks throttling `github.com` (China, corporate filters).
-- Each session picks one `AuthPath` (`Backend` | `Direct`), persists in `SavedStateHandle`. Start falls back to `Direct` on infra errors (timeout / connect failure / backend 5xx / network-error text) or a backend 429; a poll escalates `Backend -> Direct` only on infra errors. Other HTTP 4xx and GitHub negative 200-bodies (`authorization_pending`, `slow_down`, `access_denied`, `expired_token`, `bad_verification_code`) are real answers and never trigger fallback.
-- Backend rate limits hard: 10 starts/hr, 200 polls/hr per IP. `GitHubAuthApi.http` (also used by `WebAuthApi`) has `HttpRequestRetry` with 2 retries on 5xx / exceptions. Only `startDeviceFlowDirect` adds `withRetry(maxAttempts = 3)` on top; don't add more retry loops.
+- Each session picks one `AuthPath` (`Backend` | `Direct`), persists in `SavedStateHandle`. Start falls back to `Direct` on infra errors (timeout / connect failure / backend 5xx / network-error text) or a backend 429; a poll tries `Direct` when the backend can't be reached and stays there if GitHub answers. When neither answers, the poll counts as still pending, so polling goes on until the code expires. Other HTTP 4xx and GitHub negative 200-bodies (`authorization_pending`, `slow_down`, `access_denied`, `expired_token`, `bad_verification_code`) are real answers and never trigger fallback.
+- Backend rate limits hard: 10 starts/hr, 200 polls/hr per IP. The HTTP clients don't retry on their own; the next poll is the retry, so don't add retry loops.
 - Backend responses carry `X-Request-ID`; `GitHubAuthApi` embeds it in error messages via `asRequestIdTag()` for cross-log correlation.
 
 ## PAT path (last resort)
@@ -60,4 +60,4 @@ User picks it ("Use device code instead") when the web flow can't complete (brow
 - `GitHubAuthApi` and `WebAuthApi` are Koin singles. Their clients come from `createPlatformHttpClient` with the `ProxyScope.DISCOVERY` proxy ("Search & metadata" in Tweaks) and are rebuilt when it changes, so every sign-in path follows the user's proxy.
 - `GITHUB_CLIENT_ID` in `local.properties` for builds; must match the OAuth App registered on the backend and used by the Worker.
 - Endpoints: `WEB_ORIGIN = https://github-store.org`, `BACKEND_ORIGIN = https://api.github-store.org`. Constants in `core/data/network/BackendEndpoints.kt`.
-- Android deep-link filters in `androidApp/src/main/AndroidManifest.xml`: scheme `githubstore`, hosts `auth`, `callback`, `repo`, `apps`. Desktop registers the protocol via `DesktopDeepLink` on Win/Linux (macOS uses the bundle Info.plist `CFBundleURLTypes`).
+- Android deep-link filters in `androidApp/src/main/AndroidManifest.xml`: scheme `githubstore`, hosts `auth`, `callback`, `repo`, `apps`; `market://details` without `BROWSABLE`, so only launchers and apps can send it, not web pages. Desktop registers the protocol via `DesktopDeepLink` on Win/Linux (macOS uses the bundle Info.plist `CFBundleURLTypes`).

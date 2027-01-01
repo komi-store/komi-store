@@ -5,6 +5,7 @@ import org.gradle.api.Project
 import org.gradle.kotlin.dsl.configure
 import zed.rainxch.githubstore.convention.libs
 import zed.rainxch.githubstore.convention.pathToPackageName
+import java.io.StringReader
 import java.util.Properties
 
 class BuildKonfigConventionPlugin : Plugin<Project> {
@@ -18,10 +19,16 @@ class BuildKonfigConventionPlugin : Plugin<Project> {
                 packageName.set(target.pathToPackageName())
 
                 defaultConfigs {
+                    val localPropsText =
+                        providers
+                            .fileContents(rootProject.layout.projectDirectory.file("local.properties"))
+                            .asText
+                            .orNull
                     val localProps =
                         Properties().apply {
-                            val file = rootProject.file("local.properties")
-                            if (file.exists()) file.inputStream().use { this.load(it) }
+                            if (localPropsText != null) {
+                                StringReader(localPropsText).use(::load)
+                            }
                         }
 
                     val githubClientId =

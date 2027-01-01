@@ -1,8 +1,11 @@
 package zed.rainxch.core.data.services.root
 
 import android.content.Context
+import android.os.Process
+import androidx.core.content.edit
 import co.touchlab.kermit.Logger
 import com.topjohnwu.superuser.Shell
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -10,13 +13,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import zed.rainxch.core.data.services.installer.userIdForUid
 import zed.rainxch.core.data.services.root.model.RootStatus
 import java.io.File
 
-class RootServiceManager(
+open class RootServiceManager(
     private val context: Context,
     private val scope: CoroutineScope,
 ) {
+    private val userId = userIdForUid(Process.myUid())
+
     private val prefs by lazy {
         context.getSharedPreferences(ROOT_PREFS, Context.MODE_PRIVATE)
     }
@@ -25,7 +32,7 @@ class RootServiceManager(
 
     private fun rememberGranted(granted: Boolean) {
         if (prefs.getBoolean(KEY_GRANTED_BEFORE, false) != granted) {
-            prefs.edit().putBoolean(KEY_GRANTED_BEFORE, granted).apply()
+            prefs.edit { putBoolean(KEY_GRANTED_BEFORE, granted) }
         }
     }
 
@@ -45,34 +52,54 @@ class RootServiceManager(
         scope.launch(Dispatchers.IO) { refreshStatusBlocking() }
     }
 
+    open suspend fun awaitReady(timeoutMs: Long = DEFAULT_READY_TIMEOUT_MS): Boolean {
+        configureDefaultShell()
+        val refreshed = CompletableDeferred<Unit>()
+        val job =
+            scope.launch(Dispatchers.IO) {
+                try {
+                    refreshStatusBlocking()
+                } finally {
+                    refreshed.complete(Unit)
+                }
+            }
+        job.invokeOnCompletion { refreshed.complete(Unit) }
+        val ready =
+            withTimeoutOrNull(timeoutMs) {
+                refreshed.await()
+                _status.value == RootStatus.READY
+            }
+        return ready ?: (_status.value == RootStatus.READY)
+    }
+
     fun requestPermission() {
         configureDefaultShell()
         scope.launch(Dispatchers.IO) {
-            Logger.d(TAG) { "requestPermission() — forcing main shell creation" }
+            Logger.d(tag = TAG) { "requestPermission() - forcing main shell creation" }
             try {
                 val shell = Shell.getShell()
-                Logger.d(TAG) { "requestPermission() — shell rootStatus=${shell.status}" }
+                Logger.d(tag = TAG) { "requestPermission() - shell rootStatus=${shell.status}" }
             } catch (e: Exception) {
-                Logger.w(TAG) { "requestPermission() — getShell failed: ${e.javaClass.simpleName}: ${e.message}" }
+                Logger.w(tag = TAG) { "requestPermission() - getShell failed: ${e.javaClass.simpleName}: ${e.message}" }
             }
             refreshStatusBlocking()
         }
     }
 
-    suspend fun installPackage(
+    open suspend fun installPackage(
         apkFile: File,
         installerPackageName: String?,
     ): Int? =
         withContext(Dispatchers.IO) {
             configureDefaultShell()
             if (!isRootGranted()) {
-                Logger.w(TAG) { "installPackage() — root not granted, aborting" }
+                Logger.w(tag = TAG) { "installPackage() - root not granted, aborting" }
                 return@withContext null
             }
             val safeInstaller = installerPackageName?.takeIf { it.isNotBlank() }
             if (safeInstaller != null && !PACKAGE_NAME_PATTERN.matches(safeInstaller)) {
-                Logger.w(TAG) {
-                    "installPackage() — rejecting non-conformant installerPackageName='$safeInstaller'"
+                Logger.w(tag = TAG) {
+                    "installPackage() - rejecting non-conformant installerPackageName='$safeInstaller'"
                 }
                 return@withContext STATUS_FAILURE
             }
@@ -84,8 +111,8 @@ class RootServiceManager(
             try {
                 val copyRes = Shell.cmd("cp $srcPath $tmpPathQuoted && chmod 644 $tmpPathQuoted").exec()
                 if (!copyRes.isSuccess) {
-                    Logger.e(TAG) {
-                        "installPackage() — staging copy failed: exit=${copyRes.code} out='${copyRes.out.joinToString(
+                    Logger.e(tag = TAG) {
+                        "installPackage() - staging copy failed: exit=${copyRes.code} out='${copyRes.out.joinToString(
                             "\n",
                         )}' err='${copyRes.err.joinToString("\n")}'"
                     }
@@ -94,20 +121,20 @@ class RootServiceManager(
 
                 val command =
                     buildString {
-                        append("pm install ")
+                        append("pm install --user $userId ")
                         if (safeInstaller != null) append("-i ").append(safeInstaller).append(' ')
                         append("-r ")
                         append(tmpPathQuoted)
                     }
-                Logger.d(TAG) { "installPackage() — executing: $command" }
+                Logger.d(tag = TAG) { "installPackage() - executing: $command" }
                 val result = Shell.cmd(command).exec()
                 val stdout = result.out.joinToString("\n").trim()
                 val stderr = result.err.joinToString("\n").trim()
-                Logger.d(TAG) { "installPackage() — exit=${result.code} stdout='$stdout' stderr='$stderr'" }
+                Logger.d(tag = TAG) { "installPackage() - exit=${result.code} stdout='$stdout' stderr='$stderr'" }
                 if (result.isSuccess && stdout.contains("Success")) {
                     STATUS_SUCCESS
                 } else {
-                    Logger.w(TAG) { "installPackage() — pm reported failure: stdout='$stdout' stderr='$stderr'" }
+                    Logger.w(tag = TAG) { "installPackage() - pm reported failure: stdout='$stdout' stderr='$stderr'" }
                     STATUS_FAILURE
                 }
             } finally {
@@ -115,29 +142,29 @@ class RootServiceManager(
             }
         }
 
-    suspend fun uninstallPackage(packageName: String): Int? =
+    open suspend fun uninstallPackage(packageName: String): Int? =
         withContext(Dispatchers.IO) {
             configureDefaultShell()
             if (!isRootGranted()) {
-                Logger.w(TAG) { "uninstallPackage() — root not granted, aborting" }
+                Logger.w(tag = TAG) { "uninstallPackage() - root not granted, aborting" }
                 return@withContext null
             }
             if (!PACKAGE_NAME_PATTERN.matches(packageName)) {
-                Logger.w(TAG) {
-                    "uninstallPackage() — rejecting non-conformant packageName='$packageName'"
+                Logger.w(tag = TAG) {
+                    "uninstallPackage() - rejecting non-conformant packageName='$packageName'"
                 }
                 return@withContext STATUS_FAILURE
             }
-            val result = Shell.cmd("pm uninstall $packageName").exec()
+            val result = Shell.cmd("pm uninstall --user $userId $packageName").exec()
             val stdout = result.out.joinToString("\n").trim()
-            Logger.d(TAG) { "uninstallPackage($packageName) — exit=${result.code} stdout='$stdout'" }
+            Logger.d(tag = TAG) { "uninstallPackage($packageName) - exit=${result.code} stdout='$stdout'" }
             if (result.isSuccess && stdout.contains("Success")) STATUS_SUCCESS else STATUS_FAILURE
         }
 
     private fun refreshStatusBlocking() {
         val computed = computeStatus()
         if (_status.value != computed) {
-            Logger.d(TAG) { "refreshStatus() — $computed (was ${_status.value})" }
+            Logger.d(tag = TAG) { "refreshStatus() - $computed (was ${_status.value})" }
         }
         _status.value = computed
     }
@@ -172,7 +199,7 @@ class RootServiceManager(
             rememberGranted(granted)
             granted
         } catch (e: Exception) {
-            Logger.w(TAG) { "isRootGranted() — getShell failed: ${e.message}" }
+            Logger.w(tag = TAG) { "isRootGranted() - getShell failed: ${e.message}" }
             false
         }
 
@@ -187,7 +214,7 @@ class RootServiceManager(
                         .setTimeout(SHELL_TIMEOUT_SECONDS),
                 )
             } catch (e: IllegalStateException) {
-                Logger.d(TAG) { "configureDefaultShell() — main shell already constructed, skipping setDefaultBuilder" }
+                Logger.d(tag = TAG) { "configureDefaultShell() - main shell already constructed, skipping setDefaultBuilder" }
             }
             configured = true
         }
@@ -202,6 +229,7 @@ class RootServiceManager(
         private const val STATUS_SUCCESS = 0
         private const val STATUS_FAILURE = -1
         private const val SHELL_TIMEOUT_SECONDS = 10L
+        const val DEFAULT_READY_TIMEOUT_MS = 5_000L
 
         private val PACKAGE_NAME_PATTERN =
             Regex("""^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+$""")

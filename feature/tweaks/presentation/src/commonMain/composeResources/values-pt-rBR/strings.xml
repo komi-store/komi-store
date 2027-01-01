@@ -1,0 +1,27 @@
+<resources>
+    <string name="tweaks_download_directory_title">Pasta de downloads</string>
+    <string name="tweaks_download_directory_effective">Atual: %1$s</string>
+    <string name="tweaks_download_directory_configured">Personalizada: %1$s</string>
+    <string name="tweaks_download_directory_default">Usando a pasta padrão</string>
+    <string name="tweaks_download_directory_custom">Usando sua pasta personalizada</string>
+    <string name="tweaks_download_directory_internal_fallback">Usando a pasta interna de compatibilidade</string>
+    <string name="tweaks_download_directory_fallback_reason">Voltou para a pasta padrão. Motivo: %1$s</string>
+    <string name="tweaks_download_directory_choose">Escolher pasta</string>
+    <string name="tweaks_download_directory_reset">Restaurar padrão</string>
+    <string name="tweaks_download_directory_exit_fallback">Sair da pasta interna</string>
+    <string name="tweaks_download_directory_invalid">Essa pasta não pode ser usada para downloads. Escolha uma pasta local que permita gravação.</string>
+    <string name="tweaks_download_directory_not_writable">Essa pasta não existe ou não permite gravação.</string>
+    <string name="tweaks_download_directory_save_failed">Não foi possível salvar a pasta de downloads. Tente novamente.</string>
+    <string name="tweaks_archive_destination_title">Copiar downloads para uma pasta</string>
+    <string name="tweaks_archive_destination_body">Escolha uma pasta e toque em Copiar agora.</string>
+    <string name="tweaks_archive_destination_none">Nenhuma pasta escolhida</string>
+    <string name="tweaks_archive_destination_selected">Pasta: %1$s</string>
+    <string name="tweaks_archive_destination_choose">Escolher pasta</string>
+    <string name="tweaks_archive_destination_clear">Remover</string>
+    <string name="tweaks_archive_destination_export">Copiar agora</string>
+    <string name="tweaks_archive_destination_exporting">Copiando…</string>
+    <string name="tweaks_archive_destination_invalid">Essa pasta não pode ser usada. Escolha outra.</string>
+    <string name="tweaks_archive_destination_export_done">Downloads copiados: %1$d.</string>
+    <string name="tweaks_archive_destination_export_failed">Não foi possível copiar os downloads. Tente novamente.</string>
+    <string name="tweaks_archive_destination_no_downloads">Não há downloads concluídos para copiar.</string>
+</resources>

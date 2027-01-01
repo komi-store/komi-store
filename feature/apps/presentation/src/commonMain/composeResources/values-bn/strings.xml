@@ -1,0 +1,11 @@
+<resources>
+    <string name="apps_remove_from_library_menu">লাইব্রেরি থেকে সরান / ট্র্যাক করা বন্ধ করুন</string>
+    <string name="apps_remove_from_library_dialog_title">লাইব্রেরি থেকে সরাবেন?</string>
+    <string name="apps_remove_from_library_dialog_confirm">লাইব্রেরি থেকে সরান</string>
+    <string name="apps_remove_from_library_failure">%1$s লাইব্রেরি থেকে সরানো যায়নি। আবার চেষ্টা করুন।</string>
+    <string name="link_smart_search_waiting_for_network">নেটওয়ার্কের অপেক্ষায়। আপনার স্ক্যান রাখা আছে। অনলাইনে ফিরলে আবার চেষ্টা করুন।</string>
+    <string name="external_import_waiting_for_network_title">নেটওয়ার্কের অপেক্ষায়</string>
+    <string name="external_import_waiting_for_network_body">স্ক্যান করা অ্যাপ এবং পাওয়া মিলগুলো রাখা আছে। নেটওয়ার্ক ফিরলে কাজ নিজে থেকেই এগোবে, অথবা এখনই আবার চেষ্টা করুন।</string>
+    <string name="external_import_waiting_for_network_retry">এখনই আবার চেষ্টা করুন</string>
+    <string name="starred_picker_load_more">আরও লোড করুন</string>
+</resources>

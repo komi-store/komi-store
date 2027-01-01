@@ -21,9 +21,20 @@ class DownloadForegroundController(
     @Volatile
     private var foregroundPackage: String? = null
 
+    internal val isDegraded: Boolean get() = degraded
+
+    internal val activeForegroundPackage: String? get() = foregroundPackage
+
+    fun onForegroundQuotaExhausted() {
+        running = false
+        degraded = true
+        foregroundPackage = null
+    }
+
     fun ensureRunning(active: List<OrchestratedDownload>) {
         if (degraded) return
-        if (!DownloadNotificationFactory.hasNotificationPermission(context)) return
+        // Android 15 cuts the network of an app that leaves the screen without a foreground service.
+        // The service may run without the notification permission, so a missing permission is no reason to skip it.
         // Moving the service to another download's id makes the platform cancel the card it
         // held, so it stays on the current download until that one ends.
         if (running && active.any { it.packageName == foregroundPackage }) return
@@ -68,15 +79,17 @@ class DownloadForegroundController(
         foregroundPackage = null
         if (!serviceWasAlive && lastForegroundPackage == null) return
 
-        runCatching {
-            context.stopService(Intent(context, DownloadForegroundService::class.java))
-        }
-        if (!serviceWasAlive && lastForegroundPackage != null) {
+        val _ =
             runCatching {
-                NotificationManagerCompat
-                    .from(context)
-                    .cancel(DownloadNotificationFactory.notificationIdFor(lastForegroundPackage))
+                context.stopService(Intent(context, DownloadForegroundService::class.java))
             }
+        if (!serviceWasAlive && lastForegroundPackage != null) {
+            val _ =
+                runCatching {
+                    NotificationManagerCompat
+                        .from(context)
+                        .cancel(DownloadNotificationFactory.notificationIdFor(lastForegroundPackage))
+                }
         }
     }
 }

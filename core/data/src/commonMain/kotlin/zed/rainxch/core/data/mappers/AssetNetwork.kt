@@ -22,4 +22,6 @@ fun AssetNetwork.toDomain(): GithubAsset =
             },
         downloadCount = downloadCount,
         digest = digest,
+        createdAt = createdAt,
+        updatedAt = updatedAt,
     )

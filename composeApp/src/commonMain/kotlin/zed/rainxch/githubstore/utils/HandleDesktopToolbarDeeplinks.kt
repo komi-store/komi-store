@@ -4,11 +4,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.NavHostController
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.flow.first
+import org.koin.compose.koinInject
 import zed.rainxch.auth.presentation.AuthDeepLinkBus
 import zed.rainxch.auth.presentation.AuthDeepLinkEvent
+import zed.rainxch.core.domain.repository.InstalledAppsRepository
+import zed.rainxch.core.domain.system.ExternalAppScanner
+import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.githubstore.app.deeplink.DeepLinkDestination
 import zed.rainxch.githubstore.app.deeplink.DeepLinkParser
-import zed.rainxch.githubstore.app.navigation.GithubStoreGraph
+import zed.rainxch.githubstore.app.deeplink.toScreen
 import zed.rainxch.githubstore.app.navigation.getCurrentScreen
 import zed.rainxch.tweaks.presentation.utils.TweaksDeepLinkBus
 
@@ -18,7 +23,12 @@ fun HandleDesktopToolbarDeeplinks(
     onDeepLinkConsumed: () -> Unit,
     navController: NavHostController,
 ) {
+    val installedAppsRepository = koinInject<InstalledAppsRepository>()
+    val externalAppScanner = koinInject<ExternalAppScanner>()
+
     LaunchedEffect(deepLinkUris) {
+        // NavHost is composed during layout, so this effect can run before the graph is set.
+        navController.currentBackStackEntryFlow.first()
         for (uri in deepLinkUris) {
             val currentScreen = navController.currentBackStackEntry.getCurrentScreen()
             when (val destination = DeepLinkParser.parse(uri)) {
@@ -129,10 +139,26 @@ fun HandleDesktopToolbarDeeplinks(
                     }
                 }
 
+                is DeepLinkDestination.MarketDetails -> {
+                    navController.openStoreLink(destination.toScreen(installedAppsRepository, externalAppScanner))
+                }
+
                 DeepLinkDestination.None -> {
                 }
             }
             onDeepLinkConsumed()
         }
+    }
+}
+
+private fun NavHostController.openStoreLink(screen: GithubStoreGraph) {
+    val current = currentBackStackEntry.getCurrentScreen()
+    if (screen is GithubStoreGraph.SearchScreen) {
+        navigate(screen) {
+            // The open Search can hold another query by now, and Back shouldn't lead through one Search per link.
+            if (current is GithubStoreGraph.SearchScreen) popUpTo<GithubStoreGraph.SearchScreen> { inclusive = true }
+        }
+    } else if (screen != current) {
+        navigate(screen)
     }
 }

@@ -3,6 +3,7 @@ package zed.rainxch.details.presentation
 import kotlinx.collections.immutable.toImmutableList
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.account.github.isEffectivelyPreRelease
+import zed.rainxch.core.domain.model.installation.isParkedBuildRepublished
 import zed.rainxch.core.domain.utils.VersionMath
 import zed.rainxch.core.domain.utils.newestReleasePerPlatform
 import zed.rainxch.core.presentation.components.reviews.toUi
@@ -66,12 +67,18 @@ internal fun RawDetailsState.toView(): DetailsState {
             selectedRelease?.copy(description = translated)
         } ?: selectedRelease
 
+    // The count includes pull requests, so a repository with issues turned off would still show a number.
+    val shownStats = if (repository?.hasIssues == false) stats?.copy(openIssues = 0) else stats
+
     return DetailsState(
         isLoading = isLoading,
+        areSectionsPending = areSectionsPending,
         isCurrentUserOwner = isCurrentUserOwner,
         isRefreshing = isRefreshing,
         refreshCooldownUntilEpochMs = refreshCooldownUntilEpochMs,
         errorMessage = errorMessage,
+        accessNotice = accessNotice,
+        errorKind = errorKind,
         userProfile = userProfile,
         repository = repository,
         primaryAsset = primaryAsset,
@@ -83,18 +90,18 @@ internal fun RawDetailsState.toView(): DetailsState {
         isReleaseSelectorVisible = isReleaseSelectorVisible,
         selectedReleaseCategory = selectedReleaseCategory,
         isVersionPickerVisible = isVersionPickerVisible,
-        stats = stats,
+        stats = shownStats,
         readmeMarkdown = displayedReadme,
         readmeLanguage = displayedReadmeLanguage,
+        sectionsLoad = sectionsLoad,
         installLogs = installLogs.toImmutableList(),
-        isDownloading = isDownloading,
         downloadProgressPercent = downloadProgressPercent,
         downloadedBytes = downloadedBytes,
         totalBytes = totalBytes,
-        isInstalling = isInstalling,
         downloadError = downloadError,
         installError = installError,
         downloadStage = downloadStage,
+        isDownloadQueued = isDownloadQueued,
         systemArchitecture = systemArchitecture,
         isObtainiumAvailable = isObtainiumAvailable,
         isObtainiumEnabled = isObtainiumEnabled,
@@ -110,6 +117,7 @@ internal fun RawDetailsState.toView(): DetailsState {
         aboutMeasuredHeightPx = aboutMeasuredHeightPx,
         whatsNewMeasuredHeightPx = whatsNewMeasuredHeightPx,
         aboutTranslation = aboutTranslation,
+        readmeTranslationTarget = aboutTranslation.targetLanguageCode ?: deviceLanguageCode,
         whatsNewTranslation = whatsNewTranslation,
         isLanguagePickerVisible = isLanguagePickerVisible,
         languagePickerTarget = languagePickerTarget,
@@ -148,6 +156,7 @@ internal fun RawDetailsState.toView(): DetailsState {
         selectedAppLabel = selectedLine?.let { releaseLineLabel(it, repository?.name.orEmpty()) },
         reviewSummary = reviewSummary?.toUi(),
         topReviews = topReviews.map { it.toUi(viewerId = null, votes = emptyMap()) }.toImmutableList(),
+        seedColorsEnabled = seedColorsEnabled,
     )
 }
 
@@ -163,13 +172,18 @@ private fun RawDetailsState.computeCanSwitchToStable(latestStable: GithubRelease
     val installedIsPreRelease =
         allReleases
             .firstOrNull { VersionMath.isSameVersion(it.tagName, app.installedVersion) }
-            ?.isEffectivelyPreRelease() == true
+            ?.isEffectivelyPreRelease()
+            ?: (
+                VersionMath.isPreReleaseTag(app.installedVersion) ||
+                    VersionMath.isPreReleaseTag(app.installedVersionName)
+            )
     if (!installedIsPreRelease) return false
     return !VersionMath.isSameVersion(stable.tagName, app.installedVersion)
 }
 
 private fun RawDetailsState.computeIsPendingInstallReady(): Boolean {
     val app = installedApp ?: return false
+    if (!app.isPendingInstall || app.isParkedBuildRepublished) return false
     val parkedVersion = app.pendingInstallVersion ?: return false
     val parkedAsset = app.pendingInstallAssetName ?: return false
     if (app.pendingInstallFilePath.isNullOrBlank()) return false

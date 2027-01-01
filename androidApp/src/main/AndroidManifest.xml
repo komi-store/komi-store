@@ -4,6 +4,9 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- AndroidConnectivityJudge reads active-network capabilities; normal permission, no runtime prompt. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <!-- Android 17: requested at runtime when a proxy, forge or LibreTranslate host is on the LAN -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
 
@@ -16,6 +19,8 @@
     <uses-permission
         android:name="android.permission.REQUEST_INSTALL_PACKAGES"
         tools:ignore="RequestInstallPackagesPolicy" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
+    <uses-permission android:name="android.permission.ENFORCE_UPDATE_OWNERSHIP" />
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
@@ -47,12 +52,17 @@
         <package android:name="com.android.vending" />
         <package android:name="com.aurora.store" />
         <package android:name="com.rosan.dhizuku" />
+        <package android:name="moe.shizuku.privileged.api" />
+        <package android:name="com.sui" />
+        <package android:name="io.github.muntashirakon.AppManager" />
         <provider android:authorities="com.rosan.dhizuku.server.provider" />
     </queries>
 
     <application
         android:name=".app.GithubStoreApp"
         android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="@xml/backup_rules"
         android:hasFragileUserData="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -67,8 +77,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTask"
-            android:windowSoftInputMode="adjustPan">
+            android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
 
@@ -95,6 +104,17 @@
                 <data
                     android:host="repo"
                     android:scheme="githubstore" />
+            </intent-filter>
+
+            <!-- Store links (market://details?id=...). Not BROWSABLE, so only launchers and apps can send them, not web pages. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data
+                    android:host="details"
+                    android:scheme="market" />
             </intent-filter>
 
             <!-- Pending-install notification deep link -->
@@ -174,17 +194,10 @@
             </intent-filter>
         </receiver>
 
-        <!-- Static receiver for package install/remove events (works even when process is dead) -->
+        <!-- Static receiver for self-update detection (MY_PACKAGE_REPLACED has no data scheme) -->
         <receiver
             android:name="zed.rainxch.core.data.services.PackageEventReceiver"
             android:exported="false">
-            <intent-filter>
-                <action android:name="android.intent.action.PACKAGE_ADDED" />
-                <action android:name="android.intent.action.PACKAGE_REPLACED" />
-                <action android:name="android.intent.action.PACKAGE_FULLY_REMOVED" />
-                <data android:scheme="package" />
-            </intent-filter>
-            <!-- Self-update detection: MY_PACKAGE_REPLACED has no data scheme -->
             <intent-filter>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
@@ -198,6 +211,11 @@
                 <action android:name="zed.rainxch.githubstore.action.CANCEL_DOWNLOAD" />
             </intent-filter>
         </receiver>
+
+        <!-- Static receiver for PackageInstaller.Session callbacks (survives confirmation prompt lifecycle) -->
+        <receiver
+            android:name="zed.rainxch.core.data.services.PackageInstallerSessionReceiver"
+            android:exported="false" />
 
         <!-- WorkManager foreground service declaration for update workers -->
         <service

@@ -14,10 +14,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.HourglassEmpty
-import androidx.compose.material.icons.outlined.SearchOff
-import androidx.compose.material.icons.outlined.SentimentDissatisfied
+import zed.rainxch.core.presentation.icons.outlined.CloudOff
+import zed.rainxch.core.presentation.icons.outlined.HourglassEmpty
+import zed.rainxch.core.presentation.icons.outlined.SearchOff
+import zed.rainxch.core.presentation.icons.outlined.SentimentDissatisfied
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,13 +47,14 @@ import zed.rainxch.githubstore.core.presentation.res.error_state_title_not_found
 import zed.rainxch.githubstore.core.presentation.res.error_state_title_offline
 import zed.rainxch.githubstore.core.presentation.res.error_state_title_rate_limit
 import zed.rainxch.githubstore.core.presentation.res.retry
+import java.io.IOException
 
 @Composable
 fun ErrorState(
+    kind: ErrorKind,
     errorMessage: String,
     onAction: (DetailsAction) -> Unit,
 ) {
-    val kind = classify(errorMessage)
     Box(
         modifier = Modifier.fillMaxSize().padding(24.dp),
         contentAlignment = Alignment.Center,
@@ -144,7 +145,7 @@ private fun IconBadge(icon: ImageVector, tint: Color) {
     }
 }
 
-private enum class ErrorKind(
+enum class ErrorKind(
     val icon: ImageVector,
     val titleRes: StringResource,
     val subtitleRes: StringResource,
@@ -186,18 +187,28 @@ private fun ErrorKind.tint(): Color {
     }
 }
 
-private fun classify(message: String): ErrorKind {
-    val lower = message.lowercase()
+// The data layer reports HTTP failures as a plain Exception("HTTP 404: ..."), so the status is only in the text.
+internal fun Throwable.toErrorKind(): ErrorKind {
+    val text = message.orEmpty().lowercase()
     return when {
-        lower.contains("rate limit") || lower.contains("retry in") || lower.contains("429") ->
-            ErrorKind.RATE_LIMIT
-        lower.contains("404") || lower.contains("not found") -> ErrorKind.NOT_FOUND
-        lower.contains("unable to resolve host") ||
-            lower.contains("unknownhost") ||
-            lower.contains("connection refused") ||
-            lower.contains("network is unreachable") ||
-            lower.contains("timeout") ||
-            lower.contains("offline") -> ErrorKind.OFFLINE
+        this is zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException -> {
+            when (notice) {
+                zed.rainxch.core.domain.scheduling.GatewayAccessNotice.AuthRequired -> ErrorKind.GENERIC
+                is zed.rainxch.core.domain.scheduling.GatewayAccessNotice.CooldownActive -> ErrorKind.RATE_LIMIT
+            }
+        }
+
+        this is IOException ||
+            text.contains("offlinesuspended") ||
+            text.contains("hostsuspended") -> ErrorKind.OFFLINE
+
+        text.contains("rate limit") ||
+            text.contains("429") ||
+            text.contains("cooldownactive") ||
+            text.contains("busy") -> ErrorKind.RATE_LIMIT
+
+        text.contains("404") || text.contains("not found") -> ErrorKind.NOT_FOUND
+
         else -> ErrorKind.GENERIC
     }
 }

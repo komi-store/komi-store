@@ -2,22 +2,21 @@ package zed.rainxch.githubstore
 
 import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.core.util.Consumer
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -27,15 +26,18 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.getViewModel
+import zed.rainxch.core.data.network.AndroidLocalNetworkAccessCoordinator
 import zed.rainxch.core.data.services.LocalizationManager
 import zed.rainxch.core.data.utils.AndroidShareManager
 import zed.rainxch.core.domain.helpers.ShareManager
+import zed.rainxch.core.domain.repository.HostTokenRepository
+import zed.rainxch.core.domain.repository.MirrorRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
+import zed.rainxch.core.domain.system.SystemInstallReconciler
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.githubstore.app.deeplink.DeepLinkParser
 import zed.rainxch.githubstore.utils.applyDisplayModePreference
-import zed.rainxch.githubstore.utils.updateSystemBars
 
 class MainActivity : ComponentActivity() {
     private var deepLinkUri by mutableStateOf<String?>(null)
@@ -43,16 +45,26 @@ class MainActivity : ComponentActivity() {
     private val shareManager: ShareManager by inject()
     private val localizationManager: LocalizationManager by inject()
     private val tweaksRepository: TweaksRepository by inject()
+    private val hostTokenRepository: HostTokenRepository by inject()
+    private val mirrorRepository: MirrorRepository by inject()
+    private val localNetworkAccessCoordinator: AndroidLocalNetworkAccessCoordinator by inject()
     private val syncInstalledAppsUseCase: SyncInstalledAppsUseCase by inject()
     private val appScope: CoroutineScope by inject()
     private val systemInstallSerializer: SystemInstallSerializer by inject()
+    private val systemInstallReconciler: SystemInstallReconciler by inject()
 
     private val contentPainted =
         java.util.concurrent.atomic
             .AtomicBoolean(false)
 
     private var localNetworkPromptedFor = emptySet<String>()
-    private val localNetworkPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private var localNetworkGateToken: Any? = null
+    private val localNetworkPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            localNetworkGateToken?.let { token ->
+                localNetworkAccessCoordinator.onPermissionResult(token = token, granted = granted)
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
@@ -67,7 +79,10 @@ class MainActivity : ComponentActivity() {
         getViewModel<MainViewModel>()
         splash.setKeepOnScreenCondition { !contentPainted.get() }
 
-        handleIncomingIntent(intent)
+        // A recreated activity gets its original launch intent again.
+        if (savedInstanceState == null) handleIncomingIntent(intent)
+        // Registered before setContent: after process death Android delivers a new link before the first composition.
+        addOnNewIntentListener { handleIncomingIntent(it) }
 
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -90,27 +105,24 @@ class MainActivity : ComponentActivity() {
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
-            requestLocalNetworkAccessWhenNeeded()
+            attachAndObserveLocalNetworkAccess()
         }
 
         setContent {
-            DisposableEffect(Unit) {
-                val listener =
-                    Consumer<Intent> { newIntent ->
-                        handleIncomingIntent(newIntent)
-                    }
-
-                addOnNewIntentListener(listener)
-
-                onDispose {
-                    removeOnNewIntentListener(listener)
-                }
-            }
-
             App(
                 deepLinkUri = deepLinkUri,
+                onDeepLinkConsumed = { deepLinkUri = null },
                 onResolvedDarkTheme = { isDarkTheme ->
-                    this@MainActivity.updateSystemBars(isDarkTheme)
+                    val barStyle =
+                        if (isDarkTheme) {
+                            SystemBarStyle.dark(Color.TRANSPARENT)
+                        } else {
+                            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+                        }
+                    this@MainActivity.enableEdgeToEdge(
+                        statusBarStyle = barStyle,
+                        navigationBarStyle = barStyle,
+                    )
                 },
                 onContentPainted = { contentPainted.set(true) },
             )
@@ -118,27 +130,51 @@ class MainActivity : ComponentActivity() {
     }
 
     // Android 17 blocks LAN traffic without ACCESS_LOCAL_NETWORK. While the activity lives, asks again only when the
-    // set of LAN hosts in the proxy, forge or LibreTranslate settings changes; after two denials Android stops showing
-    // the prompt.
+    // set of LAN hosts in the proxy, forge, mirror or LibreTranslate settings changes; requests flow through the
+    // shared single-flight coordinator so passive observation never collides with active probes.
     @RequiresApi(Build.VERSION_CODES.CINNAMON_BUN)
-    private fun requestLocalNetworkAccessWhenNeeded() {
+    private fun attachAndObserveLocalNetworkAccess() {
+        localNetworkGateToken =
+            localNetworkAccessCoordinator.attach(
+                launchPermission = {
+                    localNetworkPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+                },
+                shouldShowRationale = {
+                    shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_LOCAL_NETWORK)
+                },
+            )
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                localNetworkHosts(tweaksRepository).collect { hosts ->
-                    val granted =
-                        checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
-                    if (hosts.isNotEmpty() && hosts != localNetworkPromptedFor && !granted) {
+                localNetworkHosts(
+                    context = applicationContext,
+                    tweaksRepository = tweaksRepository,
+                    hostTokenRepository = hostTokenRepository,
+                    mirrorRepository = mirrorRepository,
+                ).collect { hosts ->
+                    if (hosts.isNotEmpty() && hosts != localNetworkPromptedFor) {
                         localNetworkPromptedFor = hosts
-                        localNetworkPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+                        val _ = localNetworkAccessCoordinator.requestAccessIfNeeded()
                     }
                 }
             }
         }
     }
 
+    override fun onDestroy() {
+        localNetworkGateToken?.let { token ->
+            localNetworkAccessCoordinator.detach(token)
+            localNetworkGateToken = null
+        }
+        super.onDestroy()
+    }
+
     override fun onResume() {
         super.onResume()
         systemInstallSerializer.onAppResumed()
+        appScope.launch {
+            runCatching { systemInstallReconciler.reconcilePendingSystemInstalls() }
+                .onFailure { Logger.w(it) { "onResume system-install reconciliation failed" } }
+        }
     }
 
     override fun onRestart() {

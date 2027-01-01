@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +35,18 @@ import zed.rainxch.core.domain.repository.SeenReposRepository
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
+import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneCancelRegistration
+import zed.rainxch.core.domain.scheduling.SceneRegistry
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.domain.scheduling.shouldAutoClearOn
+import zed.rainxch.core.domain.scheduling.userRetryIf
+import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.feed.domain.repository.FeedRepository
 import zed.rainxch.feed.presentation.model.toDiscoveryRepoUi
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -41,6 +54,7 @@ import zed.rainxch.githubstore.core.presentation.res.failed_to_share_link
 import zed.rainxch.githubstore.core.presentation.res.feed_failed_to_load
 import zed.rainxch.githubstore.core.presentation.res.link_copied_to_clipboard
 
+@Suppress("LongParameterList")
 class FeedViewModel(
     private val feedRepository: FeedRepository,
     private val installedAppsRepository: InstalledAppsRepository,
@@ -53,15 +67,25 @@ class FeedViewModel(
     private val browseFilterStore: BrowseFilterStore,
     private val logger: KomiStoreLogger,
     private val shareManager: ShareManager,
+    private val gatewayStatusObserver: GatewayStatusObserver? = null,
+    private val sceneRegistry: SceneRegistry? = null,
 ) : ViewModel() {
     private var hasLoadedInitialData = false
     private var loadJob: Job? = null
     private var pageJob: Job? = null
+    val sceneTicket = SceneTicket(SceneSlot.ExploreTab, "explore")
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
+    private var sceneRegistration: SceneCancelRegistration? = null
+    private var isSceneVisible = true
+    private var pendingPlatformDirty = false
+    private var hasCompletedInitialLoad = false
 
     private var feedRepos: List<GithubRepoSummary> = emptyList()
     private var nextPage = 1
     private var hasMore = false
     private var isOffline = false
+    private var scrollToTopOnReload = false
     private var selectedPlatform = detectedPlatform()
     private var selectedCategory = FeedCategory.All
 
@@ -72,6 +96,7 @@ class FeedViewModel(
     private var hiddenIds: Set<Long> = emptySet()
     private var isHideSeenEnabled = false
     private var currentUserLogin: String? = null
+    private var accessNoticeCreatedGen: Long = 0L
 
     private val _state = MutableStateFlow(FeedState(selectedPlatform = selectedPlatform))
     val state: StateFlow<FeedState> =
@@ -92,6 +117,7 @@ class FeedViewModel(
                     observeHideSeenEnabled()
                     observeFeedLayout()
                     observeBrowseFilter()
+                    observeGatewayStatus()
                     reload(isRefresh = false)
                     hasLoadedInitialData = true
                 }
@@ -111,7 +137,7 @@ class FeedViewModel(
             }
 
             FeedAction.OnRetry -> {
-                reload(isRefresh = false)
+                reload(isRefresh = false, isRetry = true)
             }
 
             FeedAction.OnLoadMore -> {
@@ -141,7 +167,7 @@ class FeedViewModel(
             }
 
             is FeedAction.OnShareClick -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     runCatching {
                         shareManager.shareText("https://github-store.org/app?repo=${action.repo.fullName}")
                     }.onFailure { t ->
@@ -156,7 +182,7 @@ class FeedViewModel(
             }
 
             is FeedAction.OnHideRepository -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     val repo = action.repo
                     try {
                         hiddenReposRepository.hide(
@@ -173,8 +199,12 @@ class FeedViewModel(
                 }
             }
 
+            is FeedAction.OnReposVisible -> {
+                viewModelScope.launch { feedRepository.markShown(action.repoIds) }
+            }
+
             is FeedAction.OnMarkAsSeen -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     val repo = action.repo
                     try {
                         seenReposRepository.markAsSeen(
@@ -195,7 +225,7 @@ class FeedViewModel(
             }
 
             is FeedAction.OnMarkAsUnseen -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     try {
                         seenReposRepository.removeFromHistory(action.repoId)
                     } catch (e: CancellationException) {
@@ -213,16 +243,20 @@ class FeedViewModel(
         }
     }
 
-    private fun reload(isRefresh: Boolean) {
+    private fun reload(
+        isRefresh: Boolean,
+        isRetry: Boolean = isRefresh,
+    ) {
         loadJob?.cancel()
         pageJob?.cancel()
         loadJob =
-            viewModelScope.launch {
+            sceneScope.launch(userRetryIf(isRetry)) {
                 _state.update {
                     it.copy(
                         isRefreshing = isRefresh,
                         isLoading = !isRefresh && feedRepos.isEmpty(),
                         errorMessage = null,
+                        accessNotice = null,
                     )
                 }
                 loadPage(page = 1, replace = true, forceRefresh = isRefresh)
@@ -232,8 +266,10 @@ class FeedViewModel(
     private fun loadMore() {
         if (!hasMore || _state.value.isLoadingMore || _state.value.isLoading) return
         pageJob?.cancel()
+        // The list never loads by itself while one of these shows, so this is a tap on Retry.
+        val isRetry = _state.value.errorMessage != null || _state.value.accessNotice != null
         pageJob =
-            viewModelScope.launch {
+            sceneScope.launch(userRetryIf(isRetry)) {
                 loadPage(page = nextPage, replace = false, forceRefresh = false)
             }
     }
@@ -243,48 +279,78 @@ class FeedViewModel(
         replace: Boolean,
         forceRefresh: Boolean,
     ) {
-        if (!replace) _state.update { it.copy(isLoadingMore = true) }
+        if (!replace) _state.update { it.copy(isLoadingMore = true, errorMessage = null) }
 
         feedRepository.getFeed(selectedPlatform, page, forceRefresh).fold(
-            onSuccess = { feedPage ->
-                feedRepos =
-                    if (replace) {
-                        feedPage.items
-                    } else {
-                        val existing = feedRepos.mapTo(HashSet()) { it.id }
-                        feedRepos + feedPage.items.filter { it.id !in existing }
-                    }
-                nextPage = feedPage.page + 1
-                hasMore = feedPage.hasMore
-                isOffline = feedPage.isOffline
-                _state.update {
-                    it.copy(
-                        isLoading = false,
-                        isRefreshing = false,
-                        isLoadingMore = false,
-                        errorMessage = null,
-                    )
-                }
-                rebuild()
-            },
-            onFailure = { error ->
-                if (error is CancellationException) throw error
-                logger.error("Feed load failed (page $page): ${error.message}")
-                _state.update {
-                    it.copy(
-                        isLoading = false,
-                        isRefreshing = false,
-                        isLoadingMore = false,
-                        errorMessage =
-                            if (feedRepos.isEmpty()) {
-                                error.message ?: getString(Res.string.feed_failed_to_load)
-                            } else {
-                                it.errorMessage
-                            },
-                    )
-                }
-            },
+            onSuccess = { feedPage -> handleFeedLoadSuccess(feedPage, replace) },
+            onFailure = { error -> handleFeedLoadFailure(error, page) },
         )
+    }
+
+    private suspend fun handleFeedLoadSuccess(
+        feedPage: zed.rainxch.feed.domain.model.FeedPage,
+        replace: Boolean,
+    ) {
+        feedRepos =
+            if (replace) {
+                feedPage.items
+            } else {
+                val existing = feedRepos.mapTo(HashSet()) { it.id }
+                feedRepos + feedPage.items.filter { it.id !in existing }
+            }
+        nextPage = feedPage.page + 1
+        hasMore = feedPage.hasMore
+        isOffline = feedPage.isOffline
+        hasCompletedInitialLoad = true
+        _state.update {
+            it.copy(
+                isLoading = false,
+                isRefreshing = false,
+                isLoadingMore = false,
+                errorMessage = null,
+                accessNotice = null,
+            )
+        }
+        rebuild()
+        if (replace && scrollToTopOnReload) {
+            scrollToTopOnReload = false
+            _events.send(FeedEvent.OnScrollToTop)
+        }
+    }
+
+    private suspend fun handleFeedLoadFailure(
+        error: Throwable,
+        page: Int,
+    ) {
+        if (error is CancellationException) throw error
+        if (error is GatewayAccessDeniedException) {
+            logger.warn("Feed blocked by gateway (page $page): ${error.failureCode.wireName}")
+            accessNoticeCreatedGen = gatewayStatusObserver?.statusFlow?.value?.networkGeneration ?: 0L
+            _state.update {
+                it.copy(
+                    isLoading = false,
+                    isRefreshing = false,
+                    isLoadingMore = false,
+                    errorMessage = null,
+                    accessNotice = error.notice,
+                )
+            }
+            return
+        }
+        logger.error("Feed load failed (page $page): ${error.message}")
+        _state.update {
+            it.copy(
+                isLoading = false,
+                isRefreshing = false,
+                isLoadingMore = false,
+                errorMessage =
+                    if (feedRepos.isEmpty() || page > 1) {
+                        error.toLoadErrorMessage(Res.string.feed_failed_to_load)
+                    } else {
+                        it.errorMessage
+                    },
+            )
+        }
     }
 
     private fun rebuild() {
@@ -317,23 +383,60 @@ class FeedViewModel(
         )
 
     private fun observeBrowseFilter() {
-        viewModelScope.launch {
+        sceneScope.launch {
             browseFilterStore.platform.collect { p ->
                 if (p != selectedPlatform) {
+                    // hasMore too, or a failed load would make the empty list ask for more without end.
+                    feedRepos = emptyList()
+                    hasMore = false
+                    rebuild()
                     selectedPlatform = p
                     _state.update { it.copy(selectedPlatform = p) }
-                    _events.send(FeedEvent.OnScrollToTop)
-                    reload(isRefresh = false)
+                    scrollToTopOnReload = true
+                    if (isSceneVisible) {
+                        reload(isRefresh = false)
+                    } else {
+                        pendingPlatformDirty = true
+                        sceneRegistry?.markDirty(SceneSlot.ExploreTab)
+                    }
                 }
             }
         }
-        viewModelScope.launch {
+        sceneScope.launch {
             browseFilterStore.category.collect { c ->
                 if (c != selectedCategory) {
                     selectedCategory = c
                     _state.update { it.copy(selectedCategory = c) }
-                    _events.send(FeedEvent.OnScrollToTop)
                     rebuild()
+                    _events.send(FeedEvent.OnScrollToTop)
+                }
+            }
+        }
+    }
+
+    private fun observeGatewayStatus() {
+        sceneScope.launch {
+            userSessionRepository.isUserLoggedIn().collect { loggedIn ->
+                if (!loggedIn) return@collect
+                _state.update { current ->
+                    if (current.accessNotice == GatewayAccessNotice.AuthRequired) {
+                        current.copy(accessNotice = null)
+                    } else {
+                        current
+                    }
+                }
+            }
+        }
+        val observer = gatewayStatusObserver ?: return
+        sceneScope.launch {
+            observer.statusFlow.collect { status ->
+                val currentNotice = _state.value.accessNotice ?: return@collect
+                if (!currentNotice.shouldAutoClearOn(status, accessNoticeCreatedGen)) return@collect
+                _state.update { current ->
+                    if (current.accessNotice == currentNotice) current.copy(accessNotice = null) else current
+                }
+                if (currentNotice is GatewayAccessNotice.CooldownActive && feedRepos.isEmpty()) {
+                    reload(isRefresh = false)
                 }
             }
         }
@@ -348,7 +451,7 @@ class FeedViewModel(
         }
 
     private fun observeInstalledApps() {
-        viewModelScope.launch {
+        sceneScope.launch {
             installedAppsRepository.getAllInstalledApps().collect { apps ->
                 installedById = apps.groupBy { it.repoId }
                 rebuild()
@@ -357,7 +460,7 @@ class FeedViewModel(
     }
 
     private fun observeFavourites() {
-        viewModelScope.launch {
+        sceneScope.launch {
             favouritesRepository.getAllFavorites().collect { favourites ->
                 favouriteIds = favourites.map { it.repoId }.toSet()
                 rebuild()
@@ -366,7 +469,7 @@ class FeedViewModel(
     }
 
     private fun observeStarredRepos() {
-        viewModelScope.launch {
+        sceneScope.launch {
             starredRepository.getAllStarred().collect { starred ->
                 starredIds = starred.map { it.repoId }.toSet()
                 rebuild()
@@ -375,7 +478,7 @@ class FeedViewModel(
     }
 
     private fun observeSeenRepos() {
-        viewModelScope.launch {
+        sceneScope.launch {
             seenReposRepository.getAllSeenRepoIds().collect { ids ->
                 seenIds = ids
                 rebuild()
@@ -384,7 +487,7 @@ class FeedViewModel(
     }
 
     private fun observeHiddenRepos() {
-        viewModelScope.launch {
+        sceneScope.launch {
             hiddenReposRepository.getAllHiddenRepoIds().collect { ids ->
                 hiddenIds = ids
                 rebuild()
@@ -393,7 +496,7 @@ class FeedViewModel(
     }
 
     private fun observeFeedLayout() {
-        viewModelScope.launch {
+        sceneScope.launch {
             tweaksRepository.getRepoGridLayout().collect { grid ->
                 _state.update { it.copy(isGridLayout = grid) }
             }
@@ -401,7 +504,7 @@ class FeedViewModel(
     }
 
     private fun observeHideSeenEnabled() {
-        viewModelScope.launch {
+        sceneScope.launch {
             tweaksRepository.getHideSeenEnabled().collect { enabled ->
                 isHideSeenEnabled = enabled
                 rebuild()
@@ -410,7 +513,7 @@ class FeedViewModel(
     }
 
     private fun observeCurrentUser() {
-        viewModelScope.launch {
+        sceneScope.launch {
             userSessionRepository.getUser().collect { user ->
                 currentUserLogin = user?.username
                 rebuild()
@@ -418,9 +521,53 @@ class FeedViewModel(
         }
     }
 
+    fun onSceneVisible() {
+        isSceneVisible = true
+        sceneRegistry?.enterVisible(sceneTicket)
+        sceneRegistration?.unregister()
+        sceneRegistration =
+            sceneRegistry?.registerCancellation(sceneTicket) {
+                cancelPendingReads()
+            }
+        val consumedDirty = (sceneRegistry?.consumeDirty(SceneSlot.ExploreTab) == true) || pendingPlatformDirty
+        pendingPlatformDirty = false
+        if (!hasLoadedInitialData) return
+        if (consumedDirty) {
+            reload(isRefresh = false)
+        } else if (!hasCompletedInitialLoad && loadJob?.isActive != true) {
+            reload(isRefresh = false)
+        }
+    }
+
+    fun onSceneInvisible() {
+        isSceneVisible = false
+        sceneRegistration?.unregister()
+        sceneRegistration = null
+        sceneRegistry?.markInvisibleBackable(sceneTicket)
+        cancelPendingReads()
+    }
+
+    private fun cancelPendingReads() {
+        // A platform change has already emptied the list, so without its reload Explore would stay empty.
+        if (loadJob?.isActive == true && feedRepos.isEmpty()) pendingPlatformDirty = true
+        loadJob?.cancel()
+        loadJob = null
+        pageJob?.cancel()
+        pageJob = null
+        _state.update {
+            it.copy(
+                isLoading = false,
+                isRefreshing = false,
+                isLoadingMore = false,
+            )
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
-        loadJob?.cancel()
-        pageJob?.cancel()
+        sceneRegistration?.unregister()
+        sceneRegistration = null
+        sceneRegistry?.close(sceneTicket)
+        cancelPendingReads()
     }
 }

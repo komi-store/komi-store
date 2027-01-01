@@ -18,28 +18,31 @@ import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.appearance.AccentId
 import zed.rainxch.core.domain.model.appearance.AppPersonality
 import zed.rainxch.core.domain.model.appearance.MangaPaperId
-import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.RateLimitRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
-import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.system.DatabaseRecoverySource
 import zed.rainxch.githubstore.utils.STARTUP_PREFERENCE_TIMEOUT_MS
 import kotlin.time.Duration.Companion.milliseconds
 
 class MainViewModel(
     private val tweaksRepository: TweaksRepository,
-    private val installedAppsRepository: InstalledAppsRepository,
     private val userSessionRepository: UserSessionRepository,
     private val rateLimitRepository: RateLimitRepository,
-    private val syncUseCase: SyncInstalledAppsUseCase,
     private val logger: KomiStoreLogger,
     private val localizationManager: LocalizationManager,
+    private val databaseRecoverySource: DatabaseRecoverySource,
 ) : ViewModel() {
     private val _state = MutableStateFlow(MainState())
     val state = _state.asStateFlow()
 
+    // The store reports an answer only after its last write, and the sheet must not come back before that.
+    private var isThemeOnboardingAnswered = false
+
     init {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(Dispatchers.IO + RequestResidencyElement(RequestResidency.BackgroundResident)) {
             try {
                 userSessionRepository.primeSession()
             } catch (e: CancellationException) {
@@ -54,7 +57,7 @@ class MainViewModel(
             }
         }
 
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(Dispatchers.IO + RequestResidencyElement(RequestResidency.BackgroundResident)) {
             userSessionRepository
                 .isUserLoggedIn()
                 .collect { isLoggedIn ->
@@ -116,6 +119,8 @@ class MainViewModel(
                     Appearance(personality, accent, paper, amoled, isDark)
                 }.combine(tweaksRepository.getAppLanguage()) { appearance, appLanguageTag ->
                     appearance.copy(appLanguageTag = appLanguageTag)
+                }.combine(tweaksRepository.getThemeOnboardingCompleted()) { appearance, onboardingCompleted ->
+                    appearance.copy(showThemeOnboarding = !onboardingCompleted && !isThemeOnboardingAnswered)
                 }.collect { snapshot ->
                     localizationManager.setActiveLanguageTag(snapshot.appLanguageTag)
                     _state.update { it.withAppearance(snapshot).copy(isAppearanceLoaded = true) }
@@ -164,9 +169,9 @@ class MainViewModel(
             }
         }
 
-        viewModelScope.launch(Dispatchers.IO) {
-            syncUseCase().onSuccess {
-                installedAppsRepository.checkAllForUpdates()
+        viewModelScope.launch {
+            databaseRecoverySource.recoveryNotice.collect { notice ->
+                _state.update { it.copy(databaseNotice = notice) }
             }
         }
     }
@@ -180,6 +185,48 @@ class MainViewModel(
             MainAction.DismissSessionExpiredDialog -> {
                 _state.update { it.copy(showSessionExpiredDialog = false) }
             }
+
+            is MainAction.SelectOnboardingPersonality -> {
+                _state.update { it.copy(onboardingPreviewPersonality = action.personality) }
+            }
+
+            is MainAction.SelectOnboardingAccent -> {
+                _state.update { it.copy(onboardingPreviewAccent = action.accent) }
+            }
+
+            is MainAction.CompleteThemeOnboarding -> {
+                isThemeOnboardingAnswered = true
+                _state.update {
+                    it.copy(
+                        showThemeOnboarding = false,
+                        onboardingPreviewPersonality = action.personality,
+                        onboardingPreviewAccent = action.accent,
+                    )
+                }
+                viewModelScope.launch {
+                    tweaksRepository.setPersonality(action.personality)
+                    tweaksRepository.setAccentId(action.accent)
+                    tweaksRepository.setThemeOnboardingCompleted(true)
+                }
+            }
+
+            MainAction.SkipThemeOnboarding -> {
+                isThemeOnboardingAnswered = true
+                _state.update {
+                    it.copy(
+                        showThemeOnboarding = false,
+                        onboardingPreviewPersonality = null,
+                        onboardingPreviewAccent = null,
+                    )
+                }
+                viewModelScope.launch {
+                    tweaksRepository.setThemeOnboardingCompleted(true)
+                }
+            }
+
+            MainAction.DismissDatabaseNotice -> {
+                val _ = databaseRecoverySource.consumeRecoveryNotice()
+            }
         }
     }
 }
@@ -191,6 +238,7 @@ private data class Appearance(
     val isAmoledTheme: Boolean,
     val isDarkTheme: Boolean?,
     val appLanguageTag: String? = null,
+    val showThemeOnboarding: Boolean = false,
 )
 
 private fun MainState.withAppearance(snapshot: Appearance): MainState =
@@ -201,4 +249,8 @@ private fun MainState.withAppearance(snapshot: Appearance): MainState =
         isAmoledTheme = snapshot.isAmoledTheme,
         isDarkTheme = snapshot.isDarkTheme,
         appLanguageTag = snapshot.appLanguageTag,
+        showThemeOnboarding = snapshot.showThemeOnboarding,
+        // A saved choice arrives one value at a time, so each preview stays until the stored value changes.
+        onboardingPreviewPersonality = onboardingPreviewPersonality.takeIf { snapshot.personality == personality },
+        onboardingPreviewAccent = onboardingPreviewAccent.takeIf { snapshot.accent == accent },
     )

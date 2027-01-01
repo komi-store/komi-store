@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -27,12 +28,15 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.toRoute
+import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
 import zed.rainxch.apps.presentation.AppsRoot
@@ -40,26 +44,37 @@ import zed.rainxch.apps.presentation.AppsViewModel
 import zed.rainxch.apps.presentation.import.EXTERNAL_IMPORT_OPEN_LINK_SHEET_KEY
 import zed.rainxch.apps.presentation.import.ExternalImportRoot
 import zed.rainxch.apps.presentation.starred.StarredPickerRoot
+import zed.rainxch.apps.presentation.starred.StarredPickerViewModel
 import zed.rainxch.auth.presentation.AuthenticationRoot
 import zed.rainxch.core.domain.isDesktop
 import zed.rainxch.core.domain.model.appearance.ContentWidth
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
+import zed.rainxch.core.domain.scheduling.SceneRegistry
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.presentation.components.adaptive.AdaptiveDetailArgs
-import zed.rainxch.core.presentation.components.adaptive.AdaptiveListDetailScaffold
-import zed.rainxch.core.presentation.components.adaptive.rememberAdaptiveListDetailState
+import zed.rainxch.core.presentation.components.adaptive.KomiListDetailScaffold
+import zed.rainxch.core.presentation.layout.currentFormFactor
+import zed.rainxch.core.presentation.layout.isCompact
 import zed.rainxch.core.presentation.locals.LocalAnimatedVisibilityScope
 import zed.rainxch.core.presentation.locals.LocalContentWidth
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.locals.LocalScrollbarEnabled
 import zed.rainxch.core.presentation.locals.LocalSharedTransitionScope
+import zed.rainxch.core.presentation.locals.ProvideSceneTicket
 import zed.rainxch.details.presentation.DetailsRoot
+import zed.rainxch.details.presentation.DetailsViewModel
 import zed.rainxch.details.presentation.about.AboutRoot
+import zed.rainxch.details.presentation.about.DetailsAboutViewModel
 import zed.rainxch.details.presentation.markdownviewer.MarkdownViewerRoot
 import zed.rainxch.details.presentation.markdownviewer.MarkdownViewerViewModel
+import zed.rainxch.details.presentation.whatsnew.DetailsWhatsNewViewModel
 import zed.rainxch.details.presentation.whatsnew.WhatsNewRoot
 import zed.rainxch.devprofile.presentation.DeveloperProfileRoot
 import zed.rainxch.favourites.presentation.FavouritesRoot
+import zed.rainxch.favourites.presentation.FavouritesViewModel
 import zed.rainxch.favourites.presentation.import.ImportStarsRoot
+import zed.rainxch.favourites.presentation.import.ImportStarsViewModel
 import zed.rainxch.feed.presentation.FeedRoot
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.adaptive_pick_repo_subtitle
@@ -67,26 +82,35 @@ import zed.rainxch.githubstore.core.presentation.res.adaptive_pick_repo_title
 import zed.rainxch.home.domain.model.HomeCategory
 import zed.rainxch.home.presentation.HomeRoot
 import zed.rainxch.home.presentation.categorylist.CategoryListRoot
+import zed.rainxch.home.presentation.categorylist.CategoryListViewModel
 import zed.rainxch.profile.presentation.announcements.AnnouncementsScreen
 import zed.rainxch.profile.presentation.announcements.AnnouncementsViewModel
 import zed.rainxch.profile.presentation.whatsnew.WhatsNewHistoryScreen
 import zed.rainxch.profile.presentation.whatsnew.WhatsNewViewModel
 import zed.rainxch.recentlyviewed.presentation.RecentlyViewedRoot
 import zed.rainxch.repopages.presentation.issuedetail.IssueDetailRoot
+import zed.rainxch.repopages.presentation.issuedetail.IssueDetailViewModel
 import zed.rainxch.repopages.presentation.issues.IssuesRoot
+import zed.rainxch.repopages.presentation.issues.IssuesViewModel
 import zed.rainxch.repopages.presentation.pulls.PullsRoot
+import zed.rainxch.repopages.presentation.pulls.PullsViewModel
 import zed.rainxch.repopages.presentation.security.SecurityRoot
+import zed.rainxch.repopages.presentation.security.SecurityViewModel
 import zed.rainxch.reviews.presentation.ReviewsRoot
+import zed.rainxch.reviews.presentation.ReviewsViewModel
 import zed.rainxch.reviews.presentation.moderation.ModerationRoot
+import zed.rainxch.reviews.presentation.moderation.ModerationViewModel
 import zed.rainxch.search.presentation.SearchRoot
 import zed.rainxch.search.presentation.SearchViewModel
 import zed.rainxch.starred.presentation.StarredReposRoot
+import zed.rainxch.starred.presentation.StarredReposViewModel
 import zed.rainxch.tweaks.presentation.TweaksRoot
 import zed.rainxch.tweaks.presentation.appinfo.AppInfoRoot
 import zed.rainxch.tweaks.presentation.hidden.HiddenRepositoriesRoot
 import zed.rainxch.tweaks.presentation.hosttokens.HostTokensRoot
 import zed.rainxch.tweaks.presentation.licenses.LicensesRoot
 import zed.rainxch.tweaks.presentation.mirror.MirrorPickerRoot
+import zed.rainxch.tweaks.presentation.utils.TweaksDeepLinkBus
 import zed.rainxch.tweaks.presentation.skipped.SkippedUpdatesRoot
 import zed.rainxch.core.presentation.components.bars.KomiTabCardState
 import zed.rainxch.core.presentation.components.bars.LocalTabCardSlot
@@ -104,13 +128,16 @@ fun AppNavigation(
     val whatsNewViewModel = koinViewModel<WhatsNewViewModel>()
     val announcementsViewModel = koinViewModel<AnnouncementsViewModel>()
     val announcementsUnreadCount by announcementsViewModel.unreadCount.collectAsStateWithLifecycle()
+    val sceneRegistry: SceneRegistry = koinInject()
 
     CompositionLocalProvider(
         LocalScrollbarEnabled provides isScrollbarEnabled,
         LocalContentWidth provides contentWidth,
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useSideNavigation = isDesktop() || !currentFormFactor().isCompact
             val rail = maxWidth < 1140.dp
+            val fullScreenDetailTabs = remember { mutableStateMapOf<String, Boolean>() }
             Row(modifier = Modifier.fillMaxSize()) {
                 val desktopDrawerCurrent =
                     navController
@@ -118,7 +145,7 @@ fun AppNavigation(
                         .value
                         .getCurrentScreen()
 
-                if (isDesktop() && desktopDrawerCurrent != null) {
+                if (useSideNavigation && desktopDrawerCurrent != null) {
                     DesktopSidebar(
                         currentScreen = desktopDrawerCurrent,
                         onNavigate = { target ->
@@ -132,12 +159,13 @@ fun AppNavigation(
                         },
                         rail = rail,
                         unreadAnnouncementsCount = announcementsUnreadCount,
+                        appsUpdateBadgeCount = appsState.apps.count { it.installedApp.hasActualUpdate },
                     )
                 }
 
                 Box(
                     modifier =
-                        if (isDesktop()) {
+                        if (useSideNavigation) {
                             Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
@@ -147,15 +175,18 @@ fun AppNavigation(
                 ) {
                     val density = LocalDensity.current
                     var bottomBarHeight by remember { mutableStateOf(0.dp) }
-                    // Classic's tab card, after Chocola; Manga keeps its bottom bar and the desktop
-                    // its sidebar.
+                    // Classic's tab card, after Chocola; Manga keeps its bottom bar and wide layouts
+                    // (desktop and tablets) keep their sidebar/rail.
                     val tabCardState = remember { KomiTabCardState() }
-                    val tabCard = tabCardState.takeIf { LocalPersonality.current is ClassicPersonality && !isDesktop() }
+                    val tabCard = tabCardState.takeIf { LocalPersonality.current is ClassicPersonality && !useSideNavigation }
                     val currentScreen =
                         navController.currentBackStackEntryAsState().value.getCurrentScreen()
+                    val activeDetailFullScreen =
+                        currentScreen?.let { fullScreenDetailTabs[tabIdOf(it)] == true } == true
                     val showBottomBar =
                         currentScreen != null &&
-                            !isDesktop() &&
+                            !useSideNavigation &&
+                            !activeDetailFullScreen &&
                             BottomNavigationUtils
                                 .allowedScreens()
                                 .any { it.screen::class == currentScreen::class }
@@ -213,31 +244,20 @@ fun AppNavigation(
                             },
                         ) {
                             composable<GithubStoreGraph.ExploreScreen> {
+                                val tabKey = tabIdOf(GithubStoreGraph.ExploreScreen)
                                 CompositionLocalProvider(
                                     LocalSharedTransitionScope provides this@SharedTransitionLayout,
                                     LocalAnimatedVisibilityScope provides this@composable,
-                                    LocalTabCardSlot provides tabCard?.slot(tabIdOf(GithubStoreGraph.ExploreScreen)),
+                                    LocalTabCardSlot provides tabCard?.takeIf { fullScreenDetailTabs[tabKey] != true }?.slot(tabKey),
                                 ) {
-                                    val listDetailState = rememberAdaptiveListDetailState()
-
-                                    AdaptiveListDetailScaffold(
-                                        state = listDetailState,
+                                    KomiListDetailScaffold(
                                         emptyPaneTitle = stringResource(Res.string.adaptive_pick_repo_title),
                                         emptyPaneSubtitle = stringResource(Res.string.adaptive_pick_repo_subtitle),
-                                        list = { isExpanded ->
+                                        onDetailFullScreenChange = { fullScreenDetailTabs[tabKey] = it },
+                                        list = { paneActions ->
                                             FeedRoot(
                                                 onNavigateToDetails = { repoId ->
-                                                    if (isExpanded) {
-                                                        listDetailState.select(
-                                                            AdaptiveDetailArgs(repositoryId = repoId),
-                                                        )
-                                                    } else {
-                                                        navController.navigate(
-                                                            GithubStoreGraph.DetailsScreen(
-                                                                repositoryId = repoId,
-                                                            ),
-                                                        )
-                                                    }
+                                                    paneActions.selectDetail(AdaptiveDetailArgs(repositoryId = repoId))
                                                 },
                                                 onNavigateToSearch = {
                                                     navController.navigate(GithubStoreGraph.SearchScreen())
@@ -245,18 +265,26 @@ fun AppNavigation(
                                                 onNavigateToProfile = {
                                                     navController.navigate(GithubStoreGraph.ProfileGraph.ProfileScreen)
                                                 },
+                                                onNavigateToAuthentication = {
+                                                    navController.navigate(GithubStoreGraph.AuthenticationScreen)
+                                                },
+                                                onOpenRoutingSettings = {
+                                                    navController.navigate(GithubStoreGraph.MirrorPickerScreen)
+                                                },
                                             )
                                         },
-                                        detail = { args ->
+                                        detail = { args, paneActions ->
                                             AdaptiveDetailPaneContent(
                                                 args = args,
                                                 navController = navController,
-                                                onCrossNavToRepo = { newArgs ->
-                                                    listDetailState.select(
-                                                        newArgs,
-                                                    )
-                                                },
-                                                onClearPane = { listDetailState.clear() },
+                                                onCrossNavToRepo = paneActions::selectDetail,
+                                                onClearPane = {
+                                                if (paneActions.isDetailFullScreen) {
+                                                    paneActions.navigateBack()
+                                                } else {
+                                                    paneActions.clearDetail()
+                                                }
+                                            },
                                             )
                                         },
                                     )
@@ -264,47 +292,46 @@ fun AppNavigation(
                             }
 
                             composable<GithubStoreGraph.ChartsScreen> {
+                                val tabKey = tabIdOf(GithubStoreGraph.ChartsScreen)
                                 CompositionLocalProvider(
                                     LocalSharedTransitionScope provides this@SharedTransitionLayout,
                                     LocalAnimatedVisibilityScope provides this@composable,
-                                    LocalTabCardSlot provides tabCard?.slot(tabIdOf(GithubStoreGraph.ChartsScreen)),
+                                    LocalTabCardSlot provides tabCard?.takeIf { fullScreenDetailTabs[tabKey] != true }?.slot(tabKey),
                                 ) {
-                                    val listDetailState = rememberAdaptiveListDetailState()
-
-                                    AdaptiveListDetailScaffold(
-                                        state = listDetailState,
+                                    KomiListDetailScaffold(
                                         emptyPaneTitle = stringResource(Res.string.adaptive_pick_repo_title),
                                         emptyPaneSubtitle = stringResource(Res.string.adaptive_pick_repo_subtitle),
-                                        list = { isExpanded ->
+                                        onDetailFullScreenChange = { fullScreenDetailTabs[tabKey] = it },
+                                        list = { paneActions ->
                                             HomeRoot(
                                                 onNavigateToSearch = {
                                                     navController.navigate(GithubStoreGraph.SearchScreen())
                                                 },
                                                 onNavigateToDetails = { repoId ->
-                                                    if (isExpanded) {
-                                                        listDetailState.select(
-                                                            AdaptiveDetailArgs(repositoryId = repoId),
-                                                        )
-                                                    } else {
-                                                        navController.navigate(
-                                                            GithubStoreGraph.DetailsScreen(
-                                                                repositoryId = repoId,
-                                                            ),
-                                                        )
-                                                    }
+                                                    paneActions.selectDetail(AdaptiveDetailArgs(repositoryId = repoId))
+                                                },
+                                                onNavigateToAuthentication = {
+                                                    navController.navigate(
+                                                        GithubStoreGraph.AuthenticationScreen,
+                                                    )
+                                                },
+                                                onOpenRoutingSettings = {
+                                                    navController.navigate(GithubStoreGraph.MirrorPickerScreen)
                                                 },
                                             )
                                         },
-                                        detail = { args ->
+                                        detail = { args, paneActions ->
                                             AdaptiveDetailPaneContent(
                                                 args = args,
                                                 navController = navController,
-                                                onCrossNavToRepo = { newArgs ->
-                                                    listDetailState.select(
-                                                        newArgs,
-                                                    )
-                                                },
-                                                onClearPane = { listDetailState.clear() },
+                                                onCrossNavToRepo = paneActions::selectDetail,
+                                                onClearPane = {
+                                                if (paneActions.isDetailFullScreen) {
+                                                    paneActions.navigateBack()
+                                                } else {
+                                                    paneActions.clearDetail()
+                                                }
+                                            },
                                             )
                                         },
                                     )
@@ -318,16 +345,22 @@ fun AppNavigation(
                                     runCatching {
                                         HomeCategory.valueOf(args.category)
                                     }.getOrDefault(HomeCategory.HOT_RELEASE)
-
-                                CategoryListRoot(
-                                    category = category,
-                                    onNavigateBack = { navController.navigateUp() },
-                                    onNavigateToDetails = { repoId ->
-                                        navController.navigate(
-                                            GithubStoreGraph.DetailsScreen(repositoryId = repoId),
-                                        )
-                                    },
-                                )
+                                val categoryViewModel: CategoryListViewModel = koinViewModel()
+                                ProvideSceneTicket(
+                                    sceneRegistry = sceneRegistry,
+                                    ticket = categoryViewModel.sceneTicket,
+                                ) {
+                                    CategoryListRoot(
+                                        category = category,
+                                        onNavigateBack = { navController.navigateUp() },
+                                        onNavigateToDetails = { repoId ->
+                                            navController.navigate(
+                                                GithubStoreGraph.DetailsScreen(repositoryId = repoId),
+                                            )
+                                        },
+                                        viewModel = categoryViewModel,
+                                    )
+                                }
                             }
 
                             composable<GithubStoreGraph.SearchScreen> { backStackEntry ->
@@ -338,65 +371,45 @@ fun AppNavigation(
                                             DiscoveryPlatform.valueOf(name)
                                         }.getOrNull()
                                     }
-                                val listDetailState = rememberAdaptiveListDetailState()
+                                val tabKey = tabIdOf(GithubStoreGraph.SearchScreen())
                                 val pickRepoTitle =
                                     stringResource(Res.string.adaptive_pick_repo_title)
                                 val pickRepoSubtitle =
                                     stringResource(Res.string.adaptive_pick_repo_subtitle)
                                 val searchViewModel: SearchViewModel =
                                     koinViewModel {
-                                        parametersOf(initialPlatform)
+                                        parametersOf(initialPlatform, args.initialQuery)
                                     }
                                 CompositionLocalProvider(
                                     LocalSharedTransitionScope provides this@SharedTransitionLayout,
                                     LocalAnimatedVisibilityScope provides this@composable,
                                 ) {
-                                    AdaptiveListDetailScaffold(
-                                        state = listDetailState,
+                                    KomiListDetailScaffold(
                                         emptyPaneTitle = pickRepoTitle,
                                         emptyPaneSubtitle = pickRepoSubtitle,
-                                        list = { isExpanded ->
+                                        onDetailFullScreenChange = { fullScreenDetailTabs[tabKey] = it },
+                                        list = { paneActions ->
                                             SearchRoot(
                                                 onNavigateBack = {
                                                     navController.navigateUp()
                                                 },
                                                 onNavigateToDetails = { repoId, owner, repo, sourceHost ->
-                                                    if (isExpanded) {
-                                                        listDetailState.select(
-                                                            AdaptiveDetailArgs(
-                                                                repositoryId = repoId,
-                                                                owner = owner,
-                                                                repo = repo,
-                                                                sourceHost = sourceHost,
-                                                            ),
-                                                        )
-                                                    } else {
-                                                        navController.navigate(
-                                                            GithubStoreGraph.DetailsScreen(
-                                                                repositoryId = repoId,
-                                                                owner = owner,
-                                                                repo = repo,
-                                                                sourceHost = sourceHost,
-                                                            ),
-                                                        )
-                                                    }
+                                                    paneActions.selectDetail(
+                                                        AdaptiveDetailArgs(
+                                                            repositoryId = repoId,
+                                                            owner = owner,
+                                                            repo = repo,
+                                                            sourceHost = sourceHost,
+                                                        ),
+                                                    )
                                                 },
                                                 onNavigateToDetailsFromLink = { owner, repo ->
-                                                    if (isExpanded) {
-                                                        listDetailState.select(
-                                                            AdaptiveDetailArgs(
-                                                                owner = owner,
-                                                                repo = repo,
-                                                            ),
-                                                        )
-                                                    } else {
-                                                        navController.navigate(
-                                                            GithubStoreGraph.DetailsScreen(
-                                                                owner = owner,
-                                                                repo = repo,
-                                                            ),
-                                                        )
-                                                    }
+                                                    paneActions.selectDetail(
+                                                        AdaptiveDetailArgs(
+                                                            owner = owner,
+                                                            repo = repo,
+                                                        ),
+                                                    )
                                                 },
                                                 onNavigateToDeveloperProfile = { username ->
                                                     navController.navigate(
@@ -405,19 +418,29 @@ fun AppNavigation(
                                                         ),
                                                     )
                                                 },
+                                                onNavigateToAuthentication = {
+                                                    navController.navigate(
+                                                        GithubStoreGraph.AuthenticationScreen,
+                                                    )
+                                                },
+                                                onOpenRoutingSettings = {
+                                                    navController.navigate(GithubStoreGraph.MirrorPickerScreen)
+                                                },
                                                 viewModel = searchViewModel,
                                             )
                                         },
-                                        detail = { detailArgs ->
+                                        detail = { detailArgs, paneActions ->
                                             AdaptiveDetailPaneContent(
                                                 args = detailArgs,
                                                 navController = navController,
-                                                onCrossNavToRepo = { newArgs ->
-                                                    listDetailState.select(
-                                                        newArgs,
-                                                    )
-                                                },
-                                                onClearPane = { listDetailState.clear() },
+                                                onCrossNavToRepo = paneActions::selectDetail,
+                                                onClearPane = {
+                                                if (paneActions.isDetailFullScreen) {
+                                                    paneActions.navigateBack()
+                                                } else {
+                                                    paneActions.clearDetail()
+                                                }
+                                            },
                                             )
                                         },
                                     )
@@ -432,93 +455,111 @@ fun AppNavigation(
                                 ) {
                                     val args =
                                         backStackEntry.toRoute<GithubStoreGraph.DetailsScreen>()
-                                    DetailsRoot(
-                                        onNavigateBack = {
-                                            navController.navigateUp()
-                                        },
-                                        onOpenRepositoryInApp = { repoId ->
-                                            navController.navigate(
-                                                GithubStoreGraph.DetailsScreen(
-                                                    repositoryId = repoId,
-                                                ),
-                                            )
-                                        },
-                                        onNavigateToDeveloperProfile = { username ->
-                                            navController.navigate(
-                                                GithubStoreGraph.DeveloperProfileScreen(
-                                                    username = username,
-                                                ),
-                                            )
-                                        },
-                                        onNavigateToAbout = { repoId, owner, repo, sourceHost, translateTo ->
-                                            navController.navigate(
-                                                GithubStoreGraph.DetailsAboutScreen(
-                                                    repositoryId = repoId,
-                                                    owner = owner,
-                                                    repo = repo,
-                                                    sourceHost = sourceHost,
-                                                    translateTo = translateTo,
-                                                ),
-                                            )
-                                        },
-                                        onNavigateToWhatsNew = { repoId, owner, repo, sourceHost ->
-                                            navController.navigate(
-                                                GithubStoreGraph.DetailsWhatsNewScreen(
-                                                    repositoryId = repoId,
-                                                    owner = owner,
-                                                    repo = repo,
-                                                    sourceHost = sourceHost,
-                                                ),
-                                            )
-                                        },
-                                        onNavigateToIssues = { owner, repo ->
-                                            navController.navigate(
-                                                GithubStoreGraph.RepoIssuesScreen(
-                                                    owner = owner,
-                                                    repo = repo,
-                                                ),
-                                            )
-                                        },
-                                        onNavigateToSecurity = { owner, repo ->
-                                            navController.navigate(
-                                                GithubStoreGraph.RepoSecurityScreen(
-                                                    owner = owner,
-                                                    repo = repo,
-                                                ),
-                                            )
-                                        },
-                                        onNavigateToReviews = { owner, repo, sourceHost, openComposer, composerRating, version, appLabel ->
-                                            navController.navigate(
-                                                GithubStoreGraph.ReviewsScreen(
-                                                    owner = owner,
-                                                    repo = repo,
-                                                    sourceHost = sourceHost,
-                                                    openComposer = openComposer,
-                                                    composerRating = composerRating,
-                                                    version = version,
-                                                    appLabel = appLabel,
-                                                ),
-                                            )
-                                        },
-                                        onNavigateToMarkdownViewer = { url ->
-                                            navController.navigate(
-                                                GithubStoreGraph.MarkdownViewerScreen(
-                                                    url,
-                                                ),
-                                            )
-                                        },
-                                        viewModel =
-                                            koinViewModel {
-                                                parametersOf(
-                                                    args.repositoryId,
-                                                    args.owner,
-                                                    args.repo,
-                                                    args.isComingFromUpdate,
-                                                    args.sourceHost,
-                                                    args.packageName,
+                                    val detailsViewModel: DetailsViewModel =
+                                        koinViewModel {
+                                            parametersOf(args)
+                                        }
+                                    ProvideSceneTicket(
+                                        sceneRegistry = sceneRegistry,
+                                        ticket = detailsViewModel.sceneTicket,
+                                        onEnter = { detailsViewModel.onSceneEntered() },
+                                        onCancel = { detailsViewModel.cancelExclusiveReads() },
+                                        closeOnDispose = false,
+                                    ) {
+                                        DetailsRoot(
+                                            onNavigateBack = {
+                                                navController.navigateUp()
+                                            },
+                                            onOpenRepositoryInApp = { repoId ->
+                                                navController.navigate(
+                                                    GithubStoreGraph.DetailsScreen(
+                                                        repositoryId = repoId,
+                                                    ),
                                                 )
                                             },
-                                    )
+                                            onNavigateToDeveloperProfile = { username ->
+                                                navController.navigate(
+                                                    GithubStoreGraph.DeveloperProfileScreen(
+                                                        username = username,
+                                                    ),
+                                                )
+                                            },
+                                            onNavigateToAbout = { repoId, owner, repo, sourceHost, translateTo ->
+                                                navController.navigate(
+                                                    GithubStoreGraph.DetailsAboutScreen(
+                                                        repositoryId = repoId,
+                                                        owner = owner,
+                                                        repo = repo,
+                                                        sourceHost = sourceHost,
+                                                        translateTo = translateTo,
+                                                    ),
+                                                )
+                                            },
+                                            onNavigateToWhatsNew = { repoId, owner, repo, sourceHost ->
+                                                navController.navigate(
+                                                    GithubStoreGraph.DetailsWhatsNewScreen(
+                                                        repositoryId = repoId,
+                                                        owner = owner,
+                                                        repo = repo,
+                                                        sourceHost = sourceHost,
+                                                    ),
+                                                )
+                                            },
+                                            onNavigateToIssues = { owner, repo ->
+                                                navController.navigate(
+                                                    GithubStoreGraph.RepoIssuesScreen(
+                                                        owner = owner,
+                                                        repo = repo,
+                                                    ),
+                                                )
+                                            },
+                                            onNavigateToSecurity = { owner, repo ->
+                                                navController.navigate(
+                                                    GithubStoreGraph.RepoSecurityScreen(
+                                                        owner = owner,
+                                                        repo = repo,
+                                                    ),
+                                                )
+                                            },
+                                            onNavigateToReviews = {
+                                                owner,
+                                                repo,
+                                                sourceHost,
+                                                openComposer,
+                                                composerRating,
+                                                version,
+                                                appLabel,
+                                                ->
+                                                navController.navigate(
+                                                    GithubStoreGraph.ReviewsScreen(
+                                                        owner = owner,
+                                                        repo = repo,
+                                                        sourceHost = sourceHost,
+                                                        openComposer = openComposer,
+                                                        composerRating = composerRating,
+                                                        version = version,
+                                                        appLabel = appLabel,
+                                                    ),
+                                                )
+                                            },
+                                            onNavigateToMarkdownViewer = { url ->
+                                                navController.navigate(
+                                                    GithubStoreGraph.MarkdownViewerScreen(
+                                                        url,
+                                                    ),
+                                                )
+                                            },
+                                            onNavigateToAuthentication = {
+                                                navController.navigate(
+                                                    GithubStoreGraph.AuthenticationScreen,
+                                                )
+                                            },
+                                            onOpenRoutingSettings = {
+                                                navController.navigate(GithubStoreGraph.MirrorPickerScreen)
+                                            },
+                                            viewModel = detailsViewModel,
+                                        )
+                                    }
                                 }
                             }
 
@@ -550,21 +591,33 @@ fun AppNavigation(
                             ) { backStackEntry ->
                                 val args =
                                     backStackEntry.toRoute<GithubStoreGraph.DetailsAboutScreen>()
-                                AboutRoot(
-                                    repositoryId = args.repositoryId,
-                                    owner = args.owner,
-                                    repo = args.repo,
-                                    sourceHost = args.sourceHost,
-                                    translateTo = args.translateTo,
-                                    onNavigateBack = { navController.navigateUp() },
-                                    onNavigateToMarkdownViewer = { url ->
-                                        navController.navigate(
-                                            GithubStoreGraph.MarkdownViewerScreen(
-                                                url,
-                                            ),
-                                        )
-                                    },
-                                )
+                                val aboutViewModel: DetailsAboutViewModel =
+                                    koinViewModel {
+                                        parametersOf(args)
+                                    }
+                                ProvideSceneTicket(
+                                    sceneRegistry = sceneRegistry,
+                                    ticket = aboutViewModel.sceneTicket,
+                                    onEnter = { aboutViewModel.onSceneEntered() },
+                                    onCancel = { aboutViewModel.cancelExclusiveReads() },
+                                ) {
+                                    AboutRoot(
+                                        repositoryId = args.repositoryId,
+                                        owner = args.owner,
+                                        repo = args.repo,
+                                        sourceHost = args.sourceHost,
+                                        translateTo = args.translateTo,
+                                        onNavigateBack = { navController.navigateUp() },
+                                        onNavigateToMarkdownViewer = { url ->
+                                            navController.navigate(
+                                                GithubStoreGraph.MarkdownViewerScreen(
+                                                    url,
+                                                ),
+                                            )
+                                        },
+                                        viewModel = aboutViewModel,
+                                    )
+                                }
                             }
 
                             composable<GithubStoreGraph.DetailsWhatsNewScreen>(
@@ -595,157 +648,177 @@ fun AppNavigation(
                             ) { backStackEntry ->
                                 val args =
                                     backStackEntry.toRoute<GithubStoreGraph.DetailsWhatsNewScreen>()
-                                WhatsNewRoot(
-                                    repositoryId = args.repositoryId,
-                                    owner = args.owner,
-                                    repo = args.repo,
-                                    sourceHost = args.sourceHost,
-                                    onNavigateBack = { navController.navigateUp() },
-                                )
+                                val whatsNewScreenViewModel: DetailsWhatsNewViewModel =
+                                    koinViewModel {
+                                        parametersOf(args)
+                                    }
+                                ProvideSceneTicket(
+                                    sceneRegistry = sceneRegistry,
+                                    ticket = whatsNewScreenViewModel.sceneTicket,
+                                    onEnter = { whatsNewScreenViewModel.onSceneEntered() },
+                                    onCancel = { whatsNewScreenViewModel.cancelExclusiveReads() },
+                                ) {
+                                    WhatsNewRoot(
+                                        repositoryId = args.repositoryId,
+                                        owner = args.owner,
+                                        repo = args.repo,
+                                        sourceHost = args.sourceHost,
+                                        onNavigateBack = { navController.navigateUp() },
+                                        viewModel = whatsNewScreenViewModel,
+                                    )
+                                }
                             }
 
-                            composable<GithubStoreGraph.ReviewsScreen> { backStackEntry ->
-                                val args =
-                                    backStackEntry.toRoute<GithubStoreGraph.ReviewsScreen>()
-                                ReviewsRoot(
-                                    onNavigateBack = { navController.navigateUp() },
-                                    onNavigateToAuthentication = {
-                                        navController.navigate(GithubStoreGraph.AuthenticationScreen)
-                                    },
-                                    onNavigateToModeration = {
-                                        navController.navigate(GithubStoreGraph.ReviewModerationScreen)
-                                    },
-                                    viewModel =
-                                        koinViewModel {
-                                            parametersOf(
-                                                args.owner,
-                                                args.repo,
-                                                args.sourceHost,
-                                                args.openComposer,
-                                                args.composerRating,
-                                                args.version,
-                                                args.appLabel,
-                                            )
+                            composable<GithubStoreGraph.ReviewsScreen> {
+                                val reviewsViewModel: ReviewsViewModel = koinViewModel()
+                                ProvideSceneTicket(
+                                    sceneRegistry = sceneRegistry,
+                                    ticket = reviewsViewModel.sceneTicket,
+                                    onEnter = { reviewsViewModel.onSceneEntered() },
+                                    onCancel = { reviewsViewModel.onSceneLeft() },
+                                ) {
+                                    ReviewsRoot(
+                                        onNavigateBack = { navController.navigateUp() },
+                                        onNavigateToAuthentication = {
+                                            navController.navigate(GithubStoreGraph.AuthenticationScreen)
                                         },
-                                )
+                                        onNavigateToModeration = {
+                                            navController.navigate(GithubStoreGraph.ReviewModerationScreen)
+                                        },
+                                        viewModel = reviewsViewModel,
+                                    )
+                                }
                             }
 
                             composable<GithubStoreGraph.ReviewModerationScreen> {
-                                ModerationRoot(
-                                    onNavigateBack = { navController.navigateUp() },
-                                    onOpenRepo = { repo ->
-                                        navController.navigate(
-                                            GithubStoreGraph.ReviewsScreen(
-                                                owner = repo.owner,
-                                                repo = repo.name,
-                                                sourceHost = repo.host,
-                                            ),
-                                        )
-                                    },
-                                    viewModel = koinViewModel(),
-                                )
+                                val moderationViewModel: ModerationViewModel = koinViewModel()
+                                ProvideSceneTicket(sceneRegistry = sceneRegistry, ticket = moderationViewModel.sceneTicket) {
+                                    ModerationRoot(
+                                        onNavigateBack = { navController.navigateUp() },
+                                        onOpenRepo = { repo ->
+                                            navController.navigate(
+                                                GithubStoreGraph.ReviewsScreen(
+                                                    owner = repo.owner,
+                                                    repo = repo.name,
+                                                    sourceHost = repo.host,
+                                                ),
+                                            )
+                                        },
+                                        viewModel = moderationViewModel,
+                                    )
+                                }
                             }
 
                             composable<GithubStoreGraph.RepoIssuesScreen> { backStackEntry ->
                                 val args =
                                     backStackEntry.toRoute<GithubStoreGraph.RepoIssuesScreen>()
-                                IssuesRoot(
-                                    onNavigateBack = { navController.navigateUp() },
-                                    onOpenIssue = { issueNumber ->
-                                        navController.navigate(
-                                            GithubStoreGraph.RepoIssueDetailScreen(
-                                                owner = args.owner,
-                                                repo = args.repo,
-                                                issueNumber = issueNumber,
-                                            ),
-                                        )
-                                    },
-                                    viewModel =
-                                        koinViewModel {
-                                            parametersOf(
-                                                args.owner,
-                                                args.repo,
+                                val issuesViewModel: IssuesViewModel = koinViewModel()
+                                ProvideSceneTicket(
+                                    sceneRegistry = sceneRegistry,
+                                    ticket = issuesViewModel.sceneTicket,
+                                    onEnter = { issuesViewModel.onSceneEntered() },
+                                    onCancel = { issuesViewModel.onSceneLeft() },
+                                ) {
+                                    IssuesRoot(
+                                        onNavigateBack = { navController.navigateUp() },
+                                        onOpenIssue = { issueNumber ->
+                                            navController.navigate(
+                                                GithubStoreGraph.RepoIssueDetailScreen(
+                                                    owner = args.owner,
+                                                    repo = args.repo,
+                                                    issueNumber = issueNumber,
+                                                ),
                                             )
                                         },
-                                )
+                                        onNavigateToAuthentication = {
+                                            navController.navigate(GithubStoreGraph.AuthenticationScreen)
+                                        },
+                                        viewModel = issuesViewModel,
+                                    )
+                                }
                             }
 
-                            composable<GithubStoreGraph.RepoIssueDetailScreen> { backStackEntry ->
-                                val args =
-                                    backStackEntry.toRoute<GithubStoreGraph.RepoIssueDetailScreen>()
-                                IssueDetailRoot(
-                                    onNavigateBack = { navController.navigateUp() },
-                                    viewModel =
-                                        koinViewModel {
-                                            parametersOf(
-                                                args.owner,
-                                                args.repo,
-                                                args.issueNumber,
-                                            )
+                            composable<GithubStoreGraph.RepoIssueDetailScreen> {
+                                val issueDetailViewModel: IssueDetailViewModel = koinViewModel()
+                                ProvideSceneTicket(
+                                    sceneRegistry = sceneRegistry,
+                                    ticket = issueDetailViewModel.sceneTicket,
+                                    onEnter = { issueDetailViewModel.onSceneEntered() },
+                                    onCancel = { issueDetailViewModel.onSceneLeft() },
+                                ) {
+                                    IssueDetailRoot(
+                                        onNavigateBack = { navController.navigateUp() },
+                                        onNavigateToAuthentication = {
+                                            navController.navigate(GithubStoreGraph.AuthenticationScreen)
                                         },
-                                )
+                                        viewModel = issueDetailViewModel,
+                                    )
+                                }
                             }
 
-                            composable<GithubStoreGraph.RepoSecurityScreen> { backStackEntry ->
-                                val args =
-                                    backStackEntry.toRoute<GithubStoreGraph.RepoSecurityScreen>()
-                                SecurityRoot(
-                                    onNavigateBack = { navController.navigateUp() },
-                                    viewModel =
-                                        koinViewModel {
-                                            parametersOf(
-                                                args.owner,
-                                                args.repo,
-                                            )
+                            composable<GithubStoreGraph.RepoSecurityScreen> {
+                                val securityViewModel: SecurityViewModel = koinViewModel()
+                                ProvideSceneTicket(
+                                    sceneRegistry = sceneRegistry,
+                                    ticket = securityViewModel.sceneTicket,
+                                    onEnter = { securityViewModel.onSceneEntered() },
+                                    onCancel = { securityViewModel.onSceneLeft() },
+                                ) {
+                                    SecurityRoot(
+                                        onNavigateBack = { navController.navigateUp() },
+                                        onNavigateToAuthentication = {
+                                            navController.navigate(GithubStoreGraph.AuthenticationScreen)
                                         },
-                                )
+                                        viewModel = securityViewModel,
+                                    )
+                                }
                             }
 
                             composable<GithubStoreGraph.RepoPullsScreen> { backStackEntry ->
                                 val args =
                                     backStackEntry.toRoute<GithubStoreGraph.RepoPullsScreen>()
-                                PullsRoot(
-                                    onNavigateBack = { navController.navigateUp() },
-                                    onOpenPull = { number ->
-                                        navController.navigate(
-                                            GithubStoreGraph.RepoIssueDetailScreen(
-                                                owner = args.owner,
-                                                repo = args.repo,
-                                                issueNumber = number,
-                                            ),
-                                        )
-                                    },
-                                    viewModel =
-                                        koinViewModel {
-                                            parametersOf(
-                                                args.owner,
-                                                args.repo,
+                                val pullsViewModel: PullsViewModel = koinViewModel()
+                                ProvideSceneTicket(
+                                    sceneRegistry = sceneRegistry,
+                                    ticket = pullsViewModel.sceneTicket,
+                                    onEnter = { pullsViewModel.onSceneEntered() },
+                                    onCancel = { pullsViewModel.onSceneLeft() },
+                                ) {
+                                    PullsRoot(
+                                        onNavigateBack = { navController.navigateUp() },
+                                        onOpenPull = { number ->
+                                            navController.navigate(
+                                                GithubStoreGraph.RepoIssueDetailScreen(
+                                                    owner = args.owner,
+                                                    repo = args.repo,
+                                                    issueNumber = number,
+                                                ),
                                             )
                                         },
-                                )
-                            }
-
-                            composable<GithubStoreGraph.MarkdownViewerScreen> { backStackEntry ->
-                                val args =
-                                    backStackEntry.toRoute<GithubStoreGraph.MarkdownViewerScreen>()
-
-                                MarkdownViewerRoot(
-                                    onNavigateBack = { navController.navigateUp() },
-                                    onNavigateToMarkdownViewer = { url ->
-                                        navController.navigate(
-                                            GithubStoreGraph.MarkdownViewerScreen(url),
-                                        )
-                                    },
-                                    viewModel =
-                                        koinViewModel<MarkdownViewerViewModel> {
-                                            parametersOf(args.url)
+                                        onNavigateToAuthentication = {
+                                            navController.navigate(GithubStoreGraph.AuthenticationScreen)
                                         },
-                                )
+                                        viewModel = pullsViewModel,
+                                    )
+                                }
                             }
 
-                            composable<GithubStoreGraph.DeveloperProfileScreen> { backStackEntry ->
-                                val args =
-                                    backStackEntry.toRoute<GithubStoreGraph.DeveloperProfileScreen>()
+                            composable<GithubStoreGraph.MarkdownViewerScreen> {
+                                val markdownViewerViewModel: MarkdownViewerViewModel = koinViewModel()
+                                ProvideSceneTicket(sceneRegistry = sceneRegistry, ticket = markdownViewerViewModel.sceneTicket) {
+                                    MarkdownViewerRoot(
+                                        onNavigateBack = { navController.navigateUp() },
+                                        onNavigateToMarkdownViewer = { url ->
+                                            navController.navigate(
+                                                GithubStoreGraph.MarkdownViewerScreen(url),
+                                            )
+                                        },
+                                        viewModel = markdownViewerViewModel,
+                                    )
+                                }
+                            }
+
+                            composable<GithubStoreGraph.DeveloperProfileScreen> {
                                 DeveloperProfileRoot(
                                     onNavigateBack = {
                                         navController.navigateUp()
@@ -762,24 +835,34 @@ fun AppNavigation(
                                             GithubStoreGraph.DeveloperProfileScreen(username = username),
                                         )
                                     },
-                                    viewModel =
-                                        koinViewModel {
-                                            parametersOf(args.username)
-                                        },
+                                    onNavigateToAuthentication = {
+                                        navController.navigate(GithubStoreGraph.AuthenticationScreen)
+                                    },
+                                    onOpenRoutingSettings = {
+                                        navController.navigate(GithubStoreGraph.MirrorPickerScreen)
+                                    },
                                 )
                             }
 
                             composable<GithubStoreGraph.AuthenticationScreen> {
                                 AuthenticationRoot(
                                     onNavigateToHome = {
-                                        // Signing in to write a review goes back to it; the Reviews screen
-                                        // picks the session up and opens the composer it was asked for.
-                                        val fromReviews =
-                                            navController.previousBackStackEntry
-                                                ?.destination
-                                                ?.route
-                                                ?.contains("ReviewsScreen") == true
-                                        if (fromReviews) {
+                                        val previous = navController.previousBackStackEntry?.destination
+                                        val returnToOrigin =
+                                            previous != null &&
+                                                (
+                                                    previous.hasRoute<GithubStoreGraph.ReviewsScreen>() ||
+                                                        previous.hasRoute<GithubStoreGraph.ImportStarsScreen>() ||
+                                                        previous.hasRoute<GithubStoreGraph.StarredReposScreen>() ||
+                                                        previous.hasRoute<GithubStoreGraph.SearchScreen>() ||
+                                                        previous.hasRoute<GithubStoreGraph.DetailsScreen>() ||
+                                                        previous.hasRoute<GithubStoreGraph.DeveloperProfileScreen>() ||
+                                                        previous.hasRoute<GithubStoreGraph.RepoIssuesScreen>() ||
+                                                        previous.hasRoute<GithubStoreGraph.RepoIssueDetailScreen>() ||
+                                                        previous.hasRoute<GithubStoreGraph.RepoPullsScreen>() ||
+                                                        previous.hasRoute<GithubStoreGraph.RepoSecurityScreen>()
+                                                )
+                                        if (returnToOrigin) {
                                             navController.navigateUp()
                                         } else {
                                             navController.navigate(GithubStoreGraph.ExploreScreen) {
@@ -793,88 +876,107 @@ fun AppNavigation(
                             }
 
                             composable<GithubStoreGraph.FavouritesScreen> {
-                                FavouritesRoot(
-                                    onNavigateBack = {
-                                        navController.navigateUp()
-                                    },
-                                    onNavigateToDetails = { repoId, owner, repo, sourceHost ->
-                                        navController.navigate(
-                                            GithubStoreGraph.DetailsScreen(
-                                                repositoryId = repoId,
-                                                owner = owner,
-                                                repo = repo,
-                                                sourceHost = sourceHost,
-                                            ),
-                                        )
-                                    },
-                                    onNavigateToDeveloperProfile = { username ->
-                                        navController.navigate(
-                                            GithubStoreGraph.DeveloperProfileScreen(
-                                                username = username,
-                                            ),
-                                        )
-                                    },
-                                    onNavigateToImportStars = {
-                                        navController.navigate(GithubStoreGraph.ImportStarsScreen)
-                                    },
-                                )
+                                val favouritesViewModel: FavouritesViewModel = koinViewModel()
+                                ProvideSceneTicket(sceneRegistry = sceneRegistry, ticket = favouritesViewModel.sceneTicket) {
+                                    FavouritesRoot(
+                                        onNavigateBack = {
+                                            navController.navigateUp()
+                                        },
+                                        onNavigateToDetails = { repoId, owner, repo, sourceHost ->
+                                            navController.navigate(
+                                                GithubStoreGraph.DetailsScreen(
+                                                    repositoryId = repoId,
+                                                    owner = owner,
+                                                    repo = repo,
+                                                    sourceHost = sourceHost,
+                                                ),
+                                            )
+                                        },
+                                        onNavigateToDeveloperProfile = { username ->
+                                            navController.navigate(
+                                                GithubStoreGraph.DeveloperProfileScreen(
+                                                    username = username,
+                                                ),
+                                            )
+                                        },
+                                        onNavigateToImportStars = {
+                                            navController.navigate(GithubStoreGraph.ImportStarsScreen)
+                                        },
+                                        viewModel = favouritesViewModel,
+                                    )
+                                }
                             }
 
                             composable<GithubStoreGraph.StarredReposScreen> {
-                                StarredReposRoot(
-                                    onNavigateBack = {
-                                        navController.navigateUp()
-                                    },
-                                    onNavigateToDetails = { repoId ->
-                                        navController.navigate(
-                                            GithubStoreGraph.DetailsScreen(
-                                                repositoryId = repoId,
-                                            ),
-                                        )
-                                    },
-                                    onNavigateToAuthentication = {
-                                        navController.navigate(
-                                            GithubStoreGraph.AuthenticationScreen,
-                                        )
-                                    },
-                                    onNavigateToDeveloperProfile = { username ->
-                                        navController.navigate(
-                                            GithubStoreGraph.DeveloperProfileScreen(
-                                                username = username,
-                                            ),
-                                        )
-                                    },
-                                )
+                                val starredReposViewModel: StarredReposViewModel = koinViewModel()
+                                ProvideSceneTicket(sceneRegistry = sceneRegistry, ticket = starredReposViewModel.sceneTicket) {
+                                    StarredReposRoot(
+                                        onNavigateBack = {
+                                            navController.navigateUp()
+                                        },
+                                        onNavigateToDetails = { repoId ->
+                                            navController.navigate(
+                                                GithubStoreGraph.DetailsScreen(
+                                                    repositoryId = repoId,
+                                                ),
+                                            )
+                                        },
+                                        onNavigateToAuthentication = {
+                                            navController.navigate(
+                                                GithubStoreGraph.AuthenticationScreen,
+                                            )
+                                        },
+                                        onNavigateToDeveloperProfile = { username ->
+                                            navController.navigate(
+                                                GithubStoreGraph.DeveloperProfileScreen(
+                                                    username = username,
+                                                ),
+                                            )
+                                        },
+                                        viewModel = starredReposViewModel,
+                                    )
+                                }
                             }
 
                             composable<GithubStoreGraph.StarredPickerScreen> {
-                                StarredPickerRoot(
-                                    onNavigateBack = { navController.navigateUp() },
-                                    onNavigateToDetails = { repoId, owner, repo ->
-                                        navController.navigate(
-                                            GithubStoreGraph.DetailsScreen(
-                                                repositoryId = repoId,
-                                                owner = owner,
-                                                repo = repo,
-                                            ),
-                                        )
-                                    },
-                                )
+                                val starredPickerViewModel: StarredPickerViewModel = koinViewModel()
+                                ProvideSceneTicket(sceneRegistry = sceneRegistry, ticket = starredPickerViewModel.sceneTicket) {
+                                    StarredPickerRoot(
+                                        viewModel = starredPickerViewModel,
+                                        onNavigateBack = { navController.navigateUp() },
+                                        onNavigateToDetails = { repoId, owner, repo ->
+                                            navController.navigate(
+                                                GithubStoreGraph.DetailsScreen(
+                                                    repositoryId = repoId,
+                                                    owner = owner,
+                                                    repo = repo,
+                                                ),
+                                            )
+                                        },
+                                    )
+                                }
                             }
 
                             composable<GithubStoreGraph.ImportStarsScreen> {
-                                ImportStarsRoot(
-                                    onNavigateBack = { navController.navigateUp() },
-                                    onNavigateToDetails = { repoId, owner, repo ->
-                                        navController.navigate(
-                                            GithubStoreGraph.DetailsScreen(
-                                                repositoryId = repoId,
-                                                owner = owner,
-                                                repo = repo,
-                                            ),
-                                        )
-                                    },
-                                )
+                                val importStarsViewModel: ImportStarsViewModel = koinViewModel()
+                                ProvideSceneTicket(sceneRegistry = sceneRegistry, ticket = importStarsViewModel.sceneTicket) {
+                                    ImportStarsRoot(
+                                        viewModel = importStarsViewModel,
+                                        onNavigateBack = { navController.navigateUp() },
+                                        onNavigateToAuthentication = {
+                                            navController.navigate(GithubStoreGraph.AuthenticationScreen)
+                                        },
+                                        onNavigateToDetails = { repoId, owner, repo ->
+                                            navController.navigate(
+                                                GithubStoreGraph.DetailsScreen(
+                                                    repositoryId = repoId,
+                                                    owner = owner,
+                                                    repo = repo,
+                                                ),
+                                            )
+                                        },
+                                    )
+                                }
                             }
 
                             profileGraph(
@@ -912,6 +1014,12 @@ fun AppNavigation(
                             composable<GithubStoreGraph.MirrorPickerScreen> {
                                 MirrorPickerRoot(
                                     onNavigateBack = { navController.popBackStack() },
+                                    onOpenConnectivitySettings = {
+                                        TweaksDeepLinkBus.requestConnectivitySection()
+                                        if (!navController.popBackStack<GithubStoreGraph.TweaksScreen>(inclusive = false)) {
+                                            navController.navigate(GithubStoreGraph.TweaksScreen)
+                                        }
+                                    },
                                 )
                             }
 
@@ -1003,7 +1111,7 @@ fun AppNavigation(
                                         appsViewModel.onAction(zed.rainxch.apps.presentation.AppsAction.OnAddByLinkClick)
                                     }
                                 }
-                                val listDetailState = rememberAdaptiveListDetailState()
+                                val tabKey = tabIdOf(GithubStoreGraph.AppsScreen)
                                 val pickRepoTitle =
                                     stringResource(Res.string.adaptive_pick_repo_title)
                                 val pickRepoSubtitle =
@@ -1011,20 +1119,23 @@ fun AppNavigation(
                                 CompositionLocalProvider(
                                     LocalSharedTransitionScope provides this@SharedTransitionLayout,
                                     LocalAnimatedVisibilityScope provides this@composable,
-                                    LocalTabCardSlot provides tabCard?.slot(tabIdOf(GithubStoreGraph.AppsScreen)),
+                                    LocalTabCardSlot provides tabCard?.takeIf { fullScreenDetailTabs[tabKey] != true }?.slot(tabKey),
                                 ) {
-                                    AdaptiveListDetailScaffold(
-                                        state = listDetailState,
+                                    KomiListDetailScaffold(
                                         emptyPaneTitle = pickRepoTitle,
                                         emptyPaneSubtitle = pickRepoSubtitle,
-                                        list = { isExpanded ->
-                                            AppsRoot(
-                                                onNavigateBack = {
-                                                    navController.navigateUp()
-                                                },
-                                                onNavigateToRepo = { repoId, sourceHost, owner, repo, packageName ->
-                                                    if (isExpanded) {
-                                                        listDetailState.select(
+                                        onDetailFullScreenChange = { fullScreenDetailTabs[tabKey] = it },
+                                        list = { paneActions ->
+                                            ProvideSceneTicket(
+                                                sceneRegistry = sceneRegistry,
+                                                ticket = SceneTicket(SceneSlot.AppsTab, "apps"),
+                                            ) {
+                                                AppsRoot(
+                                                    onNavigateBack = {
+                                                        navController.navigateUp()
+                                                    },
+                                                    onNavigateToRepo = { repoId, sourceHost, owner, repo, packageName ->
+                                                        paneActions.selectDetail(
                                                             AdaptiveDetailArgs(
                                                                 repositoryId = repoId,
                                                                 isComingFromUpdate = true,
@@ -1034,39 +1145,30 @@ fun AppNavigation(
                                                                 packageName = packageName,
                                                             ),
                                                         )
-                                                    } else {
-                                                        navController.navigate(
-                                                            GithubStoreGraph.DetailsScreen(
-                                                                repositoryId = repoId,
-                                                                isComingFromUpdate = true,
-                                                                sourceHost = sourceHost,
-                                                                owner = owner.orEmpty(),
-                                                                repo = repo.orEmpty(),
-                                                                packageName = packageName,
-                                                            ),
-                                                        )
-                                                    }
-                                                },
-                                                onNavigateToExternalImport = {
-                                                    navController.navigate(GithubStoreGraph.ExternalImportScreen)
-                                                },
-                                                onNavigateToStarredPicker = {
-                                                    navController.navigate(GithubStoreGraph.StarredPickerScreen)
-                                                },
-                                                viewModel = appsViewModel,
-                                                state = appsState,
-                                            )
+                                                    },
+                                                    onNavigateToExternalImport = {
+                                                        navController.navigate(GithubStoreGraph.ExternalImportScreen)
+                                                    },
+                                                    onNavigateToStarredPicker = {
+                                                        navController.navigate(GithubStoreGraph.StarredPickerScreen)
+                                                    },
+                                                    viewModel = appsViewModel,
+                                                    state = appsState,
+                                                )
+                                            }
                                         },
-                                        detail = { detailArgs ->
+                                        detail = { detailArgs, paneActions ->
                                             AdaptiveDetailPaneContent(
                                                 args = detailArgs,
                                                 navController = navController,
-                                                onCrossNavToRepo = { newArgs ->
-                                                    listDetailState.select(
-                                                        newArgs,
-                                                    )
-                                                },
-                                                onClearPane = { listDetailState.clear() },
+                                                onCrossNavToRepo = paneActions::selectDetail,
+                                                onClearPane = {
+                                                if (paneActions.isDetailFullScreen) {
+                                                    paneActions.navigateBack()
+                                                } else {
+                                                    paneActions.clearDetail()
+                                                }
+                                            },
                                             )
                                         },
                                     )
@@ -1116,7 +1218,7 @@ fun AppNavigation(
                                     restoreState = it != GithubStoreGraph.ExploreScreen
                                 }
                             },
-                            isUpdateAvailable = appsState.apps.any { it.installedApp.isUpdateAvailable },
+                            isUpdateAvailable = appsState.apps.any { it.installedApp.hasActualUpdate },
                             onSearch = { navController.navigate(GithubStoreGraph.SearchScreen()) },
                             hasUnreadAnnouncements = announcementsUnreadCount > 0,
                             tabCard = tabCard,

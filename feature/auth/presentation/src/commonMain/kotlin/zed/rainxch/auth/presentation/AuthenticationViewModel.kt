@@ -22,6 +22,7 @@ import org.jetbrains.compose.resources.getString
 import zed.rainxch.auth.domain.repository.AuthPath
 import zed.rainxch.auth.domain.repository.AuthenticationRepository
 import zed.rainxch.auth.domain.repository.DevicePollResult
+import zed.rainxch.auth.presentation.mapper.callbackErrorToAuthError
 import zed.rainxch.auth.presentation.mapper.toAuthError
 import zed.rainxch.auth.presentation.mapper.toPatError
 import zed.rainxch.auth.presentation.mapper.toUi
@@ -32,10 +33,13 @@ import zed.rainxch.auth.presentation.model.PatError
 import zed.rainxch.core.domain.helpers.BrowserHelper
 import zed.rainxch.core.domain.helpers.ClipboardHelper
 import zed.rainxch.core.domain.logging.KomiStoreLogger
+import zed.rainxch.core.domain.scheduling.AuthFreezeController
 import zed.rainxch.githubstore.core.presentation.res.*
 import java.net.URLEncoder
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 
+@Suppress("LongParameterList")
 class AuthenticationViewModel(
     private val authenticationRepository: AuthenticationRepository,
     private val browserHelper: BrowserHelper,
@@ -43,8 +47,13 @@ class AuthenticationViewModel(
     private val scope: CoroutineScope,
     private val logger: KomiStoreLogger,
     private val savedStateHandle: SavedStateHandle,
+    authFreezeController: AuthFreezeController,
 ) : ViewModel() {
+    private val authFreeze = AuthFreezeCoordinator(authFreezeController, scope)
     private var hasLoadedInitialData = false
+    private var startLoginJob: Job? = null
+    private var pollOnceJob: Job? = null
+    private var webAuthJob: Job? = null
     private var countdownJob: Job? = null
     private var pollingJob: Job? = null
     private var patSubmissionJob: Job? = null
@@ -64,8 +73,12 @@ class AuthenticationViewModel(
         _state
             .onStart {
                 if (!hasLoadedInitialData) {
-                    scope.launch {
+                    viewModelScope.launch {
                         authenticationRepository.accessTokenFlow.collect { token ->
+                            if (!token.isNullOrEmpty()) {
+                                cancelActiveAuthJobs()
+                                authFreeze.releaseNow()
+                            }
                             _state.update {
                                 it.copy(
                                     loginState =
@@ -105,6 +118,8 @@ class AuthenticationViewModel(
             }
 
             AuthenticationAction.MarkLoggedIn -> {
+                cancelActiveAuthJobs()
+                authFreeze.releaseAsync()
                 _state.update { it.copy(loginState = AuthLoginState.LoggedIn) }
             }
 
@@ -121,6 +136,9 @@ class AuthenticationViewModel(
             }
 
             AuthenticationAction.SkipLogin -> {
+                cancelActiveAuthJobs()
+                clearSavedState()
+                authFreeze.releaseAsync()
                 _events.trySend(AuthenticationEvents.OnNavigateToMain)
             }
 
@@ -145,6 +163,11 @@ class AuthenticationViewModel(
             AuthenticationAction.DismissPatSheet -> {
                 patSubmissionJob?.cancel()
                 patSubmissionJob = null
+                if (_state.value.loginState !is AuthLoginState.DevicePrompt &&
+                    savedStateHandle.get<String>(KEY_WEB_AUTH_STATE) == null
+                ) {
+                    authFreeze.releaseAsync()
+                }
                 _state.update {
                     it.copy(
                         isPatSheetVisible = false,
@@ -188,6 +211,20 @@ class AuthenticationViewModel(
             AuthenticationAction.DismissAdvancedAuth -> {
                 _state.update { it.copy(isAdvancedAuthVisible = false) }
             }
+
+            AuthenticationAction.CancelAuth -> {
+                cancelActiveAuthJobs()
+                clearSavedState()
+                authFreeze.releaseAsync()
+                _state.update {
+                    it.copy(
+                        loginState = AuthLoginState.LoggedOut,
+                        isPolling = false,
+                        isWebAuthInFlight = false,
+                        isPatSubmitting = false,
+                    )
+                }
+            }
         }
     }
 
@@ -203,10 +240,14 @@ class AuthenticationViewModel(
         patSubmissionJob =
             viewModelScope
                 .launch {
+                    authFreeze.acquireIfNeeded()
                     _state.update { it.copy(isPatSubmitting = true, patError = null) }
                     val result = authenticationRepository.signInWithPat(input)
                     result
                         .onSuccess {
+                            cancelActiveAuthJobs(excludePatSubmission = true)
+                            clearSavedState()
+                            authFreeze.releaseNow()
                             _state.update {
                                 it.copy(
                                     isPatSheetVisible = false,
@@ -218,6 +259,7 @@ class AuthenticationViewModel(
                             }
                             _events.trySend(AuthenticationEvents.OnNavigateToMain)
                         }.onFailure { t ->
+                            authFreeze.releaseNow()
                             logger.debug("PAT sign-in failed: ${t.message}")
                             _state.update {
                                 it.copy(
@@ -250,47 +292,58 @@ class AuthenticationViewModel(
     }
 
     private fun startWebAuth() {
-        if (_state.value.isWebAuthInFlight) return
+        if (_state.value.isWebAuthInFlight || webAuthJob?.isActive == true) return
         webAuthWatchdogJob?.cancel()
-        viewModelScope.launch {
-            _state.update {
-                it.copy(
-                    isWebAuthInFlight = true,
-                    loginState = AuthLoginState.Pending,
-                )
-            }
-            val result = authenticationRepository.registerWebAuth()
-            result
-                .onSuccess { registration ->
-                    savedStateHandle[KEY_WEB_AUTH_STATE] = registration.state
-                    browserHelper.openUrl(registration.authUrl) { error ->
-                        logger.warn("Failed to open auth URL: $error")
-                        webAuthWatchdogJob?.cancel()
-                        savedStateHandle.remove<String>(KEY_WEB_AUTH_STATE)
-                        _state.update {
-                            it.copy(
-                                isWebAuthInFlight = false,
-                                loginState = AuthLoginState.Error(AuthError.BrowserUnavailable),
-                            )
-                        }
-                    }
-                    _state.update { it.copy(isWebAuthInFlight = false) }
-                    startWebAuthWatchdog()
-                }.onFailure { error ->
-                    val rootClass = error::class.simpleName ?: "Throwable"
-                    val rootMsg = error.message ?: "<no message>"
-                    logger.error(
-                        "registerWebAuth failed. class=$rootClass msg=$rootMsg",
-                        error,
-                    )
+        webAuthJob =
+            viewModelScope
+                .launch {
+                    authFreeze.acquireIfNeeded()
                     _state.update {
                         it.copy(
-                            isWebAuthInFlight = false,
-                            loginState = AuthLoginState.Error(error.toAuthError()),
+                            isWebAuthInFlight = true,
+                            loginState = AuthLoginState.Pending,
                         )
                     }
+                    val result = authenticationRepository.registerWebAuth()
+                    result
+                        .onSuccess { registration ->
+                            savedStateHandle[KEY_WEB_AUTH_STATE] = registration.state
+                            var openFailed = false
+                            browserHelper.openUrl(registration.authUrl) { error ->
+                                openFailed = true
+                                logger.warn("Failed to open auth URL: $error")
+                                webAuthWatchdogJob?.cancel()
+                                savedStateHandle.remove<String>(KEY_WEB_AUTH_STATE)
+                                authFreeze.releaseAsync()
+                                _state.update {
+                                    it.copy(
+                                        isWebAuthInFlight = false,
+                                        loginState = AuthLoginState.Error(AuthError.BrowserUnavailable),
+                                    )
+                                }
+                            }
+                            _state.update { it.copy(isWebAuthInFlight = false) }
+                            if (!openFailed) {
+                                startWebAuthWatchdog()
+                            }
+                        }.onFailure { error ->
+                            authFreeze.releaseNow()
+                            val rootClass = error::class.simpleName ?: "Throwable"
+                            val rootMsg = error.message ?: "<no message>"
+                            logger.error(
+                                "registerWebAuth failed. class=$rootClass msg=$rootMsg",
+                                error,
+                            )
+                            _state.update {
+                                it.copy(
+                                    isWebAuthInFlight = false,
+                                    loginState = AuthLoginState.Error(error.toAuthError()),
+                                )
+                            }
+                        }
+                }.also { job ->
+                    job.invokeOnCompletion { webAuthJob = null }
                 }
-        }
     }
 
     private fun consumeAuthHandoff(
@@ -307,6 +360,7 @@ class AuthenticationViewModel(
             logger.warn(
                 "Web-auth handoff state mismatch. expected=${expected.take(8)} got=${state.take(8)}",
             )
+            authFreeze.releaseAsync()
             _state.update { it.copy(loginState = AuthLoginState.Error(AuthError.Unknown)) }
             return
         }
@@ -323,6 +377,8 @@ class AuthenticationViewModel(
             val result = authenticationRepository.exchangeWebAuthHandoff(handoffId)
             result
                 .onSuccess {
+                    cancelActiveAuthJobs()
+                    authFreeze.releaseNow()
                     _state.update {
                         it.copy(
                             isWebAuthInFlight = false,
@@ -331,6 +387,7 @@ class AuthenticationViewModel(
                     }
                     _events.trySend(AuthenticationEvents.OnNavigateToMain)
                 }.onFailure { error ->
+                    authFreeze.releaseNow()
                     val rootClass = error::class.simpleName ?: "Throwable"
                     val rootMsg = error.message ?: "<no message>"
                     logger.error(
@@ -356,20 +413,25 @@ class AuthenticationViewModel(
             logger.debug("Ignoring web-auth error with no pending session")
             return
         }
-        if (expected != state) {
+        val isOwnCallback = state == expected
+        if (!isOwnCallback && (state.isNotEmpty() || _state.value.loginState is AuthLoginState.DevicePrompt)) {
             logger.warn(
                 "Web-auth error state mismatch (ignored). " +
                     "expected=${expected.take(8)} got=${state.take(8)}",
             )
             return
         }
-        webAuthWatchdogJob?.cancel()
-        savedStateHandle.remove<String>(KEY_WEB_AUTH_STATE)
+        // Any app or web page can open an error link without a state, so the browser sign-in stays open for its real callback.
+        if (isOwnCallback) {
+            webAuthWatchdogJob?.cancel()
+            savedStateHandle.remove<String>(KEY_WEB_AUTH_STATE)
+        }
+        authFreeze.releaseAsync()
         logger.warn("Web-auth flow returned error: $reason")
         _state.update {
             it.copy(
                 isWebAuthInFlight = false,
-                loginState = AuthLoginState.Error(AuthError.Unknown),
+                loginState = AuthLoginState.Error(callbackErrorToAuthError(reason)),
             )
         }
     }
@@ -382,11 +444,12 @@ class AuthenticationViewModel(
                 if (savedStateHandle.get<String>(KEY_WEB_AUTH_STATE) == null) return@launch
                 if (_state.value.loginState !is AuthLoginState.Pending) return@launch
                 savedStateHandle.remove<String>(KEY_WEB_AUTH_STATE)
+                authFreeze.releaseNow()
                 logger.warn("Web-auth timed out waiting for callback")
                 _state.update {
                     it.copy(
                         isWebAuthInFlight = false,
-                        loginState = AuthLoginState.Error(AuthError.Unknown),
+                        loginState = AuthLoginState.Error(AuthError.SignInExpired),
                     )
                 }
             }
@@ -442,6 +505,7 @@ class AuthenticationViewModel(
 
                 pollingJob?.cancel()
                 clearSavedState()
+                authFreeze.releaseNow()
                 _state.update { it.copy(loginState = AuthLoginState.Error(AuthError.CodeExpired)) }
             }
     }
@@ -463,7 +527,7 @@ class AuthenticationViewModel(
         if (loginState !is AuthLoginState.DevicePrompt) return
         val deviceCode = loginState.start.deviceCode
 
-        val sinceLast = System.currentTimeMillis() - lastPollStartedAtMs
+        val sinceLast = Clock.System.now().toEpochMilliseconds() - lastPollStartedAtMs
         if (sinceLast < MIN_MANUAL_POLL_SPACING_MS) {
             logger.debug("Manual poll suppressed — only ${sinceLast}ms since last poll")
             return
@@ -476,61 +540,69 @@ class AuthenticationViewModel(
     }
 
     private fun startLogin() {
-        viewModelScope.launch {
-            try {
-                val flowStart =
-                    withContext(Dispatchers.IO) {
-                        authenticationRepository.startDeviceFlow()
-                    }
-
-                val start = flowStart.start
-                authPath = flowStart.path
-                logger.debug("Device flow started via path=$authPath")
-
-                val startUi = start.toUi()
-
-                withContext(Dispatchers.Main.immediate) {
-                    _state.update {
-                        it.copy(
-                            loginState = devicePrompt(startUi, start.expiresInSec),
-                            copied = false,
-                        )
-                    }
-
-                    saveToSavedState(start.deviceCode, startUi, authPath)
-                    startCountdown(start.expiresInSec)
-                    startPolling(start.deviceCode)
-
+        if (startLoginJob?.isActive == true) return
+        startLoginJob =
+            viewModelScope
+                .launch {
                     try {
-                        clipboardHelper.copy(
-                            label = getString(Res.string.enter_code_on_github),
-                            text = start.userCode.filter { it.isLetterOrDigit() },
-                        )
-                        _state.update { it.copy(copied = true) }
+                        authFreeze.acquireIfNeeded()
+                        val flowStart =
+                            withContext(Dispatchers.IO) {
+                                authenticationRepository.startDeviceFlow()
+                            }
+
+                        val start = flowStart.start
+                        authPath = flowStart.path
+                        logger.debug("Device flow started via path=$authPath")
+
+                        val startUi = start.toUi()
+
+                        withContext(Dispatchers.Main.immediate) {
+                            _state.update {
+                                it.copy(
+                                    loginState = devicePrompt(startUi, start.expiresInSec),
+                                    copied = false,
+                                )
+                            }
+
+                            saveToSavedState(start.deviceCode, startUi, authPath)
+                            startCountdown(start.expiresInSec)
+                            startPolling(start.deviceCode)
+
+                            try {
+                                clipboardHelper.copy(
+                                    label = getString(Res.string.enter_code_on_github),
+                                    text = start.userCode.filter { it.isLetterOrDigit() },
+                                )
+                                _state.update { it.copy(copied = true) }
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (t: Throwable) {
+                                logger.debug("Failed to copy to clipboard: ${t.message}")
+                            }
+                        }
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (e: Exception) {
-                        logger.debug("Failed to copy to clipboard: ${e.message}")
+                    } catch (t: Throwable) {
+                        countdownJob?.cancel()
+                        pollingJob?.cancel()
+                        clearSavedState()
+                        authFreeze.releaseNow()
+                        val rootCause = generateSequence<Throwable>(t) { it.cause }.lastOrNull() ?: t
+                        val rootClass = rootCause::class.simpleName ?: "Throwable"
+                        val rootMsg = rootCause.message ?: "<no message>"
+                        logger.error(
+                            "startDeviceFlow failed. topClass=${t::class.simpleName} topMsg=${t.message} | " +
+                                "rootClass=$rootClass rootMsg=$rootMsg",
+                            t,
+                        )
+                        withContext(Dispatchers.Main.immediate) {
+                            _state.update { it.copy(loginState = AuthLoginState.Error(t.toAuthError())) }
+                        }
                     }
+                }.also { job ->
+                    job.invokeOnCompletion { startLoginJob = null }
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (t: Throwable) {
-                countdownJob?.cancel()
-                pollingJob?.cancel()
-                clearSavedState()
-                val rootCause = generateSequence<Throwable>(t) { it.cause }.lastOrNull() ?: t
-                val rootClass = rootCause::class.simpleName ?: "Throwable"
-                val rootMsg = rootCause.message ?: "<no message>"
-                logger.error(
-                    "startDeviceFlow failed. topClass=${t::class.simpleName} topMsg=${t.message} | rootClass=$rootClass rootMsg=$rootMsg",
-                    t,
-                )
-                withContext(Dispatchers.Main.immediate) {
-                    _state.update { it.copy(loginState = AuthLoginState.Error(t.toAuthError())) }
-                }
-            }
-        }
     }
 
     private fun startPolling(
@@ -556,14 +628,19 @@ class AuthenticationViewModel(
     }
 
     private fun pollOnce(deviceCode: String) {
-        lastPollStartedAtMs = System.currentTimeMillis()
-        viewModelScope.launch {
-            doPoll(deviceCode)
-        }
+        if (pollOnceJob?.isActive == true || _state.value.isPolling) return
+        lastPollStartedAtMs = Clock.System.now().toEpochMilliseconds()
+        pollOnceJob =
+            viewModelScope
+                .launch {
+                    doPoll(deviceCode)
+                }.also { job ->
+                    job.invokeOnCompletion { pollOnceJob = null }
+                }
     }
 
     private suspend fun doPoll(deviceCode: String) {
-        lastPollStartedAtMs = System.currentTimeMillis()
+        lastPollStartedAtMs = Clock.System.now().toEpochMilliseconds()
         _state.update { it.copy(isPolling = true) }
         try {
             logger.debug("Polling device token (code=${deviceCode.take(8)}..., interval=${pollingIntervalMs}ms, path=$authPath)")
@@ -592,6 +669,7 @@ class AuthenticationViewModel(
                     pollingJob?.cancel()
                     countdownJob?.cancel()
                     clearSavedState()
+                    authFreeze.releaseNow()
                     _state.update {
                         it.copy(loginState = AuthLoginState.LoggedIn, isPolling = false)
                     }
@@ -628,6 +706,7 @@ class AuthenticationViewModel(
                     pollingJob?.cancel()
                     countdownJob?.cancel()
                     clearSavedState()
+                    authFreeze.releaseNow()
                     _state.update {
                         it.copy(
                             loginState = AuthLoginState.Error(result.error.toAuthError()),
@@ -655,7 +734,7 @@ class AuthenticationViewModel(
         savedStateHandle[KEY_VERIFICATION_URI_COMPLETE] = startUi.verificationUriComplete
         savedStateHandle[KEY_INTERVAL_SEC] = startUi.intervalSec
         savedStateHandle[KEY_EXPIRES_IN_SEC] = startUi.expiresInSec
-        savedStateHandle[KEY_START_TIME_MILLIS] = System.currentTimeMillis()
+        savedStateHandle[KEY_START_TIME_MILLIS] = Clock.System.now().toEpochMilliseconds()
         savedStateHandle[KEY_AUTH_PATH] = path.name
     }
 
@@ -678,7 +757,7 @@ class AuthenticationViewModel(
                 return
             }
 
-        val elapsedSec = ((System.currentTimeMillis() - startTimeMillis) / 1000).toInt()
+        val elapsedSec = ((Clock.System.now().toEpochMilliseconds() - startTimeMillis) / 1000).toInt()
         val remainingSec = expiresInSec - elapsedSec
 
         if (remainingSec <= 0) {
@@ -703,15 +782,37 @@ class AuthenticationViewModel(
             it.copy(loginState = devicePrompt(startUi, remainingSec))
         }
 
+        viewModelScope.launch {
+            authFreeze.acquireIfNeeded()
+        }
         startCountdown(remainingSec)
         startPolling(deviceCode)
         pollOnce(deviceCode)
     }
 
+    private fun cancelActiveAuthJobs(excludePatSubmission: Boolean = false) {
+        startLoginJob?.cancel()
+        startLoginJob = null
+        pollOnceJob?.cancel()
+        pollOnceJob = null
+        webAuthJob?.cancel()
+        webAuthJob = null
+        countdownJob?.cancel()
+        countdownJob = null
+        pollingJob?.cancel()
+        pollingJob = null
+        webAuthWatchdogJob?.cancel()
+        webAuthWatchdogJob = null
+        if (!excludePatSubmission) {
+            patSubmissionJob?.cancel()
+            patSubmissionJob = null
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
-        countdownJob?.cancel()
-        pollingJob?.cancel()
+        cancelActiveAuthJobs()
+        authFreeze.releaseAsync()
     }
 
     private fun openGitHub(start: GithubDeviceStartUi) {

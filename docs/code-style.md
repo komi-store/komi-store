@@ -144,7 +144,7 @@ class FooViewModel(
 ## 11. Data layer and coroutines
 
 - DTOs live in `dto/`; mappers live in `mappers/` as `toDomain()` extensions. **[review]**
-- Use the injected HTTP clients. No `HttpClient {}` in feature code: those skip the proxy and are never closed. Bad: [FeedRepositoryImpl.kt:41](https://github.com/komi-store/komi-store/blob/cfa6bd30e6b35cbbc369d78a4599182a9a66beac/feature/feed/data/src/commonMain/kotlin/zed/rainxch/feed/data/repository/FeedRepositoryImpl.kt#L41). **[review]**
+- Use the injected HTTP clients; for hosts other than the backend and the GitHub API, `DiscoveryClientProvider.client`, read for every request. No `HttpClient {}` in feature code: those skip the proxy and are never closed. Bad: [FeedRepositoryImpl.kt:41](https://github.com/komi-store/komi-store/blob/cfa6bd30e6b35cbbc369d78a4599182a9a66beac/feature/feed/data/src/commonMain/kotlin/zed/rainxch/feed/data/repository/FeedRepositoryImpl.kt#L41). **[review]**
 - Long-lived work runs on the injected app scope, not a private `CoroutineScope` in a singleton. **[review]**
 - No `runBlocking` outside app startup. **[review]**
 
@@ -165,3 +165,8 @@ class FooViewModel(
 
 - CLAUDE.md files state only what the code can't tell you in a minute. **[review]**
 - Change a CLAUDE.md in the same PR as the code it describes. **[review]**
+
+## 15. Database naming
+
+- Tables, columns, time, version-code, ID/key, boolean, JSON, codec, and schema-rename rules follow `DB-NAMING.md`. **[review]**
+- A column rename before a schema ships is a shape correction; a rename after it ships needs a new DB version and an explicit migration. **[review]**

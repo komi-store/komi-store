@@ -32,4 +32,6 @@ data class ExternalImportState(
     val trackedCount: Int = 0,
     val scanStartedAtMs: Long? = null,
     val isSkipAvailable: Boolean = false,
+    val isWaitingForNetwork: Boolean = false,
+    val waitingForNetworkCount: Int = 0,
 )

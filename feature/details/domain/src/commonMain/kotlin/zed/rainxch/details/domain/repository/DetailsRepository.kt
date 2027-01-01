@@ -5,6 +5,7 @@ import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
 import zed.rainxch.core.domain.model.account.github.GithubUserProfile
 import zed.rainxch.details.domain.model.CachedReleases
 import zed.rainxch.details.domain.model.RepoStats
+import zed.rainxch.details.domain.model.WindowsZip
 
 typealias ReadmeContent = String
 typealias ReadmePath = String
@@ -41,6 +42,12 @@ interface DetailsRepository {
         allowStale: Boolean = true,
         preferDirectSource: Boolean = false,
     ): List<GithubRelease>
+
+    // Null when the server opened the ZIPs of this GitHub repo and found no Windows program. A failure is worth asking again.
+    suspend fun getWindowsZip(
+        owner: String,
+        repo: String,
+    ): Result<WindowsZip?>
 
     suspend fun getCachedReleases(
         owner: String,

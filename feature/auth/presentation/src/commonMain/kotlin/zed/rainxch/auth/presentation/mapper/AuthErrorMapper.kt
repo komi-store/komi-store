@@ -11,6 +11,7 @@ import zed.rainxch.githubstore.core.presentation.res.auth_error_browser
 import zed.rainxch.githubstore.core.presentation.res.auth_error_code_expired
 import zed.rainxch.githubstore.core.presentation.res.auth_error_denied
 import zed.rainxch.githubstore.core.presentation.res.auth_error_rate_limited
+import zed.rainxch.githubstore.core.presentation.res.auth_error_sign_in_expired
 import zed.rainxch.githubstore.core.presentation.res.auth_error_unreachable
 import zed.rainxch.githubstore.core.presentation.res.auth_hint_check_connection
 import zed.rainxch.githubstore.core.presentation.res.auth_hint_denied
@@ -30,6 +31,14 @@ internal fun Throwable.toAuthError(): AuthError =
         is AuthException.RateLimited -> AuthError.RateLimited
         is AuthException.Denied -> AuthError.Denied
         is AuthException.CodeExpired -> AuthError.CodeExpired
+        else -> AuthError.Unknown
+    }
+
+internal fun callbackErrorToAuthError(reason: String): AuthError =
+    when (reason) {
+        "access_denied" -> AuthError.Denied
+        "invalid_state" -> AuthError.SignInExpired
+        "exchange_unreachable" -> AuthError.Unreachable
         else -> AuthError.Unknown
     }
 
@@ -58,6 +67,7 @@ internal fun AuthError.titleRes(): StringResource =
         AuthError.RateLimited -> Res.string.auth_error_rate_limited
         AuthError.Denied -> Res.string.auth_error_denied
         AuthError.CodeExpired -> Res.string.auth_error_code_expired
+        AuthError.SignInExpired -> Res.string.auth_error_sign_in_expired
         AuthError.BrowserUnavailable -> Res.string.auth_error_browser
         AuthError.Unknown -> Res.string.error_unknown
     }
@@ -68,6 +78,7 @@ internal fun AuthError.hintRes(): StringResource =
         AuthError.RateLimited -> Res.string.auth_hint_wait
         AuthError.Denied -> Res.string.auth_hint_denied
         AuthError.CodeExpired -> Res.string.auth_hint_try_again
+        AuthError.SignInExpired -> Res.string.auth_hint_try_again
         AuthError.BrowserUnavailable -> Res.string.auth_hint_other_method
         AuthError.Unknown -> Res.string.auth_hint_try_again
     }

@@ -24,7 +24,7 @@ class FavouritesRepositoryImpl(
 
     override suspend fun isFavoriteSync(repoId: Long): Boolean = favoriteRepoDao.isFavoriteSync(repoId)
 
-    suspend fun addFavorite(repo: FavoriteRepo) {
+    override suspend fun addFavorite(repo: FavoriteRepo) {
         val installedApps = installedAppsDao.getAppsByRepoId(repo.repoId)
         val firstInstalled = installedApps.firstOrNull { !it.isPendingInstall }
         favoriteRepoDao.insertFavorite(

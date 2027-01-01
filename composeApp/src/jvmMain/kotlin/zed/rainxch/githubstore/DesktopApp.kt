@@ -1,5 +1,6 @@
 package zed.rainxch.githubstore
 
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -13,6 +14,7 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.window.MenuBar
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
@@ -28,6 +30,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.koin.core.context.GlobalContext
+import zed.rainxch.core.data.local.db.AppDatabase
 import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.services.LocalizationManager
 import zed.rainxch.core.domain.logging.KomiStoreLogger
@@ -85,6 +88,12 @@ fun main(args: Array<String>) {
 
     initKoin()
 
+    // The first window composes database-backed view models on the AWT thread, so the one-time
+    // conversion is awaited before any frame exists. The work itself runs on the IO dispatcher.
+    runBlocking(Dispatchers.IO) {
+        GlobalContext.get().get<AppDatabase>()
+    }
+
     // title/MenuBar compose outside App() and never recompose, so apply the stored language first.
     runBlocking {
         val koin = GlobalContext.get()
@@ -111,9 +120,9 @@ fun main(args: Array<String>) {
 
         DisposableEffect(windowState) {
             val hook = Thread { WindowStateStore.save(windowState) }
-            runCatching { Runtime.getRuntime().addShutdownHook(hook) }
+            val _ = runCatching { Runtime.getRuntime().addShutdownHook(hook) }
             onDispose {
-                runCatching { Runtime.getRuntime().removeShutdownHook(hook) }
+                val _ = runCatching { Runtime.getRuntime().removeShutdownHook(hook) }
             }
         }
 
@@ -144,11 +153,12 @@ fun main(args: Array<String>) {
                     }
                 }
                 if (desktop.isSupported(Desktop.Action.APP_ABOUT)) {
-                    runCatching {
-                        desktop.setAboutHandler {
-                            deepLinkUri = "githubstore://tweaks/app-info"
+                    val _ =
+                        runCatching {
+                            desktop.setAboutHandler {
+                                deepLinkUri = "githubstore://tweaks/app-info"
+                            }
                         }
-                    }
                 }
             }
         }
@@ -229,22 +239,34 @@ fun main(args: Array<String>) {
                     Item(
                         text = stringResource(Res.string.menubar_help_privacy),
                         onClick = {
-                            runCatching {
-                                if (Desktop.isDesktopSupported() &&
-                                    Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)
-                                ) {
-                                    Desktop.getDesktop().browse(URI(PRIVACY_POLICY_URL))
+                            val _ =
+                                runCatching {
+                                    if (Desktop.isDesktopSupported() &&
+                                        Desktop.getDesktop().isSupported(Desktop.Action.BROWSE)
+                                    ) {
+                                        Desktop.getDesktop().browse(URI(PRIVACY_POLICY_URL))
+                                    }
                                 }
-                            }
                         },
                     )
                 }
             }
-            App(
-                deepLinkUri = deepLinkUri,
-                onDeepLinkConsumed = { deepLinkUri = null },
-                onResolvedDarkTheme = { resolvedDark = it },
-            )
+            val systemClipboard = LocalClipboard.current
+            val clipboard =
+                remember(systemClipboard) {
+                    if (DesktopOs.isWindows) {
+                        WindowsClipboard(systemClipboard, GlobalContext.get().get<KomiStoreLogger>())
+                    } else {
+                        systemClipboard
+                    }
+                }
+            CompositionLocalProvider(LocalClipboard provides clipboard) {
+                App(
+                    deepLinkUri = deepLinkUri,
+                    onDeepLinkConsumed = { deepLinkUri = null },
+                    onResolvedDarkTheme = { resolvedDark = it },
+                )
+            }
         }
     }
 }

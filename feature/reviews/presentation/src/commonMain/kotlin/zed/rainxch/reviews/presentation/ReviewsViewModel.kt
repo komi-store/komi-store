@@ -1,14 +1,20 @@
 package zed.rainxch.reviews.presentation
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.navigation.toRoute
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
@@ -29,7 +35,15 @@ import zed.rainxch.core.domain.model.reviews.ReviewTarget
 import zed.rainxch.core.domain.model.reviews.ReviewVote
 import zed.rainxch.core.domain.repository.ReviewsRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.domain.scheduling.WriteOutcome
+import zed.rainxch.core.domain.scheduling.WriteSubmissionRunner
+import zed.rainxch.core.domain.scheduling.userRetryIf
 import zed.rainxch.core.presentation.components.reviews.toUi
+import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.reviews_cannot_account_too_new
 import zed.rainxch.githubstore.core.presentation.res.reviews_cannot_banned
@@ -45,17 +59,57 @@ import zed.rainxch.reviews.presentation.utils.isReviewsUnavailable
 import zed.rainxch.reviews.presentation.utils.reviewMessage
 
 class ReviewsViewModel(
-    owner: String,
-    repo: String,
-    sourceHost: String?,
-    openComposer: Boolean,
-    composerRating: Int,
-    private val version: String?,
-    private val appLabel: String?,
+    savedStateHandle: SavedStateHandle,
     private val repository: ReviewsRepository,
     private val userSessionRepository: UserSessionRepository,
+    private val writeSubmissionRunner: WriteSubmissionRunner? = null,
 ) : ViewModel() {
+    @Suppress("LongParameterList")
+    internal constructor(
+        owner: String,
+        repo: String,
+        sourceHost: String?,
+        openComposer: Boolean,
+        composerRating: Int,
+        version: String?,
+        appLabel: String?,
+        repository: ReviewsRepository,
+        userSessionRepository: UserSessionRepository,
+        writeSubmissionRunner: WriteSubmissionRunner? = null,
+    ) : this(
+        savedStateHandle =
+            SavedStateHandle(
+                buildMap {
+                    put("owner", owner)
+                    put("repo", repo)
+                    sourceHost?.let { put("sourceHost", it) }
+                    put("openComposer", openComposer)
+                    put("composerRating", composerRating)
+                    version?.let { put("version", it) }
+                    appLabel?.let { put("appLabel", it) }
+                },
+            ),
+        repository = repository,
+        userSessionRepository = userSessionRepository,
+        writeSubmissionRunner = writeSubmissionRunner,
+    )
+
+    private val route = savedStateHandle.toRoute<GithubStoreGraph.ReviewsScreen>()
+    private val owner: String = route.owner
+    private val repo: String = route.repo
+    private val sourceHost: String? = route.sourceHost
+    private val openComposer: Boolean = route.openComposer
+    private val composerRating: Int = route.composerRating
+    private val version: String? = route.version
+    private val appLabel: String? = route.appLabel
+
+    private val writeRunner: WriteSubmissionRunner by lazy {
+        writeSubmissionRunner ?: WriteSubmissionRunner()
+    }
     private val target = ReviewTarget(owner = owner, name = repo, host = sourceHost)
+    val sceneTicket: SceneTicket = SceneTicket(SceneSlot.StackScreen, "reviews:$owner/$repo:${sourceHost.orEmpty()}:${hashCode()}")
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
 
     private val _state = MutableStateFlow(ReviewsUiState())
     val state = _state.asStateFlow()
@@ -80,6 +134,8 @@ class ReviewsViewModel(
     private var signedIn = false
     private var viewerId: Long? = null
     private var requestGeneration = 0
+    private var loadJob: Job? = null
+    private var loadMoreJob: Job? = null
     private var composerPending = openComposer
 
     // The rating tapped on Details; it fills the first composer only.
@@ -88,14 +144,19 @@ class ReviewsViewModel(
     // Until /mine answers, the viewer's own review is unknown, and a composer opened then would start a
     // new review over it.
     private var mineLoaded = false
+    private var mineFailed = false
+
+    // The network refuses a hidden page, and the sign-in happens on another one, so /mine waits until this page is back.
+    private val isSceneVisible = MutableStateFlow(true)
 
     init {
         load()
-        viewModelScope.launch {
+        sceneScope.launch {
             userSessionRepository
                 .isUserLoggedIn()
                 .distinctUntilChanged()
                 .collectLatest { loggedIn ->
+                    isSceneVisible.first { it }
                     signedIn = loggedIn
                     viewerId =
                         if (loggedIn) {
@@ -113,12 +174,28 @@ class ReviewsViewModel(
         }
     }
 
+    fun onSceneLeft() {
+        isSceneVisible.value = false
+    }
+
+    fun onSceneEntered() {
+        if (isSceneVisible.value) return
+        isSceneVisible.value = true
+        if (_state.value.errorMessage != null) load()
+        retryMine()
+    }
+
+    private fun retryMine(isRetry: Boolean = false) {
+        if (mineFailed) sceneScope.launch(userRetryIf(isRetry)) { loadMine() }
+    }
+
     fun onAction(action: ReviewsAction) {
         when (action) {
             ReviewsAction.OnBackClick, ReviewsAction.OnSignInClick, ReviewsAction.OnOpenModeration -> {}
 
             ReviewsAction.OnRetry -> {
-                load()
+                load(isRetry = true)
+                retryMine(isRetry = true)
             }
 
             ReviewsAction.OnLoadMore -> {
@@ -214,7 +291,10 @@ class ReviewsViewModel(
     private fun load(
         sort: ReviewSort = _state.value.sort,
         rating: Int? = _state.value.ratingFilter,
+        isRetry: Boolean = false,
     ) {
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
         requestGeneration += 1
         loaded = emptyList()
         _state.update {
@@ -229,26 +309,28 @@ class ReviewsViewModel(
                 reviews = persistentListOf(),
             )
         }
-        loadPage(page = 1, generation = requestGeneration)
+        loadJob = loadPage(page = 1, generation = requestGeneration, isRetry = isRetry)
     }
 
     private fun loadNextPage() {
         val current = _state.value
         if (current.isLoading || current.isLoadingMore || current.endReached || current.errorMessage != null) return
+        if (loadJob?.isActive == true || loadMoreJob?.isActive == true) return
         _state.update { it.copy(loadMoreFailed = false) }
-        loadPage(page = current.page + 1, generation = requestGeneration)
+        loadMoreJob = loadPage(page = current.page + 1, generation = requestGeneration, isRetry = current.loadMoreFailed)
     }
 
     private fun loadPage(
         page: Int,
         generation: Int,
-    ) {
+        isRetry: Boolean,
+    ): Job {
         val append = page > 1
-        viewModelScope.launch {
+        return sceneScope.launch(userRetryIf(isRetry)) {
             _state.update { if (append) it.copy(isLoadingMore = true) else it.copy(isLoading = true) }
             val current = _state.value
-            repository
-                .getReviews(target, current.sort, current.ratingFilter, page)
+            val response = repository.getReviews(target, current.sort, current.ratingFilter, page)
+            response
                 .onSuccess { result ->
                     if (generation != requestGeneration) return@onSuccess
                     loaded = if (append) loaded + result.reviews.filterNot { r -> loaded.any { it.id == r.id } } else result.reviews
@@ -265,6 +347,7 @@ class ReviewsViewModel(
                     }
                     publishReviews()
                 }.onFailure { error ->
+                    if (error is CancellationException) throw error
                     if (generation != requestGeneration) return@onFailure
                     _state.update {
                         it.copy(
@@ -282,6 +365,7 @@ class ReviewsViewModel(
 
     private suspend fun loadMine() {
         mineLoaded = false
+        mineFailed = false
         if (!signedIn) {
             mine = null
             votes = emptyMap()
@@ -314,7 +398,8 @@ class ReviewsViewModel(
                     openComposer()
                 }
             }.onFailure { error ->
-                if (composerPending) {
+                mineFailed = true
+                if (composerPending && isSceneVisible.value) {
                     composerPending = false
                     message(error.reviewMessage())
                 }
@@ -368,41 +453,62 @@ class ReviewsViewModel(
     }
 
     private fun submit() {
-        val composer = _state.value.composer?.takeIf { it.rating in REVIEW_RATING_RANGE && !it.isSubmitting } ?: return
+        val opKey = "review:submit:${target.host.orEmpty()}:${target.owner}/${target.name}"
+        val composer =
+            _state.value.composer
+                ?.takeIf { it.rating in REVIEW_RATING_RANGE && !it.isSubmitting && !writeRunner.isInFlight(opKey) }
+                ?: return
         if (composer.text.length > MAX_TEXT) {
             message(Res.string.reviews_error_too_long)
             return
         }
         val previous = mine
-        viewModelScope.launch {
-            updateComposer { it.copy(isSubmitting = true) }
-            val draft =
-                ReviewDraft(
-                    rating = composer.rating,
-                    text = composer.text,
-                    version = composer.version,
-                    platform = ReviewPlatform.valueOf(getPlatform().name),
-                    appLabel = appLabel ?: mine?.appLabel,
-                )
-            repository
-                .submit(target, draft)
-                .onSuccess { review ->
-                    mine = review
-                    if (!review.hidden) adjustSummary(removed = previous?.rating, added = review.rating)
-                    _state.update { it.copy(composer = null) }
-                    publishReviews()
-                    message(if (composer.isEditing) Res.string.reviews_saved else Res.string.reviews_posted)
-                }.onFailure { error ->
-                    updateComposer { it.copy(isSubmitting = false) }
-                    message(error.reviewMessage())
+        updateComposer { it.copy(isSubmitting = true) }
+        val draft =
+            ReviewDraft(
+                rating = composer.rating,
+                text = composer.text,
+                version = composer.version,
+                platform = ReviewPlatform.valueOf(getPlatform().name),
+                appLabel = appLabel ?: mine?.appLabel,
+            )
+        writeRunner.submit(
+            key = opKey,
+            block = { repository.submit(target, draft) },
+            onOutcome = { outcome ->
+                when (outcome) {
+                    is WriteOutcome.Succeeded -> {
+                        val review = outcome.value
+                        mine = review
+                        if (!review.hidden) adjustSummary(removed = previous?.rating, added = review.rating)
+                        // The composer can be closed and opened again while a review is on its way. That new draft stays.
+                        _state.update { st -> st.copy(composer = st.composer?.takeUnless { it.isSubmitting }) }
+                        publishReviews()
+                        emitMessage(if (composer.isEditing) Res.string.reviews_saved else Res.string.reviews_posted)
+                    }
+
+                    WriteOutcome.AlreadyInFlight -> {
+                        return@submit
+                    }
+
+                    is WriteOutcome.TimedOut -> {
+                        _state.update { st -> st.copy(composer = (st.composer ?: composer).copy(isSubmitting = false)) }
+                        emitMessage(Res.string.reviews_load_failed)
+                    }
+
+                    is WriteOutcome.Failed -> {
+                        _state.update { st -> st.copy(composer = (st.composer ?: composer).copy(isSubmitting = false)) }
+                        emitMessage(outcome.error.reviewMessage())
+                    }
                 }
-        }
+            },
+        )
     }
 
     private fun deleteMine() {
         _state.update { it.copy(isConfirmingDelete = false) }
         val previous = mine
-        viewModelScope.launch {
+        sceneScope.launch {
             repository
                 .deleteMine(target)
                 .onSuccess {
@@ -448,7 +554,7 @@ class ReviewsViewModel(
             val tap = (voteTaps[reviewId] ?: 0) + 1
             voteTaps[reviewId] = tap
             val lock = voteLocks.getOrPut(reviewId) { Mutex() }
-            viewModelScope.launch {
+            sceneScope.launch {
                 lock.withLock {
                     repository
                         .setVote(reviewId, next)
@@ -477,19 +583,36 @@ class ReviewsViewModel(
 
     private fun sendReport() {
         val report = _state.value.report?.takeUnless { it.isSending } ?: return
-        val reason = report.reason ?: return
-        viewModelScope.launch {
-            _state.update { it.copy(report = report.copy(isSending = true)) }
-            repository
-                .report(report.reviewId, reason, report.note)
-                .onSuccess {
-                    _state.update { it.copy(report = null) }
-                    message(Res.string.reviews_report_sent)
-                }.onFailure { error ->
-                    _state.update { it.copy(report = it.report?.copy(isSending = false)) }
-                    message(error.reviewMessage())
+        val reason = report.reason
+        val opKey = "review:report:${report.reviewId}"
+        if (reason == null || writeRunner.isInFlight(opKey)) return
+        _state.update { it.copy(report = report.copy(isSending = true)) }
+        writeRunner.submit(
+            key = opKey,
+            block = { repository.report(report.reviewId, reason, report.note) },
+            onOutcome = { outcome ->
+                when (outcome) {
+                    is WriteOutcome.Succeeded -> {
+                        _state.update { it.copy(report = null) }
+                        emitMessage(Res.string.reviews_report_sent)
+                    }
+
+                    WriteOutcome.AlreadyInFlight -> {
+                        return@submit
+                    }
+
+                    is WriteOutcome.TimedOut -> {
+                        _state.update { st -> st.copy(report = (st.report ?: report).copy(isSending = false)) }
+                        emitMessage(Res.string.reviews_load_failed)
+                    }
+
+                    is WriteOutcome.Failed -> {
+                        _state.update { st -> st.copy(report = (st.report ?: report).copy(isSending = false)) }
+                        emitMessage(outcome.error.reviewMessage())
+                    }
                 }
-        }
+            },
+        )
     }
 
     private fun openReply(reviewId: String) {
@@ -504,25 +627,42 @@ class ReviewsViewModel(
 
     private fun sendReply() {
         val reply = _state.value.reply ?: return
-        if (reply.text.isBlank() || reply.isSending) return
-        viewModelScope.launch {
-            _state.update { it.copy(reply = reply.copy(isSending = true)) }
-            repository
-                .reply(reply.reviewId, reply.text)
-                .onSuccess { posted ->
-                    loaded = loaded.map { r -> if (r.id == reply.reviewId) r.copy(reply = posted) else r }
-                    _state.update { it.copy(reply = null) }
-                    publishReviews()
-                    message(Res.string.reviews_reply_posted)
-                }.onFailure { error ->
-                    _state.update { it.copy(reply = it.reply?.copy(isSending = false)) }
-                    message(error.reviewMessage())
+        val opKey = "review:reply:${reply.reviewId}"
+        if (reply.text.isBlank() || reply.isSending || writeRunner.isInFlight(opKey)) return
+        _state.update { it.copy(reply = reply.copy(isSending = true)) }
+        writeRunner.submit(
+            key = opKey,
+            block = { repository.reply(reply.reviewId, reply.text) },
+            onOutcome = { outcome ->
+                when (outcome) {
+                    is WriteOutcome.Succeeded -> {
+                        val posted = outcome.value
+                        loaded = loaded.map { r -> if (r.id == reply.reviewId) r.copy(reply = posted) else r }
+                        _state.update { it.copy(reply = null) }
+                        publishReviews()
+                        emitMessage(Res.string.reviews_reply_posted)
+                    }
+
+                    WriteOutcome.AlreadyInFlight -> {
+                        return@submit
+                    }
+
+                    is WriteOutcome.TimedOut -> {
+                        _state.update { st -> st.copy(reply = (st.reply ?: reply).copy(isSending = false)) }
+                        emitMessage(Res.string.reviews_load_failed)
+                    }
+
+                    is WriteOutcome.Failed -> {
+                        _state.update { st -> st.copy(reply = (st.reply ?: reply).copy(isSending = false)) }
+                        emitMessage(outcome.error.reviewMessage())
+                    }
                 }
-        }
+            },
+        )
     }
 
     private fun deleteReply(reviewId: String) {
-        viewModelScope.launch {
+        sceneScope.launch {
             repository
                 .deleteReply(reviewId)
                 .onSuccess {
@@ -539,14 +679,18 @@ class ReviewsViewModel(
 
     private fun requireSignIn(block: () -> Unit) {
         if (!signedIn) {
-            viewModelScope.launch { _events.send(ReviewsEvent.OnNavigateToAuthentication) }
+            sceneScope.launch { _events.send(ReviewsEvent.OnNavigateToAuthentication) }
             return
         }
         block()
     }
 
     private fun message(resource: StringResource) {
-        viewModelScope.launch { _events.send(ReviewsEvent.OnMessage(getString(resource))) }
+        sceneScope.launch { _events.send(ReviewsEvent.OnMessage(getString(resource))) }
+    }
+
+    private suspend fun emitMessage(resource: StringResource) {
+        _events.trySend(ReviewsEvent.OnMessage(getString(resource)))
     }
 
     private fun CannotReviewReason.message(): StringResource =
@@ -555,6 +699,12 @@ class ReviewsViewModel(
             CannotReviewReason.OWN_REPO -> Res.string.reviews_cannot_own_repo
             CannotReviewReason.BANNED -> Res.string.reviews_cannot_banned
         }
+
+    override fun onCleared() {
+        super.onCleared()
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
+    }
 
     private companion object {
         const val MAX_TEXT = 2000
