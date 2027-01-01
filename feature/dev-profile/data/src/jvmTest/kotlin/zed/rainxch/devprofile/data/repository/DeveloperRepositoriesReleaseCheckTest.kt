@@ -23,6 +23,7 @@ import zed.rainxch.core.domain.model.system.Platform
 import java.lang.reflect.Proxy
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -38,6 +39,17 @@ class DeveloperRepositoriesReleaseCheckTest {
                 assertEquals(listOf("alpha", "beta"), repos.map { it.name })
                 assertEquals(listOf(true, false), repos.map { it.hasInstallableAssets })
                 assertEquals(listOf("v1", null), repos.map { it.latestVersion })
+            }
+        }
+
+    @Test
+    fun aReleaseCheckWithoutAnAnswerIsReported() =
+        runBlocking {
+            withRepository(unreachable = setOf("beta")) { repository ->
+                val loaded = repository.getDeveloperRepositories("acme").getOrThrow()
+
+                assertNotNull(loaded.refusal)
+                assertEquals(listOf(true, false), loaded.repositories.map { it.hasInstallableAssets })
             }
         }
 
@@ -62,7 +74,8 @@ class DeveloperRepositoriesReleaseCheckTest {
         }
 
     private suspend fun withRepository(
-        refused: Set<String>,
+        refused: Set<String> = emptySet(),
+        unreachable: Set<String> = emptySet(),
         names: List<String> = listOf("alpha", "beta"),
         block: suspend (DeveloperProfileRepositoryImpl) -> Unit,
     ) {
@@ -80,6 +93,10 @@ class DeveloperRepositoriesReleaseCheckTest {
 
                         path.substringAfterLast('/') in refused -> {
                             respond("", HttpStatusCode.TooManyRequests)
+                        }
+
+                        path.substringAfterLast('/') in unreachable -> {
+                            respond("", HttpStatusCode.ServiceUnavailable)
                         }
 
                         else -> {

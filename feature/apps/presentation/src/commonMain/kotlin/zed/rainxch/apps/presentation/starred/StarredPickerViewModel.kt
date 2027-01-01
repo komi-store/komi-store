@@ -181,13 +181,17 @@ class StarredPickerViewModel(
                     return@launch
                 }
 
-                val firstPage =
+                val sync =
                     if (starredRepository.needsSync()) {
-                        starredRepository.syncStarredPage(page = 1, forceRefresh = false).getOrNull()
+                        starredRepository.syncStarredPage(page = 1, forceRefresh = false)
                     } else {
                         null
                     }
+                val firstPage = sync?.getOrNull()
                 val starred = starredRepository.getAllStarred().first()
+                val loadError = sync?.exceptionOrNull()?.takeIf { starred.isEmpty() }
+                if (loadError is CancellationException) throw loadError
+                val errorMessage = loadError?.toLoadErrorMessage(Res.string.sync_starred_failed)
                 val tracked = trackedRepos()
                 val seedCandidates = starred.map { repo -> repo.toCandidate(tracked) }
 
@@ -205,6 +209,7 @@ class StarredPickerViewModel(
                         scanTotal = seedCandidates.size,
                         currentPage = firstPage?.page?.coerceAtLeast(1) ?: 1,
                         hasMore = firstPage?.hasMore ?: false,
+                        errorMessage = errorMessage,
                         isLoadingMore = false,
                         loadMoreErrorMessage = null,
                     )

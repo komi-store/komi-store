@@ -106,19 +106,28 @@ private fun StarredPickerScreen(
                 }
 
                 StarredPickerState.Phase.Empty -> {
-                    Box(
+                    Column(
                         modifier = Modifier.fillMaxSize().padding(24.dp),
-                        contentAlignment = Alignment.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
                     ) {
                         KomiText(
                             text = if (!state.isAuthenticated) {
                                 stringResource(Res.string.starred_picker_sign_in_required)
                             } else {
-                                stringResource(Res.string.starred_picker_empty)
+                                state.errorMessage ?: stringResource(Res.string.starred_picker_empty)
                             },
                             role = KomiTextRole.Body,
                             color = colors.onSurfaceVariant,
                         )
+                        if (state.errorMessage != null) {
+                            KomiButton(
+                                onClick = { onAction(StarredPickerAction.OnRetry) },
+                                label = stringResource(Res.string.retry),
+                                variant = KomiButtonVariant.Text,
+                                size = KomiButtonSize.Sm,
+                            )
+                        }
                     }
                 }
 

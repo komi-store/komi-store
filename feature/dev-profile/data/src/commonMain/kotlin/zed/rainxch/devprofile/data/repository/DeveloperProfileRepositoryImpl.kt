@@ -20,6 +20,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.network.BackendApiClient
+import zed.rainxch.core.data.network.BackendException
 import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.GitHubClientProvider
 import zed.rainxch.core.data.network.HttpStatusException
@@ -320,10 +321,10 @@ class DeveloperProfileRepositoryImpl(
                 } else {
                     ReleaseInfo.EMPTY
                 }
-            } catch (e: RateLimitException) {
-                refusal = e
-                ReleaseInfo.EMPTY
-            } catch (e: GatewayAccessDeniedException) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.warn("Failed to check releases for ${repo.fullName}", e)
                 refusal = e
                 ReleaseInfo.EMPTY
             }
@@ -411,84 +412,72 @@ class DeveloperProfileRepositoryImpl(
             },
             onFailure = { error ->
                 if (!shouldFallbackToGithubOrRethrow(error, isSignedIn = signedIn)) {
-                    return ReleaseInfo.EMPTY
+                    return if (error is BackendException) ReleaseInfo.EMPTY else throw error
                 }
             },
         )
 
-        return try {
-            val releases =
-                networkRunner.runGithubHttp(
-                    owner = OWNER,
-                    operationId = "dev-rel-gh:$owner/$repoName",
-                    source = NetworkSource.Details,
-                    trafficClass = NetworkTrafficClass.BatchScan,
-                    demand = TaskDemand.SpareCapacityOnly,
-                    request = {
-                        httpClient.get("/repos/$owner/$repoName/releases") {
-                            parameter("per_page", 10)
-                        }
-                    },
-                    decode = { response ->
-                        if (!response.status.isSuccess()) {
-                            HttpStatusException
-                                .fromResponse(response)
-                                .toRateLimitExceptionOrNull()
-                                ?.let { throw it }
-                            null
-                        } else {
-                            response.body<List<ReleaseNetworkModel>>()
-                        }
-                    },
-                ) ?: return ReleaseInfo.EMPTY
+        val releases =
+            networkRunner.runGithubHttp(
+                owner = OWNER,
+                operationId = "dev-rel-gh:$owner/$repoName",
+                source = NetworkSource.Details,
+                trafficClass = NetworkTrafficClass.BatchScan,
+                demand = TaskDemand.SpareCapacityOnly,
+                request = {
+                    httpClient.get("/repos/$owner/$repoName/releases") {
+                        parameter("per_page", 10)
+                    }
+                },
+                decode = { response ->
+                    if (!response.status.isSuccess()) {
+                        val error = HttpStatusException.fromResponse(response)
+                        error.toRateLimitExceptionOrNull()?.let { throw it }
+                        if (error.statusCode >= HttpStatusCode.InternalServerError.value) throw error
+                        null
+                    } else {
+                        response.body<List<ReleaseNetworkModel>>()
+                    }
+                },
+            ) ?: return ReleaseInfo.EMPTY
 
-            val stableRelease =
-                releases.firstOrNull {
-                    it.draft != true && it.prerelease != true
-                }
-
-            if (stableRelease == null) {
-                return ReleaseInfo(releases.isNotEmpty(), false, null, null)
+        val stableRelease =
+            releases.firstOrNull {
+                it.draft != true && it.prerelease != true
             }
 
-            val hasInstallableAssets =
-                stableRelease.assets.any { asset ->
-                    val name = asset.name.lowercase()
-                    when (platform) {
-                        Platform.ANDROID -> {
-                            name.endsWith(".apk")
-                        }
+        if (stableRelease == null) {
+            return ReleaseInfo(releases.isNotEmpty(), false, null, null)
+        }
 
-                        Platform.WINDOWS -> {
-                            isWindowsInstaller(name)
-                        }
+        val hasInstallableAssets =
+            stableRelease.assets.any { asset ->
+                val name = asset.name.lowercase()
+                when (platform) {
+                    Platform.ANDROID -> {
+                        name.endsWith(".apk")
+                    }
 
-                        Platform.MACOS -> {
-                            name.endsWith(".dmg") || name.endsWith(".pkg")
-                        }
+                    Platform.WINDOWS -> {
+                        isWindowsInstaller(name)
+                    }
 
-                        Platform.LINUX -> {
-                            isLinuxInstaller(name)
-                        }
+                    Platform.MACOS -> {
+                        name.endsWith(".dmg") || name.endsWith(".pkg")
+                    }
+
+                    Platform.LINUX -> {
+                        isLinuxInstaller(name)
                     }
                 }
+            }
 
-            ReleaseInfo(
-                hasReleases = true,
-                hasInstallable = hasInstallableAssets,
-                latestVersion = stableRelease.tagName,
-                publishedAt = stableRelease.publishedAt,
-            )
-        } catch (e: RateLimitException) {
-            throw e
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: GatewayAccessDeniedException) {
-            throw e
-        } catch (e: Exception) {
-            logger.warn("Failed to check releases for $owner/$repoName : ${e.message}")
-            ReleaseInfo.EMPTY
-        }
+        return ReleaseInfo(
+            hasReleases = true,
+            hasInstallable = hasInstallableAssets,
+            latestVersion = stableRelease.tagName,
+            publishedAt = stableRelease.publishedAt,
+        )
     }
 
     @Serializable

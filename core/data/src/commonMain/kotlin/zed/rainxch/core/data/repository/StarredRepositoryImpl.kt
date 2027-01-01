@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -105,6 +106,14 @@ class StarredRepositoryImpl(
     private val userCursorLock = Mutex()
     private var lastUserCursorKey: String? = null
     private val userCursorsByPage = mutableMapOf<Int, String?>()
+
+    init {
+        tokenStore?.let { store ->
+            (validationScope ?: ownedValidationScope).launch {
+                store.tokenFlow().filterNotNull().collect { replaceStarsOfAnotherAccount() }
+            }
+        }
+    }
 
     companion object {
         private const val OWNER = "StarredRepository"
@@ -349,15 +358,30 @@ class StarredRepositoryImpl(
         starredRepoDao.getCount() == 0 &&
             !(lastFullSyncFoundNone ?: (ksafe?.safeGet(K_FULL_SYNC_FOUND_NONE, false) == true))
 
+    // Home, Search and the app page read the stored stars without asking for a sync.
+    private suspend fun replaceStarsOfAnotherAccount() {
+        try {
+            if (startOverForAnotherAccount()) {
+                val _ = syncStarredRepos()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.e(e) { "Failed to replace the stars of the previous account" }
+        }
+    }
+
     // The stored stars, the last sync and the round belong to one account. Every sign-in brings a new token.
-    private suspend fun startOverForAnotherAccount() {
-        val account = accessToken()?.hashCode()?.toLong() ?: return
-        streamingRoundLock.withLock {
-            if (account == starsAccount) return
+    private suspend fun startOverForAnotherAccount(): Boolean {
+        val account = accessToken()?.hashCode()?.toLong() ?: return false
+        return streamingRoundLock.withLock {
+            if (account == starsAccount) return@withLock false
             val previous = starsAccount ?: ksafe?.safeGet<Long?>(K_STARS_ACCOUNT, null)
-            if (previous != null && previous != account) clearAll()
+            val isAnotherAccount = previous != null && previous != account
+            if (isAnotherAccount) clearAll()
             starsAccount = account
             val _ = ksafe?.safePut(K_STARS_ACCOUNT, account)
+            isAnotherAccount
         }
     }
 

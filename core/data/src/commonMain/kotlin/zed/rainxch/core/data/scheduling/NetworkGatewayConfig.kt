@@ -28,10 +28,12 @@ data class NetworkGatewayConfig(
 
     fun sourceKeyCap(sourceKey: String): Int = sourceKeyOverrides[sourceKey] ?: sourceMaxConcurrent
 
-    // Update checks share the window of a server with the pages, so a check of a big library leaves a quarter of it free.
+    // Update and release checks share the window of a server with the pages, so a big library or a long list of
+    // stars leaves a quarter of it free.
     fun requestsPerWindowFor(egress: NetworkEgress): Int {
         val limit = if (egress.credentialGroup == UpdateEgress.BACKEND_GROUP) BACKEND_REQUESTS_PER_WINDOW else requestsPerWindow
-        return if (egress.source == NetworkSource.UpdateCheck) limit - limit / PAGE_SHARE_DIVISOR else limit
+        val isScan = egress.source == NetworkSource.UpdateCheck || egress.trafficClass == NetworkTrafficClass.BatchScan
+        return if (isScan) limit - limit / PAGE_SHARE_DIVISOR else limit
     }
 
     fun validated(): NetworkGatewayConfig? {

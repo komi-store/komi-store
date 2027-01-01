@@ -11,11 +11,13 @@ import zed.rainxch.core.domain.model.repository.StarredPage
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import java.io.IOException
 import java.lang.reflect.Proxy
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import zed.rainxch.core.domain.model.repository.StarredRepository as StarredRepoModel
 
@@ -106,6 +108,27 @@ class StarredPickerBackfillTest {
             assertEquals(emptyList(), repository.pageRequests)
         }
 
+    @Test
+    fun aFailedFirstLoadIsNotAnEmptyList() =
+        runBlocking {
+            val repository = FakeStarredRepository(initial = null, isSyncNeeded = true)
+            repository.pageFailure = IOException("offline")
+            val viewModel = pickerViewModel(repository)
+
+            withTimeout(5_000L) {
+                while (viewModel.state.value.errorMessage == null) delay(10L)
+            }
+            assertEquals(StarredPickerState.Phase.Empty, viewModel.state.value.phase)
+
+            repository.pageFailure = null
+            repository.rows.value = listOf(star(42L, "alpha"))
+            viewModel.onAction(StarredPickerAction.OnRetry)
+            withTimeout(5_000L) {
+                while (viewModel.state.value.phase != StarredPickerState.Phase.Ready) delay(10L)
+            }
+            assertNull(viewModel.state.value.errorMessage)
+        }
+
     private fun star(
         id: Long,
         name: String,
@@ -143,10 +166,11 @@ class StarredPickerBackfillTest {
         } as T
 
     private class FakeStarredRepository(
-        initial: StarredRepoModel,
+        initial: StarredRepoModel?,
         private val isSyncNeeded: Boolean,
     ) : StarredRepository {
-        val rows = MutableStateFlow(listOf(initial))
+        val rows = MutableStateFlow(listOfNotNull(initial))
+        var pageFailure: Exception? = null
         val pageRequests = mutableListOf<Int>()
         val backgroundSyncs = AtomicInteger(0)
 
@@ -172,6 +196,7 @@ class StarredPickerBackfillTest {
             forceRefresh: Boolean,
         ): Result<StarredPage> {
             pageRequests += page
+            pageFailure?.let { return Result.failure(it) }
             return Result.success(StarredPage(page = page, repositories = rows.value, hasMore = true))
         }
 

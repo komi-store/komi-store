@@ -303,14 +303,13 @@ class StarredRepositoryStreamingTest {
                 val _ = harness.repository.syncStarredPage(1).getOrThrow()
                 assertFalse(harness.repository.needsSync(), "the same account goes on where it stopped")
 
-                harness.tokenStore.setToken("gho_second")
-                assertTrue(harness.repository.needsSync())
-                assertEquals(emptySet(), harness.storedIds())
-
                 harness.github.pages = { _, _ -> listOf(RepoFixture(300L, "second")) }
-                val _ = harness.repository.syncStarredPage(1).getOrThrow()
-                assertEquals(setOf(300L), harness.storedIds())
-                assertFalse(harness.repository.needsSync())
+                harness.tokenStore.setToken("gho_second")
+                withTimeout(10_000L) {
+                    while (harness.storedIds() != setOf(300L)) delay(10L)
+                }
+                harness.tokenStore.setToken(null)
+                assertEquals(setOf(300L), harness.storedIds(), "signing out keeps the stars")
                 harness.repository.awaitReleaseValidation()
             } finally {
                 harness.close()
