@@ -273,7 +273,7 @@ fun DetailsRoot(
                     )
                 }
             },
-            onOpenIssues = state.repository?.takeIf { it.sourceHost == null }?.let { repo ->
+            onOpenIssues = state.repository?.takeIf { it.sourceHost == null && it.hasIssues }?.let { repo ->
                 { onNavigateToIssues(repo.owner.login, repo.name) }
             },
             onOpenSecurity = state.repository?.takeIf { it.sourceHost == null }?.let { repo ->

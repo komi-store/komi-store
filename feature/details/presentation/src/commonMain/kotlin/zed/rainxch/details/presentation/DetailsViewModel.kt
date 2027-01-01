@@ -4854,7 +4854,9 @@ class DetailsViewModel(
 
             else -> {
                 try {
-                    detailsRepository.refreshRepository(owner, name)
+                    // The backend doesn't send hasIssues yet, so a missing value must not turn issues back on.
+                    val refreshed = detailsRepository.refreshRepository(owner, name)
+                    refreshed.copy(hasIssues = refreshed.hasIssues && repo.hasIssues)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: RefreshException) {

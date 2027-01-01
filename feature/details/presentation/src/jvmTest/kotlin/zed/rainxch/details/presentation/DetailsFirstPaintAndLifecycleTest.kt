@@ -754,6 +754,47 @@ class DetailsFirstPaintAndLifecycleTest {
         }
 
     @Test
+    fun refreshKeepsIssuesTurnedOffWhenTheServerLeavesTheFlagOut() =
+        runBlocking {
+            val repo =
+                FakeDetailsRepository(
+                    onGetRepo = { sampleRepo().copy(hasIssues = false) },
+                    onRefreshRepo = { sampleRepo().copy(description = "Refreshed") },
+                    onGetAllReleases = { listOf(sampleRelease(id = 1L, tag = "v1.0.0")) },
+                )
+            val (vm, store) = buildFixture(repo)
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                val loaded = withTimeout(5_000L) { vm.state.first { it.allReleases.isNotEmpty() && it.stats != null } }
+                assertEquals(false, loaded.repository?.hasIssues)
+                assertEquals(0, loaded.stats?.openIssues)
+
+                vm.onAction(DetailsAction.Refresh)
+                val refreshed = withTimeout(5_000L) { vm.state.first { it.repository?.description == "Refreshed" } }
+                assertEquals(false, refreshed.repository?.hasIssues)
+                assertEquals(0, refreshed.stats?.openIssues)
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
+    fun issueCountStaysWhenIssuesAreOn() =
+        runBlocking {
+            val (vm, store) = buildFixture(FakeDetailsRepository())
+            val collectJob = launch { vm.state.collect {} }
+            try {
+                val loaded = withTimeout(5_000L) { vm.state.first { it.stats != null } }
+                assertEquals(true, loaded.repository?.hasIssues)
+                assertEquals(3, loaded.stats?.openIssues)
+            } finally {
+                collectJob.cancel()
+                store.clear()
+            }
+        }
+
+    @Test
     fun cancelledRefreshStopsTheSpinner() =
         runBlocking<Unit> {
             val repo =

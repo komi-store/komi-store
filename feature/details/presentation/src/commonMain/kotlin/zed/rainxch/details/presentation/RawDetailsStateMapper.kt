@@ -67,6 +67,9 @@ internal fun RawDetailsState.toView(): DetailsState {
             selectedRelease?.copy(description = translated)
         } ?: selectedRelease
 
+    // The count includes pull requests, so a repository with issues turned off would still show a number.
+    val shownStats = if (repository?.hasIssues == false) stats?.copy(openIssues = 0) else stats
+
     return DetailsState(
         isLoading = isLoading,
         areSectionsPending = areSectionsPending,
@@ -87,7 +90,7 @@ internal fun RawDetailsState.toView(): DetailsState {
         isReleaseSelectorVisible = isReleaseSelectorVisible,
         selectedReleaseCategory = selectedReleaseCategory,
         isVersionPickerVisible = isVersionPickerVisible,
-        stats = stats,
+        stats = shownStats,
         readmeMarkdown = displayedReadme,
         readmeLanguage = displayedReadmeLanguage,
         sectionsLoad = sectionsLoad,
