@@ -1168,6 +1168,7 @@
     <string name="translation_card_translate_to">Traduzir para %1$s</string>
     <string name="translation_card_show_original">Mostrar original</string>
     <string name="translation_card_show_translation">Mostrar tradução</string>
+    <string name="details_automatic_translation">Tradução automática</string>
     <string name="translation_card_cancel">Cancelar</string>
     <string name="translation_card_retry">Tentar novamente</string>
     <string name="translation_card_detected_source">Idioma detectado: %1$s</string>
@@ -1330,7 +1331,7 @@
 
     <!-- Auto-translate -->
     <string name="translation_auto_title">Traduzir repositórios automaticamente</string>
-    <string name="translation_auto_subtitle">Traduz o README e as notas de versão ao abrir um repositório, para o idioma do app.</string>
+    <string name="translation_auto_subtitle">Traduz README, notas de versão e descrições. As descrições que você vê são enviadas ao seu serviço de tradução.</string>
     <string name="translation_auto_target_label">Traduzir para</string>
     <string name="translation_auto_target_followup">Seguindo o idioma do app (%1$s)</string>
 

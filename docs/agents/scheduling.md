@@ -107,7 +107,9 @@ evidence that `SCHED-G` is complete.
 - **Concrete mechanical design & initial thresholds**:
   - Cold start / new process instance always starts in `Cautious(target = 1, prefetch disabled)`.
   - `SoftGlitch` moves `Normal -> Cautious` and never increments `hardFailures`; `TargetTerminal`
-    applies zero penalty.
+    applies zero penalty. Translating the descriptions in a list (`BatchScan`, `NormalProgress`)
+    reports every error as `SoftGlitch`, so it can't suspend the service for a README that the
+    user wants translated.
   - `HardFail` trips to the ban pool (`Suspended`) at `3` consecutive failures (or immediately on
     the first failure during post-probe confirmation).
   - Ban pool cooldown tiers by `probeFailures`: `0 -> 15s`, `1 -> 60s`, `>= 2 -> 180s`, with a

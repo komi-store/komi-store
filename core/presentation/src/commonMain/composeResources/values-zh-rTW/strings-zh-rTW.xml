@@ -1192,7 +1192,7 @@
     <plurals name="skipped_updates_count">
         <item quantity="other">%1$d 個應用</item>
     </plurals>
-    <string name="translation_auto_subtitle">開啟倉庫時自動翻譯 README 和釋出說明。以應用語言為目標語言。</string>
+    <string name="translation_auto_subtitle">自動翻譯 README、釋出說明和應用簡介。看到的簡介會傳送給你選擇的翻譯服務。</string>
     <string name="translation_auto_target_followup">跟隨應用語言（%1$s）</string>
     <string name="translation_auto_target_label">翻譯為</string>
     <string name="translation_auto_title">自動翻譯倉庫</string>
@@ -1202,6 +1202,7 @@
     <string name="translation_card_retry">重試</string>
     <string name="translation_card_show_original">顯示原文</string>
     <string name="translation_card_show_translation">顯示譯文</string>
+    <string name="details_automatic_translation">自動翻譯</string>
     <string name="translation_card_subtitle_idle">將此頁面渲染為其他語言。</string>
     <string name="translation_card_subtitle_original">顯示原文</string>
     <string name="translation_card_subtitle_translated">已翻譯為 %1$s</string>

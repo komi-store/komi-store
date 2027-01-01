@@ -1234,7 +1234,7 @@
         <item quantity="many">%1$d aplikacji</item>
         <item quantity="other">%1$d aplikacji</item>
     </plurals>
-    <string name="translation_auto_subtitle">Tłumacz automatycznie README i informacje o wydaniu przy otwieraniu repozytorium. Używa języka aplikacji jako docelowego.</string>
+    <string name="translation_auto_subtitle">Tłumaczy README, informacje o wydaniu i opisy aplikacji. Wyświetlane opisy są wysyłane do usługi tłumaczenia.</string>
     <string name="translation_auto_target_followup">Zgodnie z językiem aplikacji (%1$s)</string>
     <string name="translation_auto_target_label">Tłumacz na</string>
     <string name="translation_auto_title">Automatyczne tłumaczenie repozytoriów</string>
@@ -1244,6 +1244,7 @@
     <string name="translation_card_retry">Ponów</string>
     <string name="translation_card_show_original">Pokaż oryginał</string>
     <string name="translation_card_show_translation">Pokaż tłumaczenie</string>
+    <string name="details_automatic_translation">Tłumaczenie automatyczne</string>
     <string name="translation_card_subtitle_idle">Wyświetl tę stronę w innym języku.</string>
     <string name="translation_card_subtitle_original">Pokazuję oryginał</string>
     <string name="translation_card_subtitle_translated">Przetłumaczono na %1$s</string>

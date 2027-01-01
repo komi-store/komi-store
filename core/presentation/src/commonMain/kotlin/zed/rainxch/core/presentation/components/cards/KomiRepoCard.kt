@@ -53,6 +53,7 @@ import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.icons.outlined.Download
 import zed.rainxch.core.presentation.icons.outlined.Schedule
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.locals.isBeingTranslated
 import zed.rainxch.core.presentation.personality.ClassicPersonality
 import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.core.presentation.personality.classicPersonality
@@ -178,14 +179,22 @@ fun KomiRepoCard(
                 }
             }
 
-            KomiText(
-                text = description,
-                role = KomiTextRole.Body,
-                color = colors.onSurface,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+            Row(
                 modifier = Modifier.padding(top = gap),
-            )
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                KomiText(
+                    text = description,
+                    role = KomiTextRole.Body,
+                    color = colors.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                // The card shows the original for as long as its translation is pending.
+                if (isBeingTranslated(description)) TranslatingCircle()
+            }
 
             if (compact && (platforms.isNotEmpty() || feed != KomiRepoCardFeed.Plain)) {
                 Row(

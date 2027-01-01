@@ -41,6 +41,7 @@ import zed.rainxch.core.presentation.icons.automirrored.filled.CallSplit
 import zed.rainxch.core.presentation.icons.filled.Code
 import zed.rainxch.core.presentation.icons.filled.Verified
 import zed.rainxch.core.presentation.locals.LocalPersonality
+import zed.rainxch.core.presentation.locals.translatedDescription
 import zed.rainxch.core.presentation.personality.utils.PersonalityPreview
 import zed.rainxch.core.presentation.utils.formatCount
 import zed.rainxch.githubstore.core.presentation.res.*
@@ -122,7 +123,7 @@ fun StarredRepositoryItem(
                 )
             }
 
-            repository.repoDescription?.let { description ->
+            translatedDescription(repository.repoDescription, canRequest = false)?.let { description ->
                 Spacer(Modifier.height(10.dp))
                 KomiText(
                     text = description,

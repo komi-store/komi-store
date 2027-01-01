@@ -10,3 +10,16 @@ The `TranslationProvider` enum has `INDEX_TRANSLATE`, `OPENAI_COMPATIBLE`, `BAID
 - **Microsoft** uses No-Trace by default: text is never stored and never used for training.
 
 The translation cache key includes the provider and the OpenAI-compatible base URL/model/prompt fingerprint, so changing any of them does not reuse the previous provider's cached text. A response that was cut off (`finish_reason` such as `length` or `content_filter`, or an `error` frame in a stream) is surfaced as a failed translation instead of silently returning partial text.
+
+## Descriptions
+
+With "Auto-translate repositories" on, repository descriptions are translated too. `translatedDescription()` (core/presentation) swaps the text only while it is drawn: models, Room rows and search keep the original. Call it with `canRequest = false` where a repository may be private; such a row only shows a translation that already exists. `GithubRepoSummary.isPrivate` carries the mark from GitHub and Forgejo.
+
+`DescriptionTranslatorImpl` (feature/details/data) is one worker for the whole app, behind the `DescriptionTranslator` interface in core/domain:
+
+- It sends a description that stayed on the screen for half a second, up to 8 texts and 1,000 characters in one request. Two requests may run at once, so the cards on the screen do not wait for the ones that were scrolled past; the gateway keeps a third for what the user taps. All texts of a request have one language, because services detect it once per request.
+- Texts go out as numbered lines. An answer is used only when every number comes back once and in order; otherwise each text is sent alone.
+- A description that is already in the target language is not sent. `descriptionLanguage()` decides that from the script, so all Latin text counts as English.
+- Results are saved for a year in `cache_entries` under `description:<target>:<original>`. A changed description is a new key. The service is not in the key, so a saved text is never sent again after a change of the service.
+- After three failures a text rests until it is shown again. Two failed requests in a row pause the worker for a minute.
+- `pending` holds the originals whose translation is on its way, and `isBeingTranslated()` reads it for the small circle next to the text. It is empty during a pause.

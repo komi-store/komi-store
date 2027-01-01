@@ -26,4 +26,5 @@ fun GithubRepoNetworkModel.toSummary(): GithubRepoSummary =
         updatedAt = updatedAt,
         defaultBranch = defaultBranch,
         isFork = fork,
+        isPrivate = private,
     )

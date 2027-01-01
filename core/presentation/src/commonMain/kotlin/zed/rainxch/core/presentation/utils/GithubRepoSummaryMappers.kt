@@ -28,4 +28,5 @@ fun GithubRepoSummary.toUi(): GithubRepoSummaryUi =
         dailyStars = dailyStars,
         ratingAverage = rating?.average,
         ratingCount = rating?.count ?: 0,
+        isPrivate = isPrivate,
     )

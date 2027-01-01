@@ -1238,7 +1238,7 @@
     <string name="section_installs_and_updates">Kurulum ve güncellemeler</string>
     <string name="section_look_and_feel">Görünüm</string>
     <string name="section_privacy_and_data">Gizlilik ve veri</string>
-    <string name="translation_auto_subtitle">Bir repo açıldığında README ve sürüm notları otomatik çevrilir. Uygulama dilinizi hedef olarak kullanır.</string>
+    <string name="translation_auto_subtitle">README, sürüm notları ve açıklamaları çevirir. Gördüğünüz açıklamalar çeviri hizmetinize gönderilir.</string>
     <string name="translation_auto_target_followup">Uygulama dilini kullan (%1$s)</string>
     <string name="translation_auto_target_label">Şuna çevir</string>
     <string name="translation_auto_title">Repoları otomatik çevir</string>
@@ -1248,6 +1248,7 @@
     <string name="translation_card_retry">Tekrar dene</string>
     <string name="translation_card_show_original">Orijinali göster</string>
     <string name="translation_card_show_translation">Çeviriyi göster</string>
+    <string name="details_automatic_translation">Otomatik çeviri</string>
     <string name="translation_card_subtitle_idle">Bu sayfayı başka bir dilde göster.</string>
     <string name="translation_card_subtitle_original">Orijinal gösteriliyor</string>
     <string name="translation_card_subtitle_translated">%1$s diline çevrildi</string>

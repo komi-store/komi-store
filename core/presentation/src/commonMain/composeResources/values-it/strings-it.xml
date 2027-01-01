@@ -1235,7 +1235,7 @@
         <item quantity="one">%1$d app</item>
         <item quantity="other">%1$d app</item>
     </plurals>
-    <string name="translation_auto_subtitle">Traduci automaticamente README e note di rilascio quando apri un repository. Usa la lingua dell'app come destinazione.</string>
+    <string name="translation_auto_subtitle">Traduce README, note di rilascio e descrizioni. Le descrizioni che vedi vengono inviate al tuo servizio di traduzione.</string>
     <string name="translation_auto_target_followup">Segui la lingua dell'app (%1$s)</string>
     <string name="translation_auto_target_label">Traduci in</string>
     <string name="translation_auto_title">Traduci repository automaticamente</string>
@@ -1245,6 +1245,7 @@
     <string name="translation_card_retry">Riprova</string>
     <string name="translation_card_show_original">Mostra originale</string>
     <string name="translation_card_show_translation">Mostra traduzione</string>
+    <string name="details_automatic_translation">Traduzione automatica</string>
     <string name="translation_card_subtitle_idle">Visualizza questa pagina in un'altra lingua.</string>
     <string name="translation_card_subtitle_original">Versione originale</string>
     <string name="translation_card_subtitle_translated">Tradotto in %1$s</string>

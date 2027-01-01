@@ -1171,7 +1171,7 @@
     <plurals name="skipped_updates_count">
         <item quantity="other">%1$d 个应用</item>
     </plurals>
-    <string name="translation_auto_subtitle">打开仓库时自动翻译 README 和发布说明，目标语言跟随应用语言。</string>
+    <string name="translation_auto_subtitle">自动翻译 README、发布说明和应用简介。看到的简介会发送给你选择的翻译服务。</string>
     <string name="translation_auto_target_followup">跟随应用语言（%1$s）</string>
     <string name="translation_auto_target_label">翻译为</string>
     <string name="translation_auto_title">自动翻译仓库</string>
@@ -1181,6 +1181,7 @@
     <string name="translation_card_retry">重试</string>
     <string name="translation_card_show_original">显示原文</string>
     <string name="translation_card_show_translation">显示译文</string>
+    <string name="details_automatic_translation">自动翻译</string>
     <string name="translation_card_subtitle_idle">将此页面渲染为其他语言。</string>
     <string name="translation_card_subtitle_original">显示原文</string>
     <string name="translation_card_subtitle_translated">已翻译为 %1$s</string>

@@ -27,4 +27,5 @@ data class GithubRepoSummaryUi(
     val dailyStars: Int? = null,
     val ratingAverage: Double? = null,
     val ratingCount: Int = 0,
+    val isPrivate: Boolean = false,
 )

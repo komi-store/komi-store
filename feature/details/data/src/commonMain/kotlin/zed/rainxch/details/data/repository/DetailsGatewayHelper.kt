@@ -287,6 +287,7 @@ internal fun ForgejoRepoNetworkModel.toDetailsForgejoSummary(sourceHost: String)
         defaultBranch = defaultBranch ?: "main",
         sourceHost = sourceHost,
         hasIssues = hasIssues,
+        isPrivate = private,
     )
 
 internal fun RepoByIdNetwork.toDetailsGithubRepoSummary(): GithubRepoSummary =
@@ -312,6 +313,7 @@ internal fun RepoByIdNetwork.toDetailsGithubRepoSummary(): GithubRepoSummary =
         pushedAt = pushedAt,
         defaultBranch = defaultBranch,
         hasIssues = hasIssues,
+        isPrivate = private,
     )
 
 internal fun UserProfileNetwork.toDetailsDomainProfile(): GithubUserProfile =

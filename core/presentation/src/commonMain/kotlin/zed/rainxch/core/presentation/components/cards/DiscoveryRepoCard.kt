@@ -32,6 +32,7 @@ import zed.rainxch.core.presentation.components.overlays.KomiSheet
 import zed.rainxch.core.presentation.components.overlays.KomiSheetPlacement
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
+import zed.rainxch.core.presentation.locals.translatedDescription
 import zed.rainxch.core.presentation.model.DiscoveryRepositoryUi
 import zed.rainxch.core.presentation.utils.daysSinceIso
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -69,7 +70,7 @@ fun DiscoveryRepoCard(
         owner = repo.owner.login,
         imageUrl = repo.owner.avatarUrl,
         language = repo.language.orEmpty(),
-        description = repo.description.orEmpty(),
+        description = translatedDescription(repo.description, canRequest = !repo.isPrivate).orEmpty(),
         platforms = platforms,
         stars = repo.stargazersCount,
         downloads = repo.downloadCount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),

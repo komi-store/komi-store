@@ -6,6 +6,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import zed.rainxch.core.data.network.TranslationClientProvider
+import zed.rainxch.core.data.scheduling.AdapterSignal
 import zed.rainxch.core.data.scheduling.GatewayHttpExecutor
 import zed.rainxch.core.data.scheduling.NetworkAttemptContext
 import zed.rainxch.core.data.scheduling.NetworkEgress
@@ -16,6 +17,7 @@ import zed.rainxch.core.data.services.LocalizationManager
 import zed.rainxch.core.domain.model.settings.OpenAiCompatibleDefaults
 import zed.rainxch.core.domain.model.settings.TranslationProvider
 import zed.rainxch.core.domain.repository.TweaksRepository
+import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.details.data.translation.BaiduTranslator
 import zed.rainxch.details.data.translation.DeeplTranslator
@@ -30,6 +32,7 @@ import zed.rainxch.details.domain.model.TranslationResult
 import zed.rainxch.details.domain.repository.TranslationRepository
 import kotlin.time.Clock
 
+@Suppress("TooManyFunctions")
 class TranslationRepositoryImpl(
     private val localizationManager: LocalizationManager,
     private val clientProvider: TranslationClientProvider,
@@ -114,6 +117,45 @@ class TranslationRepositoryImpl(
             cache[cacheKey] = CachedTranslation(result)
         }
         return result
+    }
+
+    // For texts nobody is waiting for. Returns null when the gateway refused and nothing was sent.
+    suspend fun translateInBackground(
+        text: String,
+        targetLanguage: String,
+    ): String? {
+        val provider = tweaksRepository.getTranslationProvider().first()
+        val translator = resolveTranslator(provider)
+        val host = resolveProviderHost(provider)
+        val request = suspend { translator.translate(text, targetLanguage, "auto").translatedText }
+        if (gatewayExecutor == null || host == null) return request()
+        val name = provider.name.lowercase()
+        val execution =
+            gatewayExecutor.execute(
+                egress =
+                    NetworkEgress(
+                        host = host,
+                        credentialGroup = "translation:$name",
+                        trafficClass = NetworkTrafficClass.BatchScan,
+                        source = NetworkSource.Browse,
+                        sourceKey = "translation:$name",
+                    ),
+                context =
+                    NetworkAttemptContext(
+                        operationId = "translate-descriptions:$name",
+                        owner = "TranslationRepository",
+                        demand = TaskDemand.NormalProgress,
+                        userInitiated = false,
+                    ),
+                // A hard failure would suspend the service for the README that the user wants translated.
+                classifyError = { AdapterSignal.SoftGlitch("descriptionTranslation") to FailureCode.NetworkUnreachable },
+                block = request,
+            )
+        return when (execution) {
+            is GatewayHttpExecutor.Execution.Completed -> execution.value
+            is GatewayHttpExecutor.Execution.Failed -> throw execution.error
+            is GatewayHttpExecutor.Execution.Refused -> null
+        }
     }
 
     private suspend fun providerCacheConfig(provider: TranslationProvider): String =

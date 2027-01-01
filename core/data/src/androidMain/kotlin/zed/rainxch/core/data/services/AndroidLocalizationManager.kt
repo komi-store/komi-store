@@ -18,6 +18,8 @@ class AndroidLocalizationManager : zed.rainxch.core.data.services.LocalizationMa
 
     override fun getPrimaryLanguageCode(): String = Locale.getDefault().language
 
+    override fun getSystemLanguageTag(): String = systemDefault.toLanguageTag()
+
     override fun setActiveLanguageTag(tag: String?) {
         val normalized = tag?.trim().orEmpty()
         val target =

@@ -55,7 +55,7 @@ fun LazyListScope.header(
     state: DetailsState,
     onAction: (DetailsAction) -> Unit,
 ) {
-    item {
+    item(key = "app_header") {
         if (state.repository != null) {
             SelectionContainer {
                 AppHeader(

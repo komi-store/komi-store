@@ -19,4 +19,5 @@ data class RepoByIdNetwork(
     @SerialName("updated_at") val updatedAt: String,
     @SerialName("pushed_at") val pushedAt: String? = null,
     @SerialName("has_issues") val hasIssues: Boolean = true,
+    @SerialName("private") val private: Boolean = false,
 )

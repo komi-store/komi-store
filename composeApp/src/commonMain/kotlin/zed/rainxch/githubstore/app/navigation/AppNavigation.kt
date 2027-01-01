@@ -34,6 +34,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.toRoute
+import zed.rainxch.core.domain.repository.DescriptionTranslator
+import zed.rainxch.core.presentation.locals.LocalDescriptionTranslator
 import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -129,10 +131,12 @@ fun AppNavigation(
     val announcementsViewModel = koinViewModel<AnnouncementsViewModel>()
     val announcementsUnreadCount by announcementsViewModel.unreadCount.collectAsStateWithLifecycle()
     val sceneRegistry: SceneRegistry = koinInject()
+    val descriptionTranslator: DescriptionTranslator = koinInject()
 
     CompositionLocalProvider(
         LocalScrollbarEnabled provides isScrollbarEnabled,
         LocalContentWidth provides contentWidth,
+        LocalDescriptionTranslator provides descriptionTranslator,
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val useSideNavigation = isDesktop() || !currentFormFactor().isCompact

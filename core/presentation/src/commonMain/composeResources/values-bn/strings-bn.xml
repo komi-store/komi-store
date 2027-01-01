@@ -1226,7 +1226,7 @@
     <string name="section_installs_and_updates">ইনস্টল ও আপডেট</string>
     <string name="section_look_and_feel">চেহারা ও অনুভূতি</string>
     <string name="section_privacy_and_data">গোপনীয়তা ও ডেটা</string>
-    <string name="translation_auto_subtitle">রিপোজিটরি খোলার সময় README এবং রিলিজ নোট স্বয়ংক্রিয়ভাবে অনুবাদ করুন। আপনার অ্যাপের ভাষা লক্ষ্য হিসেবে ব্যবহৃত হবে।</string>
+    <string name="translation_auto_subtitle">README, রিলিজ নোট ও অ্যাপের বিবরণ অনুবাদ করে। আপনি যেসব বিবরণ দেখেন, সেগুলো আপনার অনুবাদ পরিষেবায় পাঠানো হয়।</string>
     <string name="translation_auto_target_followup">অ্যাপের ভাষা অনুসরণ করুন (%1$s)</string>
     <string name="translation_auto_target_label">এতে অনুবাদ করুন</string>
     <string name="translation_auto_title">রিপোজিটরি স্বয়ংক্রিয় অনুবাদ</string>
@@ -1236,6 +1236,7 @@
     <string name="translation_card_retry">পুনরায় চেষ্টা</string>
     <string name="translation_card_show_original">মূলটি দেখান</string>
     <string name="translation_card_show_translation">অনুবাদ দেখান</string>
+    <string name="details_automatic_translation">স্বয়ংক্রিয় অনুবাদ</string>
     <string name="translation_card_subtitle_idle">এই পৃষ্ঠাটি অন্য ভাষায় রেন্ডার করুন।</string>
     <string name="translation_card_subtitle_original">মূলটি দেখানো হচ্ছে</string>
     <string name="translation_card_subtitle_translated">%1$s ভাষায় অনুবাদিত</string>

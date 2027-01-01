@@ -1189,7 +1189,7 @@
     <plurals name="skipped_updates_count">
         <item quantity="other">%1$d 件のアプリ</item>
     </plurals>
-    <string name="translation_auto_subtitle">リポジトリを開いたときに README とリリースノートを自動翻訳します。アプリの言語を翻訳先として使用します。</string>
+    <string name="translation_auto_subtitle">README、リリースノート、アプリの説明を翻訳します。表示された説明は翻訳サービスに送信されます。</string>
     <string name="translation_auto_target_followup">アプリの言語に従う（%1$s）</string>
     <string name="translation_auto_target_label">翻訳先</string>
     <string name="translation_auto_title">リポジトリを自動翻訳</string>
@@ -1199,6 +1199,7 @@
     <string name="translation_card_retry">再試行</string>
     <string name="translation_card_show_original">原文を表示</string>
     <string name="translation_card_show_translation">訳文を表示</string>
+    <string name="details_automatic_translation">自動翻訳</string>
     <string name="translation_card_subtitle_idle">このページを別の言語で表示します。</string>
     <string name="translation_card_subtitle_original">原文を表示中</string>
     <string name="translation_card_subtitle_translated">%1$s に翻訳しました</string>
