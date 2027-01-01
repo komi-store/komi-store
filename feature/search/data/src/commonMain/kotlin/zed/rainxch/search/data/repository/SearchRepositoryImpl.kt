@@ -53,12 +53,14 @@ import zed.rainxch.domain.model.SortOrder
 import zed.rainxch.domain.repository.SearchRepository
 import zed.rainxch.search.data.dto.AssetNetworkModel
 import zed.rainxch.search.data.dto.GithubReleaseNetworkModel
+import zed.rainxch.search.data.utils.CachedReleaseCheck
 import zed.rainxch.search.data.utils.buildGithubSearchQuery
 import zed.rainxch.search.data.utils.firstInstallablePage
 import zed.rainxch.search.data.utils.getOrNullIfNotFound
 import zed.rainxch.search.data.utils.installerCandidates
 import zed.rainxch.search.data.utils.mayHoldWindowsApp
 import zed.rainxch.search.data.utils.needsGithubHits
+import zed.rainxch.search.data.utils.releaseCheckKey
 import zed.rainxch.search.data.utils.withGithubHits
 
 @Suppress("LargeClass", "LongParameterList")
@@ -728,13 +730,6 @@ class SearchRepositoryImpl(
         return answer.windowsPackage != null
     }
 
-    private fun releaseCheckKey(
-        repo: GithubRepoNetworkModel,
-        targetPlatform: DiscoveryPlatform,
-        credentialGeneration: String,
-        viaBackend: Boolean,
-    ): String = "$credentialGeneration:${repo.owner.login}/${repo.name}:LATEST_PLATFORM_${targetPlatform.name}:$viaBackend"
-
     private suspend fun checkRepoHasInstallersCached(
         repo: GithubRepoNetworkModel,
         targetPlatform: DiscoveryPlatform,
@@ -744,20 +739,16 @@ class SearchRepositoryImpl(
     ): CachedReleaseCheck {
         val key = releaseCheckKey(repo, targetPlatform, credentialGeneration, viaBackend)
         val cached = cacheMutex.withLock { releaseCheckCache[key] }
-        if (cached != null) {
+        if (cached != null && cached.isCurrent(cacheManager.now())) {
             return cached
         }
 
-        val result = CachedReleaseCheck(checkRepoHasInstallers(repo, targetPlatform, signedIn, viaBackend))
+        val result = CachedReleaseCheck(checkRepoHasInstallers(repo, targetPlatform, signedIn, viaBackend), cacheManager.now())
         cacheMutex.withLock {
             releaseCheckCache.put(key, result)
         }
         return result
     }
-
-    private class CachedReleaseCheck(
-        val summary: GithubRepoSummary?,
-    )
 
     // Not complete when a repo got no answer: such a page must not be cached. The failure is set when most repos got none.
     private class CheckedRepos(

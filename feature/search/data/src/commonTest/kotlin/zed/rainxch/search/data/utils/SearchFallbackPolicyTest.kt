@@ -1,19 +1,47 @@
 package zed.rainxch.search.data.utils
 
+import zed.rainxch.core.data.cache.CacheManager.CacheTtl.SEARCH_RESULTS
 import zed.rainxch.core.data.dto.GithubOwnerNetworkModel
 import zed.rainxch.core.data.dto.GithubRepoNetworkModel
 import zed.rainxch.core.data.network.HttpStatusException
 import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
 import zed.rainxch.core.domain.model.account.github.GithubUser
+import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.PaginatedDiscoveryRepositories
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SearchFallbackPolicyTest {
+    @Test
+    fun a_new_repo_at_the_same_path_does_not_inherit_the_old_installer() {
+        val old = githubRepo(id = 1, fullName = "acme/app")
+
+        assertNotEquals(checkKey(old), checkKey(old.copy(id = 2)))
+        assertNotEquals(checkKey(old), checkKey(old, DiscoveryPlatform.Windows))
+    }
+
+    @Test
+    fun a_repo_keeps_its_release_check_when_only_updated_at_moves() {
+        val old = githubRepo(id = 1, fullName = "acme/app").copy(updatedAt = "2026-01-01T00:00:00Z")
+
+        assertEquals(checkKey(old), checkKey(old.copy(updatedAt = "2026-01-02T00:00:00Z")))
+    }
+
+    @Test
+    fun a_release_check_counts_as_long_as_a_cached_page() {
+        val check = CachedReleaseCheck(summary = null, checkedAt = 1_000L)
+
+        assertTrue(check.isCurrent(now = 1_000L))
+        assertTrue(check.isCurrent(now = 1_000L + SEARCH_RESULTS - 1))
+        assertFalse(check.isCurrent(now = 1_000L + SEARCH_RESULTS))
+        assertFalse(check.isCurrent(now = 999L), "the clock went back")
+    }
+
     @Test
     fun an_empty_window_resumes_on_the_first_page_not_yet_checked() {
         val requested = mutableListOf<Int>()
@@ -189,6 +217,11 @@ class SearchFallbackPolicyTest {
             Result.failure<String>(IllegalStateException("offline")).getOrNullIfNotFound()
         }
     }
+
+    private fun checkKey(
+        repo: GithubRepoNetworkModel,
+        platform: DiscoveryPlatform = DiscoveryPlatform.Android,
+    ): String = releaseCheckKey(repo, platform, credentialGeneration = "anon", viaBackend = true)
 
     private fun page(repos: List<GithubRepoSummary>): PaginatedDiscoveryRepositories =
         PaginatedDiscoveryRepositories(
