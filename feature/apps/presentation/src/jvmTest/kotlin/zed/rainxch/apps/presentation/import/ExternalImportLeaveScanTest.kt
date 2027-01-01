@@ -79,6 +79,14 @@ class ExternalImportLeaveScanTest {
 
             val review = withTimeout(TIMEOUT_MS) { viewModel.state.first { it.phase == ImportPhase.AwaitingReview } }
             assertEquals(listOf(PACKAGE_NAME), review.cards.map { it.packageName })
+            assertEquals(
+                "alpha",
+                review.cards
+                    .single()
+                    .preselectedSuggestion
+                    ?.repo,
+                "the best match is ready to confirm",
+            )
             assertEquals(emptyList(), appsRepositoryCalls.toList())
         }
 

@@ -1199,6 +1199,7 @@ class DetailsViewModel(
                 whatsNewMeasuredHeightPx = null,
             )
         }
+        maybeAutoTranslate(readmeBody = null, releaseDescription = target.description)
     }
 
     private fun List<GithubRelease>.firstChannelCandidateFor(includePreReleases: Boolean): GithubRelease? =
@@ -5126,6 +5127,7 @@ class DetailsViewModel(
                         whatsNewMeasuredHeightPx = null,
                     )
                 }
+                maybeAutoTranslate(readmeBody = null, releaseDescription = updateTarget.description)
             }
         } catch (e: CancellationException) {
             throw e
@@ -5324,7 +5326,11 @@ class DetailsViewModel(
         } else if (UnfinishedRead.Reviews in cutOff) {
             loadReviewsPreview(repo)
         }
-        if (UnfinishedRead.Revalidation in cutOff) revalidateReleases()
+        if (UnfinishedRead.Refresh in cutOff) {
+            refresh()
+        } else if (UnfinishedRead.Revalidation in cutOff) {
+            revalidateReleases()
+        }
         if (UnfinishedRead.WindowsZip in cutOff && windowsZip == null) askForWindowsZipAgain(repo)
         if (UnfinishedRead.Sections in cutOff) loadDeferredSections()
         if (UnfinishedRead.ReleasesRetry in cutOff) retryReleases()
@@ -5364,6 +5370,7 @@ class DetailsViewModel(
         SecondaryFields,
         Reviews,
         Revalidation,
+        Refresh,
         WindowsZip,
         Sections,
         ReleasesRetry,
@@ -5372,12 +5379,13 @@ class DetailsViewModel(
         WhatsNewTranslation,
     }
 
-    // A refresh takes over the README read and stops the revalidation, so both start again after it was cut off.
+    // A refresh takes over the README read, so both start again after it was cut off.
     private fun runningReads(): Set<UnfinishedRead> =
         mapOf(
             UnfinishedRead.SecondaryFields to listOf(secondaryFieldsJob, refreshJob),
             UnfinishedRead.Reviews to listOf(reviewsJob),
-            UnfinishedRead.Revalidation to listOf(revalidateReleasesJob, refreshJob),
+            UnfinishedRead.Revalidation to listOf(revalidateReleasesJob),
+            UnfinishedRead.Refresh to listOf(refreshJob),
             UnfinishedRead.WindowsZip to listOf(windowsZipRetryJob),
             UnfinishedRead.Sections to listOf(deferredSectionsJob),
             UnfinishedRead.ReleasesRetry to listOf(retryReleasesJob),

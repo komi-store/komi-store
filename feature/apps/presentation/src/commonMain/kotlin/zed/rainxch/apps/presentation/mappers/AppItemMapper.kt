@@ -105,17 +105,11 @@ private suspend fun InstalledAppUi.resolvePrimaryVersionLabel(
 private suspend fun InstalledAppUi.resolveIdleVersionLabel(
     targetVersion: String?,
     isRecheckPending: Boolean,
-): String =
-    when {
-        isRecheckPending && !hasActualUpdate -> {
-            getString(Res.string.apps_recheck_pending)
-        }
-
-        advisory == UpdateAdvisory.LOCAL_AHEAD_OF_REMOTE && !isUpdateAvailable -> {
+): String {
+    val label =
+        if (advisory == UpdateAdvisory.LOCAL_AHEAD_OF_REMOTE && !isUpdateAvailable) {
             getString(Res.string.apps_local_ahead_neutral)
-        }
-
-        else -> {
+        } else {
             buildVersionLabel(
                 installedVersion = installedVersion,
                 targetVersion = targetVersion,
@@ -123,7 +117,8 @@ private suspend fun InstalledAppUi.resolveIdleVersionLabel(
                 lastUpdatedAt = lastUpdatedAt,
             )
         }
-    }
+    return if (isRecheckPending && !hasActualUpdate) "$label · ${getString(Res.string.apps_recheck_pending)}" else label
+}
 
 private suspend fun buildVersionLabel(
     installedVersion: String,

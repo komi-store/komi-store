@@ -151,7 +151,7 @@ class ExternalImportRepositoryImpl(
     override suspend fun runFullScan(includeUnverified: Boolean): ScanResult {
         val started = nowMillis()
         val granted = scanner.isPermissionGranted()
-        val rawCandidates = scanner.snapshot()
+        val rawCandidates = scanner.snapshot().let { if (includeUnverified) it + removedAppsMissingFrom(it) else it }
         // Apps already tracked by the store are not link candidates 鈥?offering them
         // would let the user re-link an already-managed app and create a conflicting
         // entry (GH#729). prunePendingReviewNotIn below also clears any stale rows.
@@ -198,6 +198,15 @@ class ExternalImportRepositoryImpl(
             permissionGranted = granted,
             removedCandidates = removedCandidates,
         )
+    }
+
+    // The scanner leaves out apps from other stores. One that was in the Library before is offered again anyway.
+    private suspend fun removedAppsMissingFrom(found: List<ExternalAppCandidate>): List<ExternalAppCandidate> {
+        val foundPackages = found.map { it.packageName }.toSet()
+        return externalLinkDao
+            .getRemovedPackageNames()
+            .filterNot { it in foundPackages }
+            .mapNotNull { scanner.snapshotSingle(it) }
     }
 
     override suspend fun runDeltaScan(changedPackageNames: Set<String>): ScanResult {

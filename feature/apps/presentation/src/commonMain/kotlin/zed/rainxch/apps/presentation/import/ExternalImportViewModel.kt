@@ -515,8 +515,7 @@ class ExternalImportViewModel(
     ): CandidateUi? {
         val suggestionsDomain = match?.suggestions.orEmpty()
         val top = suggestionsDomain.maxByOrNull { it.confidence }
-        val preselected =
-            if (top != null && top.confidence in PRESELECT_MIN..PRESELECT_MAX) top.toUi() else null
+        val preselected = top?.takeIf { it.confidence >= PRESELECT_MIN }?.toUi()
 
         return CandidateUi(
             packageName = candidate.packageName,
@@ -1146,7 +1145,6 @@ class ExternalImportViewModel(
     companion object {
         private const val AUTO_LINK_THRESHOLD = 0.85
         private const val PRESELECT_MIN = 0.5
-        private const val PRESELECT_MAX = 0.85
 
         private const val SKIP_REVEAL_DELAY_MS = 5_000L
     }

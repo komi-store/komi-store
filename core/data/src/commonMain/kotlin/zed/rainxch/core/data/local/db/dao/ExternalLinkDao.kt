@@ -23,6 +23,9 @@ interface ExternalLinkDao {
     @Query("SELECT packageName FROM external_links WHERE state IN ('MATCHED','NEVER_ASK','REMOVED')")
     suspend fun getDoNotRescanPackageNames(): List<String>
 
+    @Query("SELECT packageName FROM external_links WHERE state = 'REMOVED'")
+    suspend fun getRemovedPackageNames(): List<String>
+
     @Query("SELECT packageName FROM external_links WHERE state = 'SKIPPED' AND skipExpiresAt > :now")
     suspend fun getActiveSkippedPackageNames(now: Long): List<String>
 

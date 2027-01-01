@@ -408,6 +408,22 @@ class ExternalImportSessionTest {
             }
         }
 
+    @Test
+    fun a_removed_app_of_another_store_is_offered_again() =
+        runBlocking {
+            val candidate = candidates(1).single().copy(installerKind = InstallerKind.STORE_PLAY)
+            val env = fixture(singleCandidate = candidate)
+            try {
+                assertEquals(0, env.repository.runFullScan(includeUnverified = true).totalCandidates)
+
+                env.repository.markRemoved(candidate.packageName)
+
+                assertEquals(listOf(candidate), env.repository.runFullScan(includeUnverified = true).removedCandidates)
+            } finally {
+                env.close()
+            }
+        }
+
     private fun scannerFor(singleCandidate: ExternalAppCandidate?): ExternalAppScanner =
         object : ExternalAppScanner {
             override suspend fun isPermissionGranted(): Boolean = true
@@ -419,7 +435,8 @@ class ExternalImportSessionTest {
                     permissionGranted = true,
                 )
 
-            override suspend fun snapshot(): List<ExternalAppCandidate> = listOfNotNull(singleCandidate)
+            override suspend fun snapshot(): List<ExternalAppCandidate> =
+                listOfNotNull(singleCandidate).filterNot { it.installerKind == InstallerKind.STORE_PLAY }
 
             override suspend fun snapshotSingle(packageName: String): ExternalAppCandidate? =
                 singleCandidate?.takeIf { it.packageName == packageName }

@@ -262,6 +262,36 @@ class DetailsResumeOnReturnTest {
     }
 
     @Test
+    fun cutOffRefreshStartsAgainOnReturn() {
+        val old = release(asset(1L, "demo-arm64.apk"))
+        val refreshEntered = CompletableDeferred<Unit>()
+        val vm =
+            createViewModel(
+                details =
+                    FakeDetails(
+                        onGetCached = { CachedReleases(releases = listOf(old), cachedAtEpochMs = System.currentTimeMillis()) },
+                        onGetReleases = { attempt ->
+                            if (attempt == 1) {
+                                refreshEntered.complete(Unit)
+                                awaitCancellation()
+                            }
+                            listOf(old.copy(id = 11L, tagName = "v1.1.0"), old)
+                        },
+                    ),
+            )
+        onLoadedPage(vm) {
+            vm.awaitState { it.stats != null }
+            vm.onAction(DetailsAction.Refresh)
+            withTimeout(TIMEOUT_MS) { refreshEntered.await() }
+
+            vm.cancelExclusiveReads()
+            vm.onSceneEntered()
+
+            vm.awaitState { it.allReleases.size == 2 && !it.isRefreshing }
+        }
+    }
+
+    @Test
     fun openWindowsZipQuestionIsAskedAgainOnReturn() {
         val asked = AtomicInteger(0)
         val zip = release(asset(1L, "demo-windows.zip"))

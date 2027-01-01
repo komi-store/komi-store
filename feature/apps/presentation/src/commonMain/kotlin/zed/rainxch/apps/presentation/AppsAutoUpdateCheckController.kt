@@ -14,6 +14,7 @@ import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.isNeverChecked
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
+import zed.rainxch.core.domain.model.installation.isRecheckPending
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.scheduling.TaskDemand
@@ -92,11 +93,13 @@ class AppsAutoUpdateCheckController(
             }
 
             val apps = installedAppsRepository.invoke().getAllInstalledApps().first()
-            val oldestTrackedCheckMs = apps.filter { it.updateCheckEnabled }.minOfOrNull { it.lastCheckedAt } ?: 0L
+            // Rows without an answer have their own check below. One that never gets an answer must not check all at every start.
+            val oldestTrackedCheckMs =
+                apps.filter { it.updateCheckEnabled && it.lastCheckedAt > 0L }.minOfOrNull { it.lastCheckedAt } ?: 0L
             val now = nowMs()
             if (!AppsUpdateCheckPolicy.shouldAutoCheck(now, oldestTrackedCheckMs, cooldownState)) {
                 logger.debug("Skipping auto-check: cooldown or failure backoff still active")
-                return checkNewApps(apps)
+                return checkUnansweredApps(apps)
             }
             if (!isColdStart) syncInstalledApps()
 
@@ -138,11 +141,12 @@ class AppsAutoUpdateCheckController(
         }
     }
 
-    // The cooldown is about apps that had their check. Someone who just picked an older release expects its update here.
-    private suspend fun checkNewApps(apps: List<InstalledApp>): Boolean {
+    // The cooldown is about apps that had their check. Someone who just picked an older release or linked an app
+    // expects its update here.
+    private suspend fun checkUnansweredApps(apps: List<InstalledApp>): Boolean {
         val checks =
             apps
-                .filter { it.isNeverChecked && it.isReallyInstalled() }
+                .filter { (it.isNeverChecked || it.isRecheckPending) && it.isReallyInstalled() }
                 .map { updateTasks.invoke().checkWindow(it.packageName, demand = TaskDemand.NormalProgress) }
         checks.forEach { it.await() }
         return checks.isNotEmpty()

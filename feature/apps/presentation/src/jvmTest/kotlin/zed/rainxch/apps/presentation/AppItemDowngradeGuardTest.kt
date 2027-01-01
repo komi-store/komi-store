@@ -92,6 +92,21 @@ class AppItemDowngradeGuardTest {
             assertTrue("v2.0.0" in label && mark in label, "the update stays on offer and names the open check: $label")
         }
 
+    @Test
+    fun an_app_without_an_update_keeps_its_version_while_a_recheck_is_pending() =
+        runBlocking {
+            val linked =
+                sampleUiApp(
+                    installedVersion = "v1.0.0",
+                    latestVersion = "v1.0.0",
+                    isUpdateAvailable = false,
+                    isPendingInstall = false,
+                )
+
+            val label = linked.toAppItem(isRecheckPending = true).idleVersionLabel
+            assertTrue("v1.0.0" in label && getString(Res.string.apps_recheck_pending) in label, label)
+        }
+
     @Suppress("LongParameterList")
     private fun sampleUiApp(
         installedVersion: String,

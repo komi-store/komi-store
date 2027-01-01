@@ -91,6 +91,20 @@ class AppsAutoUpdateCheckControllerTest {
         }
 
     @Test
+    fun aLinkedAppIsCheckedAloneAlsoAtTheFirstStart() =
+        runBlocking {
+            val tasks = RecordingUpdateTasks()
+            val linked = app("org.linked", lastCheckedAt = 0L).copy(latestVersion = "v2.0.0")
+            val apps = MutableStateFlow(listOf(app("org.old", lastCheckedAt = now), linked))
+            val controller = controller(enabled = flowOf(true), tasks = tasks, apps = apps)
+
+            assertTrue(controller.runAutoCheckIfDue(AppsAutoUpdateCheckController.Trigger.FirstFrame))
+
+            assertEquals(listOf("org.linked"), tasks.checkedWindows)
+            assertEquals(0, tasks.checkAllCalls)
+        }
+
+    @Test
     fun aFailedCheckIsTriedAgainOnALaterLibraryVisit() =
         runBlocking {
             val tasks = RecordingUpdateTasks()
