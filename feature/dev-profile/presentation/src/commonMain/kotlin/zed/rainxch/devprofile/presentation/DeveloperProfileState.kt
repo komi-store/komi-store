@@ -2,6 +2,7 @@ package zed.rainxch.devprofile.presentation
 
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.devprofile.domain.model.ContributionCalendar
 import zed.rainxch.devprofile.domain.model.DeveloperProfile
 import zed.rainxch.devprofile.domain.model.DeveloperRepository
@@ -16,6 +17,7 @@ data class DeveloperProfileState(
     val isLoading: Boolean = false,
     val isLoadingRepos: Boolean = false,
     val errorMessage: String? = null,
+    val accessNotice: GatewayAccessNotice? = null,
     val currentFilter: RepoFilterType = RepoFilterType.WITH_RELEASES,
     val currentSort: RepoSortType = RepoSortType.UPDATED,
     val searchQuery: String = "",

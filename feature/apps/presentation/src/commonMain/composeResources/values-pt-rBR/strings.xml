@@ -1,0 +1,11 @@
+<resources>
+    <string name="apps_remove_from_library_menu">Remover da biblioteca / Parar de acompanhar</string>
+    <string name="apps_remove_from_library_dialog_title">Remover da biblioteca?</string>
+    <string name="apps_remove_from_library_dialog_confirm">Remover da biblioteca</string>
+    <string name="apps_remove_from_library_failure">Não foi possível remover %1$s da biblioteca. Tente novamente.</string>
+    <string name="link_smart_search_waiting_for_network">Aguardando conexão. Sua pesquisa foi mantida. Tente novamente quando estiver online.</string>
+    <string name="external_import_waiting_for_network_title">Aguardando conexão</string>
+    <string name="external_import_waiting_for_network_body">Os apps analisados e as correspondências já encontradas foram mantidos. O processo continua automaticamente quando a conexão voltar, ou você pode tentar de novo agora.</string>
+    <string name="external_import_waiting_for_network_retry">Tentar agora</string>
+    <string name="starred_picker_load_more">Carregar mais</string>
+</resources>

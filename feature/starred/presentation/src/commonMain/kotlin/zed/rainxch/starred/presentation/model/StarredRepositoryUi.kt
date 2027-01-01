@@ -17,4 +17,5 @@ data class StarredRepositoryUi(
     val latestRelease: String?,
     val latestReleaseUrl: String?,
     val starredAt: Long?,
+    val isReleaseChecked: Boolean = true,
 )

@@ -5,16 +5,24 @@ import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.runBlocking
 import org.koin.core.qualifier.named
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
 import zed.rainxch.core.data.cache.CacheManager
+import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.di.coreModule
 import zed.rainxch.core.data.di.networkModule
 import zed.rainxch.core.data.network.BackendApiClient
 import zed.rainxch.core.data.network.ProxyManager
+import zed.rainxch.core.data.scheduling.ConnectivityJudge
+import zed.rainxch.core.data.scheduling.DesktopMonotonicClock
+import zed.rainxch.core.data.scheduling.MonotonicClock
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.mirror.MirrorConfig
 import zed.rainxch.core.domain.model.mirror.MirrorStatus
@@ -23,6 +31,12 @@ import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.model.settings.ProxyScope
 import zed.rainxch.core.domain.network.MirrorLatencyProbe
+import zed.rainxch.core.domain.repository.FavouritesRepository
+import zed.rainxch.core.domain.repository.HiddenReposRepository
+import zed.rainxch.core.domain.repository.HostTokenRepository
+import zed.rainxch.core.domain.repository.InstalledAppsRepository
+import zed.rainxch.core.domain.repository.SeenReposRepository
+import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.feed.data.di.feedModule
 import zed.rainxch.feed.domain.repository.FeedRepository
 import zed.rainxch.githubstore.app.images.appImageLoader
@@ -40,7 +54,7 @@ import kotlin.test.assertContains
 
 class ProxyCoverageTest {
     private val koin =
-        koinApplication {
+        koinApplication(createEagerInstances = false) {
             modules(
                 coreModule,
                 networkModule,
@@ -48,7 +62,17 @@ class ProxyCoverageTest {
                 feedModule,
                 module {
                     single<KomiStoreLogger> { stub() }
+                    single<TokenStore> { stub() }
+                    single<HostTokenRepository> { stub() }
+                    single<MonotonicClock> { DesktopMonotonicClock() }
+                    single<DiagnosticReporter> { NoOpDiagnosticReporter }
+                    single<ConnectivityJudge> { ConnectivityJudge { ConnectivityJudge.Verdict.Online } }
                     single { CacheManager(cacheDao = stub()) }
+                    single<InstalledAppsRepository> { stub() }
+                    single<FavouritesRepository> { stub() }
+                    single<StarredRepository> { stub() }
+                    single<SeenReposRepository> { stub() }
+                    single<HiddenReposRepository> { stub() }
                     // Nothing listens on port 1, so the feeds fall back to the raw GitHub mirror.
                     single { BackendApiClient(MutableStateFlow(ProxyConfig.Http("127.0.0.1", 1)), tokenStore = stub()) }
                 },
@@ -125,9 +149,17 @@ class ProxyCoverageTest {
         }
     }
 
-    // Every call on the returned object does nothing and returns null.
+    // Every call on the returned object does nothing and returns a safe empty value.
     private inline fun <reified T : Any> stub(): T =
-        Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, _, _ -> null } as T
+        Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { _, method, _ ->
+            when (method.returnType) {
+                Flow::class.java -> emptyFlow<Any>()
+                Boolean::class.javaPrimitiveType -> false
+                Int::class.javaPrimitiveType -> 0
+                Long::class.javaPrimitiveType -> 0L
+                else -> null
+            }
+        } as T
 
     // Answers every request with 404, so nothing leaves the machine.
     private class FakeProxy : AutoCloseable {
@@ -143,7 +175,7 @@ class ProxyCoverageTest {
                         server.accept().use { socket ->
                             val input = socket.getInputStream().bufferedReader()
                             requestLines += input.readLine().orEmpty()
-                            input.lineSequence().takeWhile { it.isNotEmpty() }.count()
+                            val _ = input.lineSequence().takeWhile { it.isNotEmpty() }.count()
                             socket.getOutputStream().write(NOT_FOUND.toByteArray())
                         }
                     } catch (_: IOException) {

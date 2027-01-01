@@ -1,0 +1,6 @@
+<resources>
+    <string name="details_remove_from_library_menu">Remover da biblioteca / Parar de acompanhar</string>
+    <string name="details_remove_from_library_dialog_title">Remover da biblioteca?</string>
+    <string name="details_remove_from_library_dialog_confirm">Remover da biblioteca</string>
+    <string name="details_remove_from_library_failure">Não foi possível remover da biblioteca. Tente novamente.</string>
+</resources>

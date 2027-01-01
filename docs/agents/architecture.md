@@ -10,7 +10,7 @@ composeApp/            shared app code, navigation, DI wiring, Desktop entry poi
 core/domain            interfaces, models, use cases (no framework deps)
 core/data              repositories, Ktor, Room, Koin, platform implementations
 core/data-aidl         the Shizuku and Dhizuku installer AIDL interfaces (Android only)
-core/presentation      Personality design system (Classic / Manga), Komi* components, 15-locale strings
+core/presentation      Personality design system (Classic / Manga), Komi* components, 16-locale strings
 feature/               apps auth details dev-profile favourites feed home profile recently-viewed repo-pages search starred tweaks
 konsist-test/          architecture rules
 build-logic/convention convention plugins
@@ -34,6 +34,16 @@ Koin. Each feature's data module declares its bindings in `data/di/SharedModule.
 ## Core repositories (`core/domain`)
 
 `FavouritesRepository`, `StarredRepository`, `InstalledAppsRepository`, `SeenReposRepository`, `HiddenReposRepository`, `TweaksRepository`, `UserSessionRepository` (signed-in user, token, session expiry), `ProxyRepository`, `RateLimitRepository`, `ExternalImportRepository`, `MirrorRepository`, `AnnouncementsRepository`, `CacheRepository`, `BrowseFilterStore`, `HostTokenRepository`. `SearchHistoryRepository` lives in `feature/search/domain`.
+
+## Scheduling and network admission
+
+`core/domain/.../scheduling/` holds the named-operation contract (`UpdateTasks`, `TaskHandle`, `TaskDemand`, `TaskStage`, `FailureCode`, `UpdateSummary`) and the scheduling diagnostic events (`NetworkAdmissionOutcome`, `UpdateTaskOutcomeEvent`, `UpdateTaskStopEvent`, `SchedulingFallbackEvent`). `core/data/.../scheduling/` implements it:
+
+- `UpdateTasksImpl` owns the `update-window:{packageName}` keys, the single-entry sequential `pump`, Join and demand escalation, unidirectional `hopIndex` progression, zero-slot park, `5s` gateway lease zombie monitoring, cancellation, self-healing fuses and `UpdateSummary` aggregation. `checkAll` interleaves enabled tracked apps across `sourceHost` into a bounded active window.
+- `DefaultNetworkGateway` isolates `ControlPool` (`AuthControl`) from `DataPool` (`Metadata`, `BulkTransfer`), enforces `AuthFreezeLease`, anonymous direct `api.github.com` degradation, per-host three-state `ChannelGate` with piggyback probing, `ConnectivityJudge` offline exoneration, strict 1-to-5 verdicts, multi-bucket rollback and `Job`-bound lease recovery. `EgressCooldownSource` reads `RateLimitRepository` and `BackendRateLimitTracker` without creating a second cooldown ledger, using `MonotonicClock` and `RateLimitDurationResolver`.
+- `GatewayWindowFetcher` runs one hop at a time (backend, GitHub, Forgejo), releases the network lease before reporting `AdapterSignal` or returning to local hash/DB work, and delegates hop advancement to the coordinator.
+
+`SharedModule` binds `InstalledAppsWindowCheckRunner`, `UpdateTasks` and `InstalledAppsRepository` independently without exposing a concrete repository binding. `InstalledAppsRepositoryImpl` delegates scheduled checks to `UpdateTasks` while keeping `checkForUpdatesWithReleases` and `recordRefreshedRelease` unmanaged; `UpdateCheckWorker` consumes `UpdateTasks.checkAll` directly. Details and the not-migrated list: `docs/agents/scheduling.md`.
 
 System interfaces with Android and Desktop implementations: `Installer`, `InstallerStatusProvider`, `PackageMonitor`, `SystemInstallSerializer`.
 

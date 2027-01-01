@@ -5,6 +5,7 @@ import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 private val alpineApkSignature =
     Regex(
         "(^|[^a-z0-9])(" +
+            "alpine3\\.\\d+|alpine[-_](?:3\\.\\d+[-_])?(?:aarch64|x86_64|armv7)|" +
             "linux|amd64|386|" +
             "armhf|armel|armv7l|armv6l|arm32|" +
             "riscv64|riscv|s390x|ppc64le|ppc64|powerpc|mips64|mips|loong64|loongarch|sparc64|sparc" +
@@ -20,6 +21,14 @@ fun isAndroidApk(assetName: String): Boolean {
 val windowsInstallerExtensions = listOf(".msi", ".exe", ".msixbundle", ".msix")
 
 fun isWindowsInstaller(assetName: String): Boolean = windowsInstallerExtensions.any { assetName.endsWith(it, ignoreCase = true) }
+
+fun isLinuxInstaller(assetName: String): Boolean {
+    val name = assetName.lowercase()
+    return name.endsWith(".deb") ||
+        name.endsWith(".appimage") ||
+        name.endsWith(".pkg.tar.zst") ||
+        (name.endsWith(".rpm") && !name.endsWith(".src.rpm") && !name.endsWith(".nosrc.rpm"))
+}
 
 fun assetPlatformOf(assetName: String): DiscoveryPlatform? {
     val lower = assetName.lowercase()
@@ -40,10 +49,7 @@ fun assetPlatformOf(assetName: String): DiscoveryPlatform? {
             DiscoveryPlatform.Macos
         }
 
-        lower.endsWith(".deb") ||
-            lower.endsWith(".rpm") ||
-            lower.endsWith(".appimage") ||
-            lower.endsWith(".pkg.tar.zst") ||
+        isLinuxInstaller(lower) ||
             lower.endsWith(".snap") ||
             lower.endsWith(".flatpakref") -> {
             DiscoveryPlatform.Linux

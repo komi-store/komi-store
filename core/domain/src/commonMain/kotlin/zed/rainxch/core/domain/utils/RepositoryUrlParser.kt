@@ -2,6 +2,7 @@ package zed.rainxch.core.domain.utils
 
 import zed.rainxch.core.domain.model.repository.RepositoryReference
 import zed.rainxch.core.domain.model.repository.RepositorySource
+import zed.rainxch.core.domain.model.transfer.ExportedApp
 
 object RepositoryUrlParser {
     private val urlRegex =
@@ -17,6 +18,19 @@ object RepositoryUrlParser {
             "gitea.com",
         )
 
+    fun sourceForNativeImport(
+        app: ExportedApp,
+        additionalForgejoHosts: Set<String> = emptySet(),
+    ): RepositorySource? {
+        if (app.repoUrl.isBlank()) return RepositorySource.GitHub
+        return parse(app.repoUrl, additionalForgejoHosts)
+            ?.takeIf { ref ->
+                // An imported file may only select a built-in forge or one configured on this device.
+                val allowed = ref.source == RepositorySource.GitHub || isKnownForge(ref.source.host, additionalForgejoHosts)
+                allowed && ref.owner.equals(app.repoOwner, ignoreCase = true) && ref.repo.equals(app.repoName, ignoreCase = true)
+            }?.source
+    }
+
     fun parse(
         rawUrl: String,
         additionalForgejoHosts: Set<String> = emptySet(),
@@ -28,18 +42,19 @@ object RepositoryUrlParser {
         val repo = stripGitSuffix(match.groupValues[3])
         if (owner.isEmpty() || repo.isEmpty()) return null
 
-        val userHosts = additionalForgejoHosts.map { it.lowercase().trim() }.toSet()
-
         val source =
             when {
                 host == "github.com" || host == "www.github.com" -> RepositorySource.GitHub
-                host in knownForgejoHosts -> RepositorySource.Forgejo(host)
-                host in userHosts -> RepositorySource.Forgejo(host)
-                looksLikeForgejoHost(host) -> RepositorySource.Forgejo(host)
+                isKnownForge(host, additionalForgejoHosts) || looksLikeForgejoHost(host) -> RepositorySource.Forgejo(host)
                 else -> return null
             }
         return RepositoryReference(source, owner, repo)
     }
+
+    private fun isKnownForge(
+        host: String,
+        additionalForgejoHosts: Set<String>,
+    ): Boolean = host in knownForgejoHosts || additionalForgejoHosts.any { it.trim().lowercase() == host }
 
     private fun stripGitSuffix(name: String): String =
         if (name.length > 4 && name.regionMatches(name.length - 4, ".git", 0, 4, ignoreCase = true)) {

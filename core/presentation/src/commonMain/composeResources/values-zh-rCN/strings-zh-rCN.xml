@@ -25,7 +25,6 @@
     <string name="updating_x_of_y">正在更新 %1$d / %2$d</string>
     <string name="currently_updating">当前：%1$s</string>
 
-    <string name="percent">%1$d%%</string>
 
     <string name="waiting_for_authorization">正在等待授权…</string>
     <string name="signed_in">登录成功！</string>
@@ -59,8 +58,8 @@
     <string name="sort_by">排序方式</string>
     <string name="close">关闭</string>
 
-    <string name="sort_most_stars">最多星标</string>
-    <string name="sort_most_forks">最多 Fork</string>
+    <string name="sort_most_stars">星标最多</string>
+    <string name="sort_most_forks">Fork 最多</string>
     <string name="sort_best_match">最佳匹配</string>
     <string name="sort_recently_released">最新发布</string>
 
@@ -95,7 +94,7 @@
 
     <string name="theme_color">主题颜色</string>
     <string name="amoled_black_theme">AMOLED 黑色主题</string>
-    <string name="amoled_black_description">深色模式下的纯黑背景</string>
+    <string name="amoled_black_description">纯黑背景——在 OLED 屏幕上更省电。</string>
 
     <string name="logout">退出登录</string>
 
@@ -137,6 +136,7 @@
     <string name="architecture_compatible">架构兼容</string>
     <string name="update_to_version">更新到 %1$s</string>
     <string name="report_issue">报告问题</string>
+    <string name="download_queued">等待下载</string>
 
     <string name="installer_saved_downloads">安装包已保存到下载文件夹</string>
 
@@ -164,9 +164,9 @@
     <string name="home_retry">重试</string>
     <string name="home_failed_to_load_repositories">加载仓库失败</string>
 
-    <string name="updated_on_date">%1$s 更新</string>
+    <string name="updated_on_date">更新于 %1$s</string>
 
-    <string name="rate_limit_exceeded">请求次数已达上限</string>
+    <string name="rate_limit_exceeded">已达请求限额</string>
     <string name="rate_limit_used_all">已用完 %1$d 次 API 请求。</string>
     <string name="rate_limit_used_all_free">已用完 %1$d 次免费 API 请求。</string>
     <string name="rate_limit_resets_in_minutes">%1$d 分钟后重置</string>
@@ -192,7 +192,7 @@
     <string name="added_hours_ago">%1$d 小时前添加</string>
     <string name="added_yesterday">昨天添加</string>
     <string name="added_days_ago">%1$d 天前添加</string>
-    <string name="added_on_date">%1$s 添加</string>
+    <string name="added_on_date">添加于 %1$s</string>
 
     <string name="starred_repositories">星标仓库</string>
     <string name="repository_starred">仓库已加星标</string>
@@ -208,6 +208,10 @@
     <plurals name="starred_including_not_installable">
         <item quantity="other">包括 %1$d 个没有可安装版本的星标仓库</item>
     </plurals>
+    <plurals name="starred_not_checked_count">
+        <item quantity="other">%1$d 个星标仓库尚未检查</item>
+    </plurals>
+    <string name="starred_not_checked">尚未检查</string>
     <string name="starred_show_all">显示全部</string>
     <string name="starred_installable_only">仅可安装</string>
     <string name="sign_in_with_github_for_stars">使用 GitHub 登录以查看加星标的仓库</string>
@@ -246,7 +250,7 @@
     <string name="showing_x_of_y_repositories">显示 %1$d / %2$d 个仓库</string>
 
     <!-- Developer Profile - Empty States -->
-    <string name="no_repos_with_releases">没有带可安装发布版的仓库</string>
+    <string name="no_repos_with_releases">没有包含发布版本的仓库</string>
     <string name="no_installed_repos">没有已安装的仓库</string>
     <string name="no_favorite_repos">没有收藏的仓库</string>
 
@@ -297,7 +301,7 @@
 
     <!-- Errors & states -->
     <string name="no_description">暂无描述。</string>
-    <string name="no_release_notes">暂无发行说明。</string>
+    <string name="no_release_notes">暂无发布说明。</string>
 
     <!-- Install status -->
     <string name="not_available">不可用</string>
@@ -334,19 +338,21 @@
     <string name="proxy_port">端口</string>
     <string name="proxy_username">用户名（可选）</string>
     <string name="proxy_password">密码（可选）</string>
-    <string name="proxy_save">保存代理</string>
+    <string name="proxy_save">保存</string>
     <string name="proxy_saved">代理设置已保存</string>
     <string name="failed_to_save_proxy_settings">无法保存代理设置</string>
     <string name="proxy_host_required">必须填写代理主机</string>
     <string name="proxy_host_invalid">请输入有效的主机名或 IP 地址</string>
     <string name="invalid_proxy_port">无效的代理端口</string>
-    <string name="proxy_test_success">连接正常 (%1$d ms)</string>
+    <string name="proxy_test_success">连接成功（%1$d ms）</string>
     <string name="proxy_test_error_dns">无法解析主机，请检查代理地址。</string>
     <string name="proxy_test_error_unreachable">无法连接到代理服务器。</string>
     <string name="proxy_test_error_timeout">连接超时。</string>
     <string name="proxy_test_error_auth_required">需要代理身份验证。</string>
     <string name="proxy_test_error_status">意外响应：HTTP %1$d</string>
     <string name="proxy_test_error_unknown">连接测试失败</string>
+    <string name="local_network_access_denied">本地网络访问权限被拒绝，请允许访问以连接此主机。</string>
+    <string name="local_network_access_denied_permanently">本地网络访问权限已被永久拒绝，请在系统应用设置中开启。</string>
     <string name="proxy_test_master_result">搜索：%1$s，下载：%2$s，翻译：%3$s</string>
     <string name="proxy_test_probe_ok">%1$d ms</string>
     <string name="proxy_test_probe_failed">失败</string>
@@ -365,6 +371,15 @@
     <string name="session_expired_hint">你仍可以访客身份浏览，但 API 请求次数有限。</string>
     <string name="sign_in_again">重新登录</string>
     <string name="continue_as_guest">以访客身份继续</string>
+    <string name="database_restored_title">你的应用库已修复</string>
+    <string name="database_restored_message">Komi Store 无法打开数据库，因此已将你的应用、收藏和历史记录移到新的数据库中。旧文件的副本已保留。</string>
+    <string name="database_partly_restored_title">你的应用库已部分恢复</string>
+    <string name="database_partly_restored_message">Komi Store 无法打开数据库，已将仍能读取的内容全部移到新的数据库中。缺少部分条目。旧文件的副本已保留。</string>
+    <string name="database_started_empty_title">无法读取你的应用库</string>
+    <string name="database_started_empty_message">旧数据库中的内容均无法恢复，因此 Komi Store 以空的应用库启动。设备上的应用不受影响。旧文件的副本已保留。</string>
+    <string name="database_unavailable_title">暂时无法打开你的应用库</string>
+    <string name="database_unavailable_message">没有删除任何内容。请确保有可用的存储空间，然后完全关闭 Komi Store 并重新打开。在此之前，应用库会显示为空，更改也不会保存。</string>
+    <string name="database_backup_path">副本：%1$s</string>
     <string name="logout_revocation_note">这将清除你的本地会话和缓存数据。若要彻底撤销访问权限，请前往 GitHub Settings &gt; Applications。</string>
     <string name="auth_error_code_expired">设备验证码已过期。</string>
     <string name="auth_hint_try_again">请重新登录以获取新的验证码。</string>
@@ -402,8 +417,8 @@
     <string name="show_password">显示密码</string>
     <string name="hide_password">隐藏密码</string>
 
-    <string name="installer_type_default">默认</string>
-    <string name="installer_type_default_description">标准系统安装对话框</string>
+    <string name="installer_type_default">系统安装器</string>
+    <string name="installer_type_default_description">每次都会询问，适用于所有设备。</string>
     <string name="installer_type_shizuku">Shizuku</string>
     <string name="installer_type_shizuku_description">无需确认的静默安装</string>
     <string name="shizuku_status_not_installed">Shizuku 未安装</string>
@@ -415,13 +430,13 @@
     <string name="shizuku_start_hint">启动 Shizuku 以启用静默安装</string>
     <string name="shizuku_install_failed_fallback">Shizuku 安装失败，正在使用标准安装程序</string>
 
-    <string name="auto_update_title">自动更新应用</string>
-    <string name="auto_update_description">通过静默安装器（Shizuku / Dhizuku / Root）在后台自动下载并安装更新</string>
+    <string name="auto_update_title">在后台安装更新</string>
+    <string name="auto_update_description">直接应用已下载的更新，不再每次通知你。</string>
 
     <string name="update_check_interval_title">更新检查间隔</string>
     <string name="update_check_interval_description">在后台检查应用更新的频率</string>
     <string name="update_check_enabled_title">后台检查更新</string>
-    <string name="update_check_enabled_description">在后台周期性检查更新。可关闭以节省电量，你随时可在任意应用的详情页手动检查。</string>
+    <string name="update_check_enabled_description">在后台定期检查新版本，打开 Komi Store 或应用库时也会检查。关闭后，Komi Store 只在你手动刷新时检查。</string>
     <string name="battery_optimization_card_title">允许后台更新</string>
     <string name="battery_optimization_card_description">你的设备会积极结束后台任务。把 Komi Store 加入电池优化白名单，定时更新检查和静默安装才能稳定运行。</string>
     <string name="battery_optimization_card_open">打开设置</string>
@@ -444,13 +459,12 @@
     <string name="export_apps">导出</string>
     <string name="import_apps">导入</string>
     <string name="include_pre_releases_title">默认测试版渠道</string>
-    <string name="include_pre_releases_description">新追踪的应用默认包含测试版。已追踪的应用保留各自设置（可在应用详情页切换）。</string>
+    <string name="include_pre_releases_description">新追踪的应用默认包含测试版。已追踪的应用保留各自的应用级渠道设置（可在应用详情页切换）。</string>
     <string name="confirm_uninstall_title">卸载应用？</string>
     <string name="confirm_uninstall_message">确定要卸载 %1$s 吗？此操作无法撤销，应用数据可能会丢失。</string>
     <string name="invalid_github_url">无效的 GitHub URL。请使用格式：github.com/owner/repo</string>
     <string name="repo_not_found">未找到仓库：%1$s/%2$s</string>
     <string name="rate_limit_try_again">已超出 GitHub API 请求限额，请稍后重试。</string>
-    <string name="failed_to_link">关联失败：%1$s</string>
     <string name="failed_to_load_apps">无法加载已安装的应用</string>
     <string name="app_linked_success">%1$s 已关联到 %2$s/%3$s</string>
     <string name="export_failed">导出失败：%1$s</string>
@@ -465,11 +479,19 @@
     <string name="no_assets_in_list">此版本没有关联的资源</string>
     <string name="assets_selection_label">选择资源选项</string>
     <string name="multiple_assets_info_dialog_title">多个资源可用</string>
-    <string name="multiple_assets_info_dialog_text">此版本包含多个可安装文件，请查看列表并选择适合你设备的文件。</string>
+    <string name="multiple_assets_info_dialog_text">此版本提供多个可安装文件和应用下载器，请查看列表并选择符合你设备要求的文件。</string>
     <string name="icon_content_description_info">信息</string>
     <string name="select_language">选择语言</string>
     <string name="update_package_mismatch">包名不匹配：APK 为 %1$s，但已安装的应用为 %2$s。更新已阻止。</string>
     <string name="update_signing_key_mismatch">签名密钥不匹配：更新由不同的开发者签名。更新已阻止。</string>
+    <string name="update_downgrade_blocked">此版本低于已安装的版本。你仍可在应用的详情页安装它。</string>
+    <string name="install_failed_conflict">无法安装：与此设备上已有的应用冲突，通常是从其他来源安装的同一应用。</string>
+    <string name="install_failed_storage">可用存储空间不足，无法安装。请清理一些空间后重试。</string>
+    <string name="install_failed_incompatible">此应用不支持此设备或当前的 Android 版本。</string>
+    <string name="install_failed_blocked">Android 或此设备上的其他应用阻止了安装。</string>
+    <string name="install_failed_invalid">Android 未接受此文件。文件可能已损坏，或版本低于已安装的版本。</string>
+    <string name="install_failed_permission">请在 Android 设置中允许 Komi Store 安装未知应用，然后重试。</string>
+    <string name="install_failed_unknown">无法安装此应用，请重试。</string>
 
     <string name="scrollbar_option_title">滚动条</string>
     <string name="scrollbar_option_description">在可滚动列表中显示滚动条（桌面）</string>
@@ -489,8 +511,8 @@
     <string name="profile_recently_viewed_description">你访问过的仓库</string>
     <string name="delete_all">全部删除</string>
     <string name="delete_downloads_confirmation_title">删除所有下载？</string>
-    <string name="delete_downloads_confirmation_message">这将永久删除所有 APK 和安装包（%1$s）。你可以随时重新下载。</string>
-    <string name="downloads_cleared">所有已下载的安装包均已删除。</string>
+    <string name="delete_downloads_confirmation_message">这将永久删除已下载的 APK 和安装包（%1$s）。正在下载或等待安装的文件会保留。已删除的文件可以随时重新下载。</string>
+    <string name="downloads_cleared">下载已删除。正在下载或等待安装的文件已保留。</string>
     <string name="unable_to_verify_attestation">无法验证</string>
     <string name="details_attestation_verified_explainer">此文件的 SHA-256 与该仓库在 GitHub 上发布的构建证明相符，因此它来自该仓库自己的构建。</string>
     <string name="details_attestation_unverified_explainer">Komi Store 无法将此文件与该仓库的构建证明进行核对。仅凭这一点并不意味着它不安全。</string>
@@ -582,7 +604,7 @@
     <string name="loading_releases">正在加载发布版本…</string>
 
     <!-- Personal Access Token sign-in (#433 follow-up) -->
-    <string name="pat_use_token_instead">遇到问题？使用 Personal Access Token</string>
+    <string name="pat_use_token_instead">遇到问题？使用个人访问令牌</string>
     <string name="auth_use_device_code_instead">改用设备代码</string>
     <string name="installer_category_side_store">F-Droid / Obtainium</string>
     <string name="installer_category_sideloaded">侧载</string>
@@ -599,10 +621,10 @@
     <string name="match_source_search">搜索</string>
     <string name="match_source_manual">手动</string>
     <string name="match_source_starred">已加星</string>
-    <string name="pat_sheet_title">使用 Personal Access Token 登录</string>
-    <string name="pat_sheet_description">在能访问 GitHub 的任何设备上创建 Personal Access Token（classic 或 fine-grained），然后粘贴到下方。需要对仓库和个人资料的读取权限。</string>
+    <string name="pat_sheet_title">使用个人访问令牌登录</string>
+    <string name="pat_sheet_description">在能访问 GitHub 的任何设备上创建个人访问令牌（classic 或 fine-grained），然后粘贴到下方。需要对仓库和个人资料的读取权限。</string>
     <string name="pat_open_settings">打开 GitHub 令牌设置</string>
-    <string name="pat_input_label">Personal Access Token</string>
+    <string name="pat_input_label">个人访问令牌</string>
     <string name="pat_input_placeholder">ghp_… 或 github_pat_…</string>
     <string name="pat_submit">登录</string>
     <string name="pat_cancel">取消</string>
@@ -629,7 +651,7 @@
     <string name="action_switch_to_stable">切换到 %1$s 稳定版</string>
     <string name="stalled_project_warning_months">%1$d 个月内无稳定版发布</string>
     <string name="stalled_project_warning_days">%1$d 天内无稳定版发布</string>
-    <string name="stalled_project_warning_description">目前有活跃的预发布版本，但该项目已有一段时间未发布稳定版。测试版可能不会收敛为稳定版。</string>
+    <string name="stalled_project_warning_description">目前有活跃的预发布版本，但该项目已有一段时间未发布稳定版。测试版可能迟迟不会转为稳定版。</string>
     <string name="merged_whats_changed_title">自 %1$s 以来的变更</string>
 
     <!-- ═══════════════════════════════════════════════════════════════
@@ -681,7 +703,7 @@
     <string name="external_import_proposal_banner_review">查看</string>
     <string name="external_import_proposal_banner_dismiss">关闭</string>
     <string name="external_import_match_confidence_a11y">匹配置信度：百分之 %1$d</string>
-    <string name="external_import_match_confidence_chip">%1$d</string>
+    <string name="external_import_match_confidence_chip">%1$d%</string>
     <string name="external_import_error_link_failed">无法关联此应用，请重试。</string>
     <string name="external_import_error_link_network">无法连接到 GitHub，请稍后重试。</string>
     <string name="external_import_error_scan_failed_default">扫描失败</string>
@@ -714,12 +736,7 @@
     <!-- ═══════════════════════════════════════════════════════════════
          E1 — Details unlink dialog
          ═══════════════════════════════════════════════════════════════ -->
-    <string name="details_unlink_external_app_menu">从此仓库取消关联</string>
-    <string name="details_unlink_external_app_dialog_title">取消关联此应用？</string>
-    <string name="details_unlink_external_app_dialog_body">我们将停止将 %1$s 作为此仓库的应用进行追踪。应用仍会保留在你的设备上，仅移除关联记录。</string>
     <string name="details_unlink_external_app_dialog_confirm">取消关联</string>
-    <string name="details_unlink_external_app_success">已取消关联。下次扫描时将重新建议匹配。</string>
-    <string name="details_unlink_external_app_failure">无法取消关联，请重试。</string>
     <string name="details_linked_repo_banner_title">已关联到 %1$s/%2$s</string>
     <string name="details_linked_repo_banner_body">手动关联 — 已由你确认。取消关联后可重新扫描。</string>
 
@@ -755,7 +772,7 @@
     <string name="feedback_topic_other">其他</string>
     <string name="feedback_field_title">标题</string>
     <string name="feedback_field_description">描述</string>
-    <string name="feedback_field_steps">重现步骤</string>
+    <string name="feedback_field_steps">复现步骤</string>
     <string name="feedback_field_expected_actual">预期与实际情况</string>
     <string name="feedback_field_use_case">使用场景</string>
     <string name="feedback_field_proposed_solution">建议解决方案</string>
@@ -781,7 +798,6 @@
     <string name="done">完成</string>
 
     <string name="mirror_picker_title">下载镜像</string>
-    <string name="mirror_picker_description">用于加速下载发布资源，GitHub API 请求仍保持直连。大多数用户保持“直连 GitHub”即可。</string>
     <string name="mirror_section_official">官方</string>
     <string name="mirror_section_community">社区</string>
     <string name="mirror_pick_fastest">选择最快</string>
@@ -789,7 +805,6 @@
     <string name="mirror_measuring">正在从当前设备测速…</string>
     <string name="mirror_measure_latency">测量延迟</string>
     <string name="mirror_latency_local">距你 %1$d ms</string>
-    <string name="mirror_fastest_badge">%1$s · 最快</string>
     <string name="mirror_fastest_chosen">已切换到 %1$s（%2$d ms）。</string>
     <string name="mirror_no_mirror_responded">没有镜像响应，请检查网络连接后重试。</string>
     <string name="mirror_status_ok">%1$d ms</string>
@@ -800,7 +815,6 @@
     <string name="mirror_custom_dialog_title">自定义镜像</string>
     <string name="mirror_custom_dialog_hint">https://your-mirror.example/{url}</string>
     <string name="mirror_custom_validation_https">模板必须以 https:// 开头</string>
-    <string name="mirror_custom_validation_template">模板必须恰好包含一次 {url}</string>
     <string name="mirror_custom_save">保存</string>
     <string name="mirror_test_button">测试所选</string>
     <string name="mirror_test_success">连接成功（%1$d ms）</string>
@@ -877,12 +891,16 @@
     <string name="apps_section_state_expanded">已展开</string>
     <string name="apps_section_up_to_date">已是最新</string>
     <string name="confirm_discard_pending_message">放弃 %1$s 的待安装文件并从应用库中移除？已下载的 APK 将被删除。</string>
+    <string name="confirm_discard_staged_update_title">放弃待装更新？</string>
+    <string name="confirm_discard_staged_update_message">放弃 %1$s 已下载的待装更新？已下载的 APK 将被删除，应用仍保留在应用库中。</string>
+    <string name="remove_from_library_message">Komi Store 将停止追踪 %1$s，以后也不再主动建议关联它。应用仍保留在设备上，你可以随时手动或通过扫描重新关联。它的下载文件会被删除，包括等待安装的更新。</string>
+    <string name="remove_from_library_done">已将 %1$s 移出应用库</string>
     <string name="confirm_discard_pending_title">放弃待安装项？</string>
     <string name="dhizuku_grant_permission">授予权限</string>
     <string name="dhizuku_install_hint">安装 Dhizuku 并将其激活为 Device Owner，以启用静默安装</string>
     <string name="dhizuku_start_hint">将 Dhizuku 激活为 Device Owner，以启用静默安装</string>
     <string name="installer_type_root">Root</string>
-    <string name="installer_type_root_description">通过 Magisk / KernelSU / APatch Root 静默安装</string>
+    <string name="installer_type_root_description">通过 Magisk、KernelSU 或 APatch 以 Root 权限静默安装</string>
     <string name="installer_type_third_party">第三方安装器</string>
     <string name="installer_type_third_party_description">将 APK 交给你选择的安装应用，而不是系统默认安装器。</string>
     <string name="external_installer_pick">安装应用</string>
@@ -899,10 +917,12 @@
     <string name="dhizuku_status_permission_needed">需要权限</string>
     <string name="dhizuku_status_ready">就绪</string>
     <string name="discard_pending_install">放弃</string>
+    <string name="discard_staged_update">放弃待装更新</string>
     <string name="delete_task">删除任务</string>
     <string name="error_state_go_back">返回</string>
     <string name="error_state_subtitle_generic">无法加载该仓库，请点击下方按钮重试。</string>
     <string name="error_state_subtitle_not_found">仓库可能为私有、已重命名或已删除。</string>
+    <string name="error_action_not_allowed">你的账号无权在此执行此操作。</string>
     <string name="error_state_subtitle_offline">请检查网络连接后重试。</string>
     <string name="error_state_subtitle_rate_limit">GitHub 或后端服务已达请求配额上限，请稍后再试。</string>
     <string name="error_state_title_generic">出错了</string>
@@ -963,12 +983,17 @@
     <string name="starred_picker_cd_already_tracked">已在追踪</string>
     <string name="starred_picker_cd_latest">最新版本 %1$s</string>
     <string name="import_stars_title">按用户名导入星标仓库</string>
-    <string name="import_stars_subtitle">输入任意 GitHub 用户名，浏览其公开星标的仓库并添加到收藏，无需登录。</string>
+    <string name="import_stars_subtitle">请先登录 GitHub，然后输入任意用户名以查看其星标仓库。有可安装应用的仓库会带有标记。</string>
     <string name="import_stars_hint">GitHub 用户名</string>
+    <string name="import_stars_user_not_found">没有使用此名称的 GitHub 用户。</string>
     <string name="import_stars_button">查看星标仓库</string>
     <string name="import_stars_header_count">@%1$s · %2$d 个星标仓库</string>
-    <string name="import_stars_search_hint">搜索作者 / 仓库 / 描述</string>
+    <string name="import_stars_search_hint">搜索所有者 / 仓库 / 描述</string>
     <string name="import_stars_add_all">添加 %1$d 个到收藏</string>
+    <string name="import_stars_add_all_apps">收藏全部有应用的仓库</string>
+    <string name="import_stars_add_all_progress">已添加到收藏：%1$d 个。已检查星标仓库：%2$d / %3$d 个。</string>
+    <string name="import_stars_has_app">有可安装的应用</string>
+    <string name="import_stars_no_app">没有可安装的应用</string>
     <string name="import_stars_empty">@%1$s 没有星标的仓库。</string>
     <string name="import_stars_no_match">没有匹配项。</string>
     <string name="import_stars_add">添加到收藏</string>
@@ -1028,9 +1053,14 @@
     <!-- Appended: translations brought to 100% parity with English source -->
     <string name="adaptive_pick_repo_subtitle">点按左侧任意卡片，在此查看详情。</string>
     <string name="adaptive_pick_repo_title">选择一个仓库</string>
-    <string name="apps_section_pending_installs">可以安装</string>
+    <string name="apps_section_pending_installs">准备安装</string>
     <string name="apps_section_in_progress">进行中</string>
     <string name="download_failed">下载失败</string>
+    <string name="download_file_gone">此文件已被替换或移除，请刷新后重试。</string>
+    <string name="download_file_gone_sign_in">此文件已被替换或移除。请登录 GitHub 以查找新文件。</string>
+    <string name="download_mirror_failed">镜像未能提供此文件，请检查网络连接，或在“设置”中选择其他镜像。</string>
+    <string name="download_file_damaged">此文件已损坏，或不是开发者发布的文件，请刷新后重试。</string>
+    <string name="download_file_replaced">开发者已替换此文件，将为你下载新文件。</string>
     <string name="apps_updates_banner_hide">隐藏列表</string>
     <string name="apps_updates_banner_show">查看列表</string>
     <string name="apps_updates_banner_subtitle">逐个检查或一键全部更新。</string>
@@ -1038,6 +1068,8 @@
     <string name="apps_updates_banner_title_other">%1$d 个可用更新</string>
     <string name="cd_back">返回</string>
     <string name="cd_image">图片</string>
+    <string name="cd_markdown_quote">引用</string>
+    <string name="cd_markdown_code_block">代码块</string>
     <string name="common_see_all">查看全部 ›</string>
     <plurals name="custom_forges_count">
         <item quantity="other">%1$d 个主机</item>
@@ -1167,9 +1199,9 @@
     <string name="translation_libre_save">保存设置</string>
     <string name="translation_libre_saved">LibreTranslate 设置已保存</string>
     <string name="translation_microsoft_get_free_key">获取免费 Azure 密钥 →</string>
-    <string name="translation_microsoft_help">Azure Translator 注重隐私（默认 No-Trace，不存储文本，也不用于训练）。免费版每月可翻译 200 万字符。仅非全球资源需要填写区域。</string>
+    <string name="translation_microsoft_help">Azure Translator 注重隐私（默认 No-Trace，不存储文本，也不用于训练）。免费版每月可翻译 200 万字符。仅非全局资源才需要填写区域。</string>
     <string name="translation_microsoft_key">订阅密钥</string>
-    <string name="translation_microsoft_region">区域（例如 westeurope，全球资源留空）</string>
+    <string name="translation_microsoft_region">区域（例如 westeurope，全局资源留空）</string>
     <string name="translation_microsoft_save">保存凭据</string>
     <string name="translation_microsoft_saved">Microsoft Translator 凭据已保存</string>
     <string name="translation_provider_deepl">DeepL</string>
@@ -1243,8 +1275,6 @@
     <string name="tweaks_privacy_hidden_repos_title">已隐藏的仓库</string>
     <string name="tweaks_privacy_hide_seen_body">在信息流和搜索中跳过已查看的仓库。</string>
     <string name="tweaks_privacy_hide_seen_title">隐藏已查看的仓库</string>
-    <string name="tweaks_privacy_telemetry_collect_no_identifiers">不收集标识符。</string>
-    <string name="tweaks_privacy_telemetry_collect_os">操作系统和平台。</string>
     <string name="tweaks_search_empty">没有匹配“%1$s”的设置项。</string>
     <string name="tweaks_search_placeholder">搜索设置</string>
     <string name="tweaks_sources_add_a_host">添加 Forgejo 或 Gitea 主机</string>
@@ -1253,7 +1283,6 @@
     <string name="tweaks_sources_intro_body">应用默认搜索 GitHub。可通过区域镜像加速下载，或添加自定义的 Forgejo / Gitea 主机。</string>
     <string name="tweaks_sources_intro_title">应用从哪里查找仓库</string>
     <string name="tweaks_sources_mirror_default">默认 (github.com)</string>
-    <string name="tweaks_storage_downloaded_apks_body">我们会保留安装包，以便更新可以快速继续。</string>
     <string name="tweaks_storage_downloaded_apks_clear">清除</string>
     <string name="tweaks_storage_download_dir_title">压缩包保存文件夹</string>
     <string name="tweaks_storage_download_dir_default">下载文件夹</string>
@@ -1263,9 +1292,10 @@
     <string name="tweaks_storage_download_dir_unavailable">无法保存到 %1$s，压缩包将保存到下载文件夹。</string>
     <string name="tweaks_storage_downloaded_apks_title">已下载的 APK</string>
     <string name="tweaks_storage_empty_size">0 B</string>
+    <string name="tweaks_archive_export_partial">共 %2$d 个下载，已复制 %1$d 个，其余无法复制。</string>
     <string name="tweaks_storage_using_label">占用：%1$s</string>
     <string name="tweaks_stub_coming_soon_body">此页面属于正在进行的重新设计。设置依然有效，只是正从旧布局迁移到这里。</string>
-    <string name="tweaks_stub_coming_soon_title">后续更新中</string>
+    <string name="tweaks_stub_coming_soon_title">稍后推出</string>
     <plurals name="hidden_repositories_count">
         <item quantity="other">已隐藏 %1$d 个</item>
     </plurals>
@@ -1275,7 +1305,7 @@
     <string name="tweaks_app_info_community_business_title">商务咨询</string>
     <string name="tweaks_app_info_community_business_subtitle">合作、媒体、集成。</string>
     <string name="tweaks_app_info_community_business_cta">联系</string>
-    <string name="profile_section_library">资料库</string>
+    <string name="profile_section_library">应用库</string>
     <string name="profile_section_updates">更新</string>
     <string name="profile_section_account">账户</string>
     <string name="appearance_section_mode">模式</string>
@@ -1336,15 +1366,16 @@
     <string name="tweaks_licenses_load_failed">无法加载许可证。</string>
     <string name="tweaks_app_info_website">网站</string>
     <string name="tweaks_clear_downloads_failed">清除下载失败</string>
+    <string name="tweaks_clear_downloads_some_left">部分文件正在使用，无法删除，其余文件已删除。</string>
     <string name="tweaks_custom_forge_invalid_hostname">请输入有效的主机名（例如 forgejo.example.com）。</string>
     <string name="tweaks_custom_forge_save_failed">无法保存该主机，请重试。</string>
     <string name="tweaks_custom_forge_remove_failed">无法移除该主机，请重试。</string>
 
     <!-- Repo pages: issues -->
     <string name="repo_pages_issues_title">Issues</string>
-    <string name="repo_pages_issues_filter_open">开启</string>
+    <string name="repo_pages_issues_filter_open">打开</string>
     <string name="repo_pages_issues_filter_closed">已关闭</string>
-    <string name="repo_pages_issues_empty_open">没有未关闭的 Issue。</string>
+    <string name="repo_pages_issues_empty_open">没有打开的 Issue。</string>
     <string name="repo_pages_issues_empty_closed">没有已关闭的 Issue。</string>
     <string name="repo_pages_issue_comments_section">评论</string>
     <string name="repo_pages_issue_no_body">未提供描述。</string>
@@ -1397,7 +1428,7 @@
 
     <!-- Repo pages: pull requests -->
     <string name="repo_pages_pulls_title">拉取请求</string>
-    <string name="repo_pages_pulls_empty_open">没有开启的拉取请求。</string>
+    <string name="repo_pages_pulls_empty_open">没有打开的拉取请求。</string>
     <string name="repo_pages_pulls_empty_closed">没有已关闭的拉取请求。</string>
     <string name="repo_pages_pr_state_merged">已合并</string>
     <string name="repo_pages_pr_draft">草稿</string>
@@ -1472,10 +1503,23 @@
 
     <!-- Tweaks: developer diagnostics -->
     <string name="tweaks_diagnostics_section_title">开发者与诊断</string>
-    <string name="tweaks_diagnostics_share_title">分享诊断日志</string>
-    <string name="tweaks_diagnostics_share_body">将会话日志、最近的崩溃报告和设备信息合并为一个文本文件。</string>
+    <string name="tweaks_diagnostics_display_title">显示级别</string>
+    <string name="tweaks_diagnostics_display_hint">隐藏的级别仍会记录。</string>
+    <string name="tweaks_diagnostics_capacity_title">总缓存（MiB）</string>
+    <string name="tweaks_diagnostics_capacity_error">请输入不小于 4 的整数 MiB。</string>
+    <string name="tweaks_diagnostics_storage_title">日志文件（log.txt）</string>
+    <string name="tweaks_diagnostics_records_title">最近记录</string>
+    <string name="tweaks_diagnostics_load_more">加载更多</string>
+    <string name="tweaks_diagnostics_empty_hidden">没有选择要显示的级别。</string>
+    <string name="tweaks_diagnostics_empty_filtered">没有匹配的记录。</string>
+    <string name="tweaks_diagnostics_clear_action">清除</string>
+    <string name="tweaks_diagnostics_clear_confirm">清除诊断日志？此操作无法撤销。</string>
+    <string name="tweaks_diagnostics_clear_confirm_action">全部清除</string>
+    <string name="tweaks_diagnostics_cancel">取消</string>
+    <string name="tweaks_diagnostics_export_current">导出当前视图</string>
+    <string name="tweaks_diagnostics_export_all">导出全部留存</string>
     <string name="tweaks_diagnostics_share_action">分享</string>
-    <string name="tweaks_diagnostics_warning">日志只保留在本设备上，可能包含应用数据，不会自动上传任何内容。</string>
+    <string name="tweaks_diagnostics_warning">此文件可能包含仓库名称、你的搜索内容和其他应用数据。在你分享之前，任何内容都不会离开本设备。</string>
     <string name="tweaks_diagnostics_share_error">无法准备诊断日志</string>
 
     <!-- Reviews -->
@@ -1591,4 +1635,54 @@
     <string name="reviews_moderation_dismissed_done">举报已驳回</string>
     <string name="reviews_moderation_deleted_done">评价已删除</string>
     <string name="reviews_moderation_banned_done">已禁止该作者参与评价</string>
+    <string name="gateway_auth_required_title">请先登录 GitHub 以继续</string>
+    <string name="gateway_auth_required_message">直连 GitHub 需要登录账号，以避免匿名访问受限。</string>
+    <string name="gateway_auth_required_action">去登录</string>
+    <string name="gateway_cooldown_active_title">请求冷却中</string>
+    <string name="gateway_cooldown_active_message">触发限流保护，请 %1$d 秒后重试。</string>
+    <string name="gateway_cooldown_active_message_host">因触发限流，对 %1$s 的请求已暂停，请 %2$d 秒后重试。</string>
+    <string name="gateway_cooldown_active_message_short">触发限流保护，请稍后重试。</string>
+    <string name="gateway_notice_retry">重试</string>
+    <!-- Details content deferred until asked -->
+    <string name="tweaks_detail_auto_load_sections_title">README 和发布说明</string>
+    <string name="tweaks_detail_auto_load_sections_description">打开详情页时自动加载。关闭后，只有点按加载内容才会获取并解析它们。</string>
+    <string name="details_sections_deferred_title">README 和发布说明</string>
+    <string name="details_sections_deferred_body">尚未加载。点按加载内容即可获取并显示此仓库的内容。</string>
+    <string name="details_sections_deferred_load">加载内容</string>
+    <string name="tweaks_connection_max_threads_title">最高允许访问线程</string>
+    <string name="tweaks_connection_max_threads_description">全部源合计允许同时发起的并发网络请求总数 (2-32)。单站点并发仍受安全上限保护。</string>
+
+    <string name="mirror_mode_direct_only">仅直连</string>
+    <string name="mirror_mode_auto_pool">自动池</string>
+    <string name="mirror_mode_pinned_single">单通道</string>
+    <string name="mirror_mode_direct_only_desc">始终直连 GitHub，不向任何第三方镜像发送请求。</string>
+    <string name="mirror_mode_auto_pool_desc">勾选允许使用的通道。当前通道正常时不切换，仅在断流或限流时切往下一候选，未勾选通道绝不探测或重试。</string>
+    <string name="mirror_mode_pinned_single_desc">下载时先使用你选择的镜像，失败后再直连 GitHub。</string>
+    <string name="mirror_pool_min_release_hint">至少保留一条支持安装包下载的通道。</string>
+    <string name="mirror_raw_only_badge">仅支持文本文件（不支持安装包下载）</string>
+    <string name="mirror_raw_only_pinned_hint">仅支持文本文件，请在自动池中搭配下载通道使用</string>
+    <string name="mirror_custom_configured">已配置：%1$s</string>
+    <string name="mirror_custom_not_configured">点击配置自定义镜像 URL 模板</string>
+    <string name="mirror_custom_validation_invalid">需使用 https:// 且包含唯一 {url}，或同时包含 {owner}/{repo}/{ref}/{path}</string>
+    <string name="mirror_custom_clear">清除</string>
+    <string name="mirror_open_connectivity_settings">代理与连接设置</string>
+    <string name="mirror_measure_active">测试所有镜像</string>
+    <string name="mirror_measure_active_sub">测量 GitHub 和每个镜像的延迟，与当前模式无关</string>
+
+    <string name="gateway_escape_connection_settings">切换通道 / 连接设置</string>
+    <string name="apps_local_ahead_neutral">高于最新发布版本</string>
+    <string name="apps_detect_rebuilds_in_release">检测同版本重打包</string>
+    <string name="apps_rebuilt_same_version">同版本已重新构建</string>
+    <string name="apps_recheck_pending">待重新检查</string>
+    <string name="mirror_pinned_choose_hint">请在下方选择要使用的镜像。选择之前，一切保持不变。</string>
+    <string name="mirror_pinned_only_this_mirror">仅使用此镜像</string>
+    <string name="mirror_pinned_only_this_mirror_desc">此镜像失败时不回退到 GitHub 直连。</string>
+    <string name="tweaks_auto_update_default_title">后台自动更新（默认安装器）</string>
+    <string name="tweaks_auto_update_default_desc">仅在 Komi 拥有应用归属权时后台自动安装可用更新，默认关闭。</string>
+    <string name="tweaks_auto_update_allow_metered_title">允许使用移动数据</string>
+    <string name="tweaks_auto_update_allow_metered_desc">允许在计费网络下执行后台更新，关闭时仅限 Wi-Fi。</string>
+    <string name="markdown_oversized_image_title">大图 (超过 5 MB)</string>
+    <string name="markdown_oversized_image_title_with_size">大图 (%1$s)</string>
+    <string name="markdown_oversized_image_action">点按加载</string>
+    <string name="markdown_oversized_image_open_link">打开链接</string>
 </resources>

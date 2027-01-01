@@ -6,6 +6,9 @@ class DesktopUpdateScheduleManager : UpdateScheduleManager {
     override fun reschedule(intervalHours: Long) {
     }
 
+    override suspend fun applyAutoUpdateNetworkRule(allowMetered: Boolean) {
+    }
+
     override fun cancel() {
     }
 }

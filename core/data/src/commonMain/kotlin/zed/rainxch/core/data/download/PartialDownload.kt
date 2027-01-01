@@ -1,6 +1,8 @@
 package zed.rainxch.core.data.download
 
+import zed.rainxch.core.domain.model.installation.ArtifactDigest
 import zed.rainxch.core.domain.network.AssetIdentity
+import java.io.File
 
 object PartialNaming {
     const val PART_SUFFIX = ".part"
@@ -38,12 +40,16 @@ data class PartialIdentity(
     val assetId: Long,
     val digest: String?,
     val size: Long,
+    val offset: Long? = null,
 ) {
     fun serialize(): String =
         buildString {
             append("assetId=").append(assetId).append('\n')
             append("digest=").append(digest.orEmpty()).append('\n')
             append("size=").append(size).append('\n')
+            if (offset != null) {
+                append("offset=").append(offset).append('\n')
+            }
         }
 
     companion object {
@@ -51,6 +57,7 @@ data class PartialIdentity(
             var assetId: Long? = null
             var size: Long? = null
             var digest: String? = null
+            var offset: Long? = null
 
             for (rawLine in text.lineSequence()) {
                 val line = rawLine.trim()
@@ -63,12 +70,13 @@ data class PartialIdentity(
                     "assetId" -> assetId = value.toLongOrNull()
                     "size" -> size = value.toLongOrNull()
                     "digest" -> digest = value.takeIf { it.isNotEmpty() }
+                    "offset" -> offset = value.toLongOrNull()
                 }
             }
 
             val parsedId = assetId ?: return null
             val parsedSize = size ?: return null
-            return PartialIdentity(assetId = parsedId, digest = digest, size = parsedSize)
+            return PartialIdentity(assetId = parsedId, digest = digest, size = parsedSize, offset = offset)
         }
     }
 }
@@ -89,8 +97,8 @@ object PartialOwnership {
         if (!partExists || partLength <= 0L) return PartialReuse.DISCARD
         if (meta == null) return PartialReuse.DISCARD
 
-        val onDiskDigest = meta.digest
-        val wantedDigest = incoming.digest
+        val onDiskDigest = ArtifactDigest.normalize(meta.digest)
+        val wantedDigest = ArtifactDigest.normalize(incoming.digest)
         if (onDiskDigest != null && wantedDigest != null) {
             return if (onDiskDigest == wantedDigest) PartialReuse.REUSE else PartialReuse.DISCARD
         }
@@ -126,6 +134,8 @@ object PartialOwnership {
 enum class RangeDecision {
     APPEND,
 
+    COMPLETE,
+
     TRUNCATE_REWRITE,
 
     RESTART,
@@ -138,21 +148,35 @@ data class ContentRange(
     val total: Long?,
 ) {
     companion object {
-        fun parse(value: String?): ContentRange? {
-            val body = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-            if (!body.substringBefore(' ', "").trim().equals("bytes", ignoreCase = true)) return null
-            val spec = body.substringAfter(' ', "").trim()
-            if (spec.isEmpty()) return null
-            val total = spec.substringAfterLast('/', "").trim().toLongOrNull()
-            val range = spec.substringBefore('/').trim()
-            val start =
-                if (range.startsWith("*")) {
-                    null
-                } else {
-                    range.substringBefore('-').trim().toLongOrNull()
+        private val SPAN = Regex("""bytes +([0-9]+)-([0-9]+)/([0-9]+|\*)""", RegexOption.IGNORE_CASE)
+        private val UNSATISFIED = Regex("""bytes +\*/([0-9]+)""", RegexOption.IGNORE_CASE)
+
+        fun parse(
+            value: String?,
+            expectedSize: Long? = null,
+        ): ContentRange? {
+            val header = value?.trim() ?: return null
+            val span = SPAN.matchEntire(header)
+            return if (span == null) {
+                val total =
+                    UNSATISFIED
+                        .matchEntire(header)
+                        ?.groupValues
+                        ?.last()
+                        ?.toLongOrNull()
+                total?.let { ContentRange(start = null, total = it) }
+            } else {
+                val (first, last, length) = span.destructured
+                val start = first.toLongOrNull()
+                val end = last.toLongOrNull()
+                val total = if (length == "*") expectedSize?.takeIf { it > 0L } else length.toLongOrNull()
+                when {
+                    start == null || end == null || end < start -> null
+                    total == null && length != "*" -> null
+                    total != null && end >= total -> null
+                    else -> ContentRange(start, total)
                 }
-            if (start == null && total == null) return null
-            return ContentRange(start = start, total = total)
+            }
         }
     }
 }
@@ -166,9 +190,14 @@ object RangeRequest {
         contentRange: ContentRange?,
     ): RangeDecision =
         when (statusCode) {
-            206 -> if (contentRange?.start == partLength) RangeDecision.APPEND else RangeDecision.RESTART
-            416 -> RangeDecision.RESTART
+            // A 206 Content-Length describes only this span, not the complete file.
+            206 -> if (contentRange?.start == partLength && contentRange.total != null) RangeDecision.APPEND else RangeDecision.RESTART
+
+            // Nothing is left to send when the file ends exactly where the partial does.
+            416 -> if (partLength > 0L && contentRange?.total == partLength) RangeDecision.COMPLETE else RangeDecision.RESTART
+
             200 -> if (partLength > 0L) RangeDecision.TRUNCATE_REWRITE else RangeDecision.APPEND
+
             else -> RangeDecision.UNEXPECTED
         }
 }
@@ -194,6 +223,58 @@ object OrphanPolicy {
         if (!partExists) return OrphanVerdict.DROP_META_ONLY
 
         return OrphanVerdict.KEEP
+    }
+}
+
+object PartialOrphanScanner {
+    fun reclaimOrphans(
+        dir: File,
+        liveNames: Set<String>,
+    ): Int {
+        if (!dir.isDirectory) return 0
+        val names = dir.list()?.toList().orEmpty()
+        // Strict orphan contract: every PartialNaming.isPartFile name participates in
+        // claimed/orphan classification, including bare extensionless "name.part" files.
+        val partNames = names.filter { PartialNaming.isPartFile(it) }
+        val metaNames = names.filter { PartialNaming.isMetaFile(it) }
+        val assetNames =
+            (
+                partNames.mapNotNull { PartialNaming.assetNameOfPart(it) } +
+                    metaNames.mapNotNull { PartialNaming.assetNameOfMeta(it) }
+            ).toSet()
+
+        var removed = 0
+        for (assetName in assetNames) {
+            val part = File(dir, PartialNaming.part(assetName))
+            val meta = File(dir, PartialNaming.meta(assetName))
+            val verdict =
+                OrphanPolicy.classify(
+                    partExists = part.exists(),
+                    metaExists = meta.exists(),
+                    isClaimed = assetName in liveNames,
+                )
+            removed += applyVerdict(verdict, part, meta)
+            if (assetName in liveNames) continue
+            partNames
+                .filter { PartialNaming.assetNameOfPart(it) == assetName && it != part.name }
+                .map { File(dir, it) }
+                .forEach { if (it.delete()) removed++ }
+        }
+        return removed
+    }
+
+    private fun applyVerdict(
+        verdict: OrphanVerdict,
+        part: File,
+        meta: File,
+    ): Int {
+        var removed = 0
+        when (verdict) {
+            OrphanVerdict.KEEP -> Unit
+            OrphanVerdict.DROP_PART_ONLY -> if (part.delete()) removed++
+            OrphanVerdict.DROP_META_ONLY -> if (meta.delete()) removed++
+        }
+        return removed
     }
 }
 

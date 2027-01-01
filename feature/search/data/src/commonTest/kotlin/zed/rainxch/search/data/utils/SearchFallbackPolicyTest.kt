@@ -2,37 +2,34 @@ package zed.rainxch.search.data.utils
 
 import zed.rainxch.core.data.dto.GithubOwnerNetworkModel
 import zed.rainxch.core.data.dto.GithubRepoNetworkModel
+import zed.rainxch.core.data.network.HttpStatusException
 import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
 import zed.rainxch.core.domain.model.account.github.GithubUser
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.repository.PaginatedDiscoveryRepositories
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SearchFallbackPolicyTest {
     @Test
     fun a_new_repo_at_the_same_path_does_not_inherit_the_old_installer() {
         val old = githubRepo(id = 1, fullName = "acme/app")
-        val replacement = old.copy(id = 2)
-        val cache = LruCache<String, Long>(maxSize = 10)
-        cache.put(releaseCheckKey(old, DiscoveryPlatform.Android), old.id)
 
-        assertFalse(cache.contains(releaseCheckKey(replacement, DiscoveryPlatform.Android)))
-        assertFalse(cache.contains(releaseCheckKey(old, DiscoveryPlatform.Windows)))
-        assertTrue(cache.contains(releaseCheckKey(old.copy(), DiscoveryPlatform.Android)))
+        assertNotEquals(checkKey(old), checkKey(old.copy(id = 2)))
+        assertNotEquals(checkKey(old), checkKey(old, DiscoveryPlatform.Windows))
+        assertEquals(checkKey(old), checkKey(old.copy()))
     }
 
     @Test
     fun a_newer_repo_snapshot_rechecks_a_cached_missing_installer() {
         val old = githubRepo(id = 1, fullName = "acme/app").copy(updatedAt = "2026-01-01T00:00:00Z")
-        val updated = old.copy(updatedAt = "2026-01-02T00:00:00Z")
-        val cache = LruCache<String, GithubRepoSummary>(maxSize = 10)
-        cache.put(releaseCheckKey(old, DiscoveryPlatform.Android), null)
 
-        assertTrue(cache.contains(releaseCheckKey(old, DiscoveryPlatform.Android)))
-        assertFalse(cache.contains(releaseCheckKey(updated, DiscoveryPlatform.Android)))
+        assertNotEquals(checkKey(old), checkKey(old.copy(updatedAt = "2026-01-02T00:00:00Z")))
     }
 
     @Test
@@ -43,16 +40,16 @@ class SearchFallbackPolicyTest {
 
         fun fetch(index: Int): PaginatedDiscoveryRepositories {
             requested += index
-            return (if (index == 7) match else emptyPage).copy(nextPageIndex = index + 1)
+            return (if (index == 8) match else emptyPage).copy(nextPageIndex = index + 1)
         }
 
         val first = firstInstallablePage(3, ::fetch)
-        assertEquals(listOf(3, 4, 5, 6), requested)
+        assertEquals(listOf(3, 4, 5, 6, 7), requested)
         assertTrue(first.hasMore)
-        assertEquals(7, first.nextPageIndex)
+        assertEquals(8, first.nextPageIndex)
         val second = firstInstallablePage(first.nextPageIndex, ::fetch)
         assertEquals(match.repos, second.repos)
-        assertEquals(listOf(3, 4, 5, 6, 7), requested)
+        assertEquals(listOf(3, 4, 5, 6, 7, 8), requested)
     }
 
     @Test
@@ -198,6 +195,23 @@ class SearchFallbackPolicyTest {
             buildGithubSearchQuery("  ", languageQueryValue = null),
         )
     }
+
+    @Test
+    fun only_a_missing_forge_repo_counts_as_no_match() {
+        assertEquals("repo", Result.success("repo").getOrNullIfNotFound())
+        assertNull(Result.failure<String>(HttpStatusException(404, "Not Found")).getOrNullIfNotFound())
+        assertFailsWith<HttpStatusException> {
+            Result.failure<String>(HttpStatusException(503, "Service Unavailable")).getOrNullIfNotFound()
+        }
+        assertFailsWith<IllegalStateException> {
+            Result.failure<String>(IllegalStateException("offline")).getOrNullIfNotFound()
+        }
+    }
+
+    private fun checkKey(
+        repo: GithubRepoNetworkModel,
+        platform: DiscoveryPlatform = DiscoveryPlatform.Android,
+    ): String = releaseCheckKey(repo, platform, credentialGeneration = "anon", viaBackend = true)
 
     private fun page(repos: List<GithubRepoSummary>): PaginatedDiscoveryRepositories =
         PaginatedDiscoveryRepositories(

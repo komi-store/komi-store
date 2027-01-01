@@ -18,6 +18,7 @@ class CmpFeatureConventionPlugin : Plugin<Project> {
 
                 "commonMainImplementation"(libs.findLibrary("koin-compose").get())
                 "commonMainImplementation"(libs.findLibrary("koin-compose-viewmodel").get())
+                "commonMainImplementation"(libs.findLibrary("koin-compose-viewmodel-navigation").get())
 
                 "commonMainImplementation"(libs.findLibrary("jetbrains-compose-runtime").get())
                 "commonMainImplementation"(libs.findLibrary("jetbrains-compose-viewmodel").get())
@@ -30,8 +31,6 @@ class CmpFeatureConventionPlugin : Plugin<Project> {
                 "commonMainImplementation"(libs.findLibrary("jetbrains-compose-navigation").get())
 
                 "androidMainImplementation"(libs.findLibrary("koin-android").get())
-                "androidMainImplementation"(libs.findLibrary("koin-androidx-compose").get())
-                "androidMainImplementation"(libs.findLibrary("koin-androidx-navigation").get())
                 "androidMainImplementation"(libs.findLibrary("koin-core-viewmodel").get())
             }
         }

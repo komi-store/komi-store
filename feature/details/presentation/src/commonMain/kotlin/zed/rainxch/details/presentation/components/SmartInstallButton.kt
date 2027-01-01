@@ -21,16 +21,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
+import zed.rainxch.core.presentation.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Download
+import zed.rainxch.core.presentation.icons.filled.Download
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Pause
+import zed.rainxch.core.presentation.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Update
-import androidx.compose.material.icons.filled.VerifiedUser
-import androidx.compose.material.icons.outlined.DeleteOutline
+import zed.rainxch.core.presentation.icons.filled.Update
+import zed.rainxch.core.presentation.icons.filled.VerifiedUser
+import zed.rainxch.core.presentation.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Warning
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,7 +61,7 @@ import zed.rainxch.details.presentation.model.DownloadStage
 import zed.rainxch.details.presentation.utils.extractArchitectureFromName
 import zed.rainxch.details.presentation.utils.isExactArchitectureMatch
 import zed.rainxch.githubstore.core.presentation.res.Res
-import androidx.compose.material.icons.filled.Security
+import zed.rainxch.core.presentation.icons.filled.Security
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import zed.rainxch.core.presentation.components.overlays.KomiDropdown
@@ -69,6 +69,7 @@ import zed.rainxch.core.presentation.components.overlays.KomiMenuEntry
 import zed.rainxch.core.presentation.components.overlays.KomiMenuItem
 import zed.rainxch.core.presentation.components.overlays.KomiRichTooltip
 import zed.rainxch.githubstore.core.presentation.res.appmanager_description
+import zed.rainxch.githubstore.core.presentation.res.apps_rebuilt_same_version
 import zed.rainxch.githubstore.core.presentation.res.external_installer_description
 import zed.rainxch.githubstore.core.presentation.res.inspect_with_appmanager
 import zed.rainxch.githubstore.core.presentation.res.obtainium_description
@@ -78,13 +79,16 @@ import zed.rainxch.githubstore.core.presentation.res.architecture_compatible
 import zed.rainxch.githubstore.core.presentation.res.archive_save_action
 import zed.rainxch.githubstore.core.presentation.res.details_attestation_unverified_explainer
 import zed.rainxch.githubstore.core.presentation.res.details_attestation_verified_explainer
+import zed.rainxch.githubstore.core.presentation.res.details_sections_deferred_load
 import zed.rainxch.githubstore.core.presentation.res.checking_attestation
 import zed.rainxch.githubstore.core.presentation.res.delete_task
+import zed.rainxch.githubstore.core.presentation.res.download_queued
 import zed.rainxch.githubstore.core.presentation.res.downloading
 import zed.rainxch.githubstore.core.presentation.res.install_latest
 import zed.rainxch.githubstore.core.presentation.res.install_ready
 import zed.rainxch.githubstore.core.presentation.res.install_version
 import zed.rainxch.githubstore.core.presentation.res.installing
+import zed.rainxch.githubstore.core.presentation.res.loading_releases
 import zed.rainxch.githubstore.core.presentation.res.no_build_for_this_device
 import zed.rainxch.githubstore.core.presentation.res.not_available
 import zed.rainxch.githubstore.core.presentation.res.open_app
@@ -114,53 +118,20 @@ fun SmartInstallButton(
     val colors = LocalPersonality.current.colors
     val shape = LocalPersonality.current.shape
     val primaryCooldown = rememberTapCooldown()
-    val installedApp = state.installedApp
-    val isInstalled = installedApp != null && !installedApp.isPendingInstall
-    val isUpdateAvailable =
-        installedApp?.isUpdateAvailable == true && !installedApp.isPendingInstall
+    val cta = resolveSmartInstallCtaState(state = state, primaryAsset = primaryAsset)
+    val isInstalled = cta.isInstalled
+    val normInstalled = cta.normInstalled
+    val normSelected = cta.normSelected
+    val displaySelected = cta.displaySelected
+    val showUpdateAffordance = cta.showUpdateAffordance
 
-    val normInstalled = installedApp?.installedVersion?.trim()?.takeIf { it.isNotBlank() }
-    val normSelected = state.selectedRelease?.tagName?.trim()?.takeIf { it.isNotBlank() }
-    val displaySelected = normSelected?.let { tag ->
-        VersionMath.normalizeVersion(tag).takeIf { it.isNotBlank() } ?: tag
-    }
-    val selectedIsTimestampTracked =
-        normSelected != null &&
-            (VersionMath.isTimestampTrackedTag(normSelected) ||
-                VersionMath.detectScheme(normSelected) == VersionMath.Scheme.Unknown)
-    val latestBuildDiffers =
-        installedApp != null &&
-            VersionMath.assetBuildChanged(
-                matchedReleaseId = null,
-                matchedAssetId = installedApp.latestAssetId,
-                matchedDigest = installedApp.latestAssetDigest,
-                matchedSize = null,
-                storedReleaseId = null,
-                storedAssetId = installedApp.installedAssetId,
-                storedDigest = installedApp.installedAssetDigest,
-                storedSize = null,
-            )
-    val selectedIsLatestRelease = VersionMath.isExactSameVersion(normSelected, installedApp?.latestVersion)
-    val isSameVersionInstalled =
-        isInstalled &&
-            normInstalled != null &&
-            normSelected != null &&
-            VersionMath.isExactSameVersion(normInstalled, normSelected) &&
-            // An equal tag means the phone runs this build even when a stale update flag says
-            // otherwise, unless the tag is judged by publish time or the offered file differs.
-            !(
-                (selectedIsTimestampTracked || latestBuildDiffers) &&
-                    installedApp.isUpdateAvailable &&
-                    selectedIsLatestRelease
-            )
-    val showUpdateAffordance = isUpdateAvailable && selectedIsLatestRelease
-
-    val enabled = remember(primaryAsset, isDownloading, isInstalling) {
-        primaryAsset != null && !isDownloading && !isInstalling
-    } && !primaryCooldown.active
+    val enabled =
+        remember(primaryAsset, isDownloading, isInstalling, cta.deferredLoadReady) {
+            (primaryAsset != null || cta.deferredLoadReady) && !isDownloading && !isInstalling
+        } && !primaryCooldown.active
     val isActiveDownload = state.isDownloading || state.downloadStage != DownloadStage.IDLE
 
-    if (isSameVersionInstalled && !isActiveDownload) {
+    if (cta.isSameVersionInstalled && !isActiveDownload) {
         Column(modifier = modifier) {
             InstalledSplitRow(
                 onUninstall = { onAction(DetailsAction.OnRequestUninstall) },
@@ -181,11 +152,15 @@ fun SmartInstallButton(
     }
 
     val buttonText = when {
+        cta.isAwaitingReleaseData -> stringResource(Res.string.loading_releases)
+        cta.deferredLoadPending -> stringResource(Res.string.details_sections_deferred_load)
         !enabled && primaryAsset == null && !state.selectedHasDeviceBuild ->
             stringResource(Res.string.no_build_for_this_device)
         !enabled && primaryAsset == null -> stringResource(Res.string.not_available)
         primaryAsset != null && isArchiveAsset(primaryAsset.name) -> stringResource(Res.string.archive_save_action)
         state.isPendingInstallReady -> stringResource(Res.string.install_ready)
+        showUpdateAffordance && cta.isRebuiltUpdate ->
+            stringResource(Res.string.apps_rebuilt_same_version)
         showUpdateAffordance -> stringResource(
             Res.string.update_to_version,
             normSelected.orEmpty(),
@@ -193,12 +168,12 @@ fun SmartInstallButton(
         isInstalled &&
             normInstalled != null &&
             normSelected != null &&
-            !VersionMath.isExactSameVersion(normInstalled, normSelected) -> {
+            !isEquivalentTag(normInstalled, normSelected) -> {
             stringResource(Res.string.install_version, displaySelected ?: normSelected)
         }
         normSelected != null &&
             state.allReleases.firstOrNull()?.tagName?.let { latestTag ->
-                !VersionMath.isExactSameVersion(latestTag, normSelected)
+                !isEquivalentTag(latestTag, normSelected)
             } == true -> {
             stringResource(Res.string.install_version, displaySelected ?: normSelected)
         }
@@ -208,6 +183,13 @@ fun SmartInstallButton(
     val showOptionsPill = state.isObtainiumEnabled && !isActiveDownload
 
     Column(modifier = modifier) {
+        if (cta.isOtherVariant && !isActiveDownload) {
+            InstalledSplitRow(
+                onUninstall = { onAction(DetailsAction.OnRequestUninstall) },
+                onOpenApp = { onAction(DetailsAction.OpenApp) },
+            )
+            Spacer(Modifier.height(8.dp))
+        }
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -237,7 +219,9 @@ fun SmartInstallButton(
                 state = state,
                 progress = progress,
                 onClick = {
-                    if (!state.isDownloading && state.downloadStage == DownloadStage.IDLE) {
+                    if (cta.deferredLoadReady) {
+                        onAction(DetailsAction.LoadDeferredSections)
+                    } else if (!state.isDownloading && state.downloadStage == DownloadStage.IDLE) {
                         primaryCooldown.run {
                             if (showUpdateAffordance) {
                                 onAction(DetailsAction.UpdateApp)
@@ -475,7 +459,9 @@ private fun DownloadingLabel(
         verticalArrangement = Arrangement.Center,
     ) {
         val label = when (state.downloadStage) {
-            DownloadStage.DOWNLOADING -> if (isUpdateAvailable) {
+            DownloadStage.DOWNLOADING -> if (state.isDownloadQueued) {
+                stringResource(Res.string.download_queued)
+            } else if (isUpdateAvailable) {
                 stringResource(Res.string.updating)
             } else {
                 stringResource(Res.string.downloading)

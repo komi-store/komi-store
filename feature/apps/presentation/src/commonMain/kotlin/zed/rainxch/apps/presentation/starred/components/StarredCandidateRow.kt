@@ -15,7 +15,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.GetApp
+import zed.rainxch.core.presentation.icons.outlined.GetApp
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -37,6 +37,7 @@ import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.utils.formatCompactCount
 import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.starred_not_checked
 import zed.rainxch.githubstore.core.presentation.res.starred_picker_already_tracked
 import zed.rainxch.githubstore.core.presentation.res.starred_picker_apk_badge
 import zed.rainxch.githubstore.core.presentation.res.starred_picker_cd_already_tracked
@@ -52,12 +53,15 @@ fun StarredCandidateRow(
     val shape = LocalPersonality.current.shape
     val shipsApkLabel = stringResource(Res.string.starred_picker_cd_ships_apk)
     val alreadyTrackedLabel = stringResource(Res.string.starred_picker_cd_already_tracked)
+    val notCheckedLabel = stringResource(Res.string.starred_not_checked)
+    val isNotChecked = !candidate.hasApkRelease && !candidate.isReleaseChecked
     val latestLabel = candidate.latestReleaseTag?.let { stringResource(Res.string.starred_picker_cd_latest, it) }
     val a11yLabel = buildString {
         append(candidate.owner)
         append(" / ")
         append(candidate.name)
         if (candidate.hasApkRelease) append(", ").append(shipsApkLabel)
+        if (isNotChecked) append(", ").append(notCheckedLabel)
         if (candidate.isAlreadyTracked) append(", ").append(alreadyTrackedLabel)
         latestLabel?.let { append(", ").append(it) }
     }
@@ -132,6 +136,14 @@ fun StarredCandidateRow(
                             color = colors.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+
+                    if (isNotChecked) {
+                        KomiText(
+                            text = notCheckedLabel,
+                            role = KomiTextRole.Caption,
+                            color = colors.onSurfaceVariant,
                         )
                     }
                 }

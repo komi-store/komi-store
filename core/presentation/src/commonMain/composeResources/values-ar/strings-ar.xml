@@ -135,6 +135,8 @@
     <string name="proxy_test_error_auth_required">يلزم التحقق من الوكيل.</string>
     <string name="proxy_test_error_status">استجابة غير متوقعة: HTTP %1$d</string>
     <string name="proxy_test_error_unknown">فشل اختبار الاتصال</string>
+    <string name="local_network_access_denied">تم رفض الوصول إلى الشبكة المحلية. اسمح به للوصول إلى هذا المضيف.</string>
+    <string name="local_network_access_denied_permanently">الوصول إلى الشبكة المحلية محظور. فعّله من إعدادات التطبيق في النظام.</string>
     <string name="proxy_test_master_result">البحث: %1$s، التنزيلات: %2$s، الترجمة: %3$s</string>
     <string name="proxy_test_probe_ok">%1$d مللي ثانية</string>
     <string name="proxy_test_probe_failed">فشل</string>
@@ -165,6 +167,7 @@
     <string name="no_description">لا يوجد وصف.</string>
     <string name="no_release_notes">لا توجد ملاحظات إصدار.</string>
     <string name="report_issue">الإبلاغ عن مشكلة</string>
+    <string name="download_queued">في انتظار التنزيل</string>
 
     <!-- Headers -->
     <string name="about_this_app">حول هذا التطبيق</string>
@@ -305,6 +308,15 @@
         <item quantity="many">بما في ذلك %1$d مستودعًا مميزًا بنجمة بلا إصدار قابل للتثبيت</item>
         <item quantity="other">بما في ذلك %1$d مستودع مميز بنجمة بلا إصدار قابل للتثبيت</item>
     </plurals>
+    <plurals name="starred_not_checked_count">
+        <item quantity="zero">%1$d من المستودعات المميزة بنجمة لم يُفحص بعد</item>
+        <item quantity="one">%1$d من المستودعات المميزة بنجمة لم يُفحص بعد</item>
+        <item quantity="two">%1$d من المستودعات المميزة بنجمة لم يُفحصا بعد</item>
+        <item quantity="few">%1$d مستودعات مميزة بنجمة لم تُفحص بعد</item>
+        <item quantity="many">%1$d مستودعًا مميزًا بنجمة لم يُفحص بعد</item>
+        <item quantity="other">%1$d مستودع مميز بنجمة لم يُفحص بعد</item>
+    </plurals>
+    <string name="starred_not_checked">لم يُفحص بعد</string>
     <string name="starred_show_all">عرض الكل</string>
     <string name="starred_installable_only">القابلة للتثبيت فقط</string>
     <string name="star_repos_hint">ميّز المستودعات بنجمة على GitHub التي تحتوي على إصدارات قابلة للتثبيت لتظهر هنا</string>
@@ -405,6 +417,15 @@
     <string name="session_expired_hint">لا يزال بإمكانك التصفح كضيف مع طلبات API محدودة.</string>
     <string name="sign_in_again">تسجيل الدخول مرة أخرى</string>
     <string name="continue_as_guest">المتابعة كضيف</string>
+    <string name="database_restored_title">تم إصلاح مكتبتك</string>
+    <string name="database_restored_message">تعذّر على Komi Store فتح قاعدة بياناته، فنقل تطبيقاتك ومفضلتك وسجلك إلى قاعدة بيانات جديدة. تم الاحتفاظ بنسخة من الملف القديم.</string>
+    <string name="database_partly_restored_title">تمت استعادة جزء من مكتبتك</string>
+    <string name="database_partly_restored_message">تعذّر على Komi Store فتح قاعدة بياناته، فنقل كل ما أمكنه قراءته إلى قاعدة بيانات جديدة. بعض العناصر مفقودة. تم الاحتفاظ بنسخة من الملف القديم.</string>
+    <string name="database_started_empty_title">تعذّرت قراءة مكتبتك</string>
+    <string name="database_started_empty_message">تعذّرت استعادة أي شيء من قاعدة البيانات القديمة، لذلك بدأ Komi Store بمكتبة فارغة. لم تتأثر التطبيقات الموجودة على جهازك. تم الاحتفاظ بنسخة من الملف القديم.</string>
+    <string name="database_unavailable_title">لا يمكن فتح مكتبتك الآن</string>
+    <string name="database_unavailable_message">لم يُحذف أي شيء. تأكد من وجود مساحة تخزين فارغة، ثم أغلق Komi Store تمامًا وافتحه من جديد. حتى ذلك الحين ستظهر مكتبتك فارغة ولن تُحفظ التغييرات.</string>
+    <string name="database_backup_path">النسخة: %1$s</string>
 
     <!-- Logout improvements -->
     <string name="logout_revocation_note">سيؤدي هذا إلى مسح جلستك المحلية والبيانات المخزنة مؤقتاً. لإلغاء الوصول بالكامل، قم بزيارة إعدادات GitHub > التطبيقات.</string>
@@ -479,7 +500,7 @@
     <string name="update_check_interval_title">فترة التحقق من التحديثات</string>
     <string name="update_check_interval_description">عدد مرات التحقق من تحديثات التطبيق في الخلفية</string>
     <string name="update_check_enabled_title">التحقق التلقائي من التحديثات</string>
-    <string name="update_check_enabled_description">يبحث عن التحديثات في الخلفية بشكل دوري. أوقفه لتوفير البطارية — يمكنك دائماً التحقق يدوياً من شاشة تفاصيل أي تطبيق.</string>
+    <string name="update_check_enabled_description">يبحث عن إصدارات جديدة بشكل دوري وعند فتح التطبيق أو المكتبة. عند إيقافه، لا يتحقق Komi Store إلا عندما تحدّث الصفحة بنفسك.</string>
     <string name="battery_optimization_card_title">السماح بالتحديثات في الخلفية</string>
     <string name="battery_optimization_card_description">جهازك يوقف المهام الخلفية بقوة. أضف Komi Store إلى قائمة الاستثناء من تحسين البطارية حتى تعمل عمليات فحص التحديثات والتثبيت الصامت بشكل موثوق.</string>
     <string name="battery_optimization_card_open">فتح الإعدادات</string>
@@ -508,7 +529,6 @@
     <string name="invalid_github_url">رابط GitHub غير صالح. استخدم التنسيق: github.com/owner/repo</string>
     <string name="repo_not_found">المستودع غير موجود: %1$s/%2$s</string>
     <string name="rate_limit_try_again">تم تجاوز حد طلبات GitHub API. حاول لاحقاً.</string>
-    <string name="failed_to_link">فشل الربط: %1$s</string>
     <string name="failed_to_load_apps">فشل تحميل التطبيقات المثبتة</string>
     <string name="app_linked_success">تم ربط %1$s بـ %2$s/%3$s</string>
     <string name="export_failed">فشل التصدير: %1$s</string>
@@ -528,6 +548,14 @@
     <string name="select_language">اختر اللغة</string>
     <string name="update_package_mismatch">عدم تطابق الحزمة: ملف APK هو %1$s، لكن التطبيق المثبت هو %2$s. تم حظر التحديث.</string>
     <string name="update_signing_key_mismatch">عدم تطابق مفتاح التوقيع: تم توقيع التحديث بواسطة مطور مختلف. تم حظر التحديث.</string>
+    <string name="update_downgrade_blocked">هذا الإصدار أقدم من الإصدار المثبّت. لا يزال بإمكانك تثبيته من صفحة التطبيق.</string>
+    <string name="install_failed_conflict">يتعارض التثبيت مع تطبيق موجود على هذا الجهاز، وغالبًا ما يكون التطبيق نفسه من مصدر آخر.</string>
+    <string name="install_failed_storage">لا توجد مساحة تخزين كافية للتثبيت. أخلِ بعض المساحة وحاول مرة أخرى.</string>
+    <string name="install_failed_incompatible">لا يعمل هذا التطبيق على هذا الجهاز أو على إصدار Android الموجود عليه.</string>
+    <string name="install_failed_blocked">منع نظام Android أو تطبيق آخر على هذا الجهاز عملية التثبيت.</string>
+    <string name="install_failed_invalid">لم يقبل Android الملف. قد يكون تالفًا أو أقدم من الإصدار المثبّت.</string>
+    <string name="install_failed_permission">اسمح لـ Komi Store بتثبيت التطبيقات غير المعروفة من إعدادات Android، ثم حاول مرة أخرى.</string>
+    <string name="install_failed_unknown">تعذّر تثبيت التطبيق. حاول مرة أخرى.</string>
 
     <string name="scrollbar_option_title">شريط التمرير</string>
     <string name="scrollbar_option_description">إظهار شريط التمرير في القوائم القابلة للتمرير (سطح المكتب)</string>
@@ -547,8 +575,8 @@
     <string name="profile_recently_viewed_description">المستودعات التي قمت بزيارتها</string>
     <string name="delete_all">حذف الكل</string>
     <string name="delete_downloads_confirmation_title">حذف جميع التنزيلات؟</string>
-    <string name="delete_downloads_confirmation_message">سيؤدي هذا إلى حذف جميع ملفات APK والمثبتات نهائيًا (%1$s). يمكنك إعادة تنزيلها في أي وقت.</string>
-    <string name="downloads_cleared">تم حذف جميع الحزم التي تم تنزيلها.</string>
+    <string name="delete_downloads_confirmation_message">سيؤدي هذا إلى الحذف النهائي لملفات APK والمثبتات التي تم تنزيلها (%1$s). تبقى الملفات التي لا تزال قيد التنزيل أو في انتظار التثبيت. يمكنك إعادة تنزيل الملفات المحذوفة في أي وقت.</string>
+    <string name="downloads_cleared">تم حذف التنزيلات. تم الاحتفاظ بالملفات التي لا تزال قيد التنزيل أو في انتظار التثبيت.</string>
     <string name="unable_to_verify_attestation">تعذر التحقق</string>
     <string name="details_attestation_verified_explainer">يطابق SHA-256 لهذا الملف شهادة بناء نشرها المستودع على GitHub، لذا فهو صادر من بناء المستودع نفسه.</string>
     <string name="details_attestation_unverified_explainer">تعذّر على Komi Store مطابقة هذا الملف مع شهادات البناء الخاصة بالمستودع. هذا وحده لا يجعله غير آمن.</string>
@@ -795,12 +823,7 @@
     <string name="external_import_rescan_menu">فحص تطبيقات GitHub</string>
 
     <!-- E1 — Details unlink dialog -->
-    <string name="details_unlink_external_app_menu">إلغاء الربط بهذا المستودع</string>
-    <string name="details_unlink_external_app_dialog_title">إلغاء ربط هذا التطبيق؟</string>
-    <string name="details_unlink_external_app_dialog_body">سنتوقف عن تتبع %1$s كمثبّت من هذا المستودع. يبقى التطبيق على جهازك — يُزال الرابط فقط.</string>
     <string name="details_unlink_external_app_dialog_confirm">إلغاء الربط</string>
-    <string name="details_unlink_external_app_success">تم إلغاء الربط. سنقترح تطابقاً مجدداً في الفحص التالي.</string>
-    <string name="details_unlink_external_app_failure">تعذّر إلغاء الربط — حاول مجدداً.</string>
     <string name="details_linked_repo_banner_title">مرتبط بـ %1$s/%2$s</string>
     <string name="details_linked_repo_banner_body">ربط يدوي — متحقق منه من قِبلك. افصل الارتباط لإعادة الفحص.</string>
 
@@ -856,7 +879,6 @@
     <string name="done">تم</string>
 
     <string name="mirror_picker_title">مرآة التنزيل</string>
-    <string name="mirror_picker_description">تُستخدم لتنزيل أصول الإصدار. تتجه مكالمات GitHub API دائماً مباشرة. يجب على معظم المستخدمين إبقاء هذا على GitHub المباشر.</string>
     <string name="mirror_section_official">رسمي</string>
     <string name="mirror_section_community">مجتمع</string>
     <string name="mirror_pick_fastest">اختيار الأسرع</string>
@@ -864,7 +886,6 @@
     <string name="mirror_measuring">جارٍ القياس من هذا الجهاز…</string>
     <string name="mirror_measure_latency">قياس زمن الاستجابة</string>
     <string name="mirror_latency_local">%1$d مللي ثانية من جهازك</string>
-    <string name="mirror_fastest_badge">%1$s · الأسرع</string>
     <string name="mirror_fastest_chosen">تم التبديل إلى %1$s (%2$d مللي ثانية).</string>
     <string name="mirror_no_mirror_responded">لم تستجب أي مرآة. تحقق من اتصالك وحاول مرة أخرى.</string>
     <string name="mirror_status_ok">%1$dms</string>
@@ -875,7 +896,6 @@
     <string name="mirror_custom_dialog_title">مرآة مخصصة</string>
     <string name="mirror_custom_dialog_hint">https://your-mirror.example/{url}</string>
     <string name="mirror_custom_validation_https">يجب أن يبدأ القالب بـ https://</string>
-    <string name="mirror_custom_validation_template">يجب أن يحتوي القالب على {url} مرة واحدة بالضبط</string>
     <string name="mirror_custom_save">حفظ</string>
     <string name="mirror_test_button">اختبار المحدد</string>
     <string name="mirror_test_success">تم الوصول في %1$dms</string>
@@ -952,6 +972,10 @@
     <string name="apps_section_state_expanded">موسّع</string>
     <string name="apps_section_up_to_date">محدَّث</string>
     <string name="confirm_discard_pending_message">إسقاط المثبِّت المحفوظ لـ %1$s وإزالة الصف من قائمة تطبيقاتك؟ سيتم حذف ملف APK الذي تم تنزيله.</string>
+    <string name="confirm_discard_staged_update_title">حذف التحديث المنزَّل؟</string>
+    <string name="confirm_discard_staged_update_message">هل تريد حذف التحديث المنزَّل والجاهز للتثبيت لـ %1$s؟ سيُحذف ملف APK الذي تم تنزيله، ويبقى التطبيق في مكتبتك.</string>
+    <string name="remove_from_library_message">سيتوقف Komi Store عن تتبّع %1$s ولن يقترحه من تلقاء نفسه. يبقى التطبيق على جهازك، ويمكنك ربطه من جديد يدويًا أو عبر الفحص في أي وقت. ستُحذف ملفاته التي تم تنزيلها، بما في ذلك أي تحديث ينتظر التثبيت.</string>
+    <string name="remove_from_library_done">تمت إزالة %1$s من مكتبتك</string>
     <string name="confirm_discard_pending_title">إسقاط التثبيت المعلّق؟</string>
     <string name="dhizuku_grant_permission">منح الإذن</string>
     <string name="dhizuku_install_hint">ثبّت Dhizuku وفعّله كمالك للجهاز لتمكين التثبيت الصامت</string>
@@ -974,10 +998,12 @@
     <string name="dhizuku_status_permission_needed">الإذن مطلوب</string>
     <string name="dhizuku_status_ready">جاهز</string>
     <string name="discard_pending_install">إسقاط</string>
+    <string name="discard_staged_update">حذف التحديث المنزَّل</string>
     <string name="delete_task">حذف المهمة</string>
     <string name="error_state_go_back">رجوع</string>
     <string name="error_state_subtitle_generic">تعذّر تحميل هذا المستودع. استخدم زر إعادة المحاولة بالأسفل.</string>
     <string name="error_state_subtitle_not_found">ربما يكون المستودع خاصاً أو أُعيدت تسميته أو حُذف.</string>
+    <string name="error_action_not_allowed">حسابك غير مسموح له بهذا الإجراء هنا.</string>
     <string name="error_state_subtitle_offline">تحقّق من اتصالك وأعد المحاولة.</string>
     <string name="error_state_subtitle_rate_limit">تجاوز GitHub أو خادمنا الحصة. أعد المحاولة بعد قليل.</string>
     <string name="error_state_title_generic">حدث خطأ ما</string>
@@ -1038,12 +1064,17 @@
     <string name="starred_picker_cd_already_tracked">متتبَّع مسبقاً</string>
     <string name="starred_picker_cd_latest">أحدث إصدار %1$s</string>
     <string name="import_stars_title">استيراد المستودعات المميّزة بنجمة باسم المستخدم</string>
-    <string name="import_stars_subtitle">أدخل أي اسم مستخدم على GitHub لتصفّح مستودعاته العامة المميّزة بنجمة وإضافتها إلى المفضلة. لا حاجة لتسجيل الدخول.</string>
+    <string name="import_stars_subtitle">سجّل الدخول بـ GitHub وأدخل أي اسم مستخدم لرؤية مستودعاته المميّزة بنجمة. تظهر علامة على المستودعات التي تحتوي على تطبيق للتثبيت.</string>
     <string name="import_stars_hint">اسم المستخدم على GitHub</string>
+    <string name="import_stars_user_not_found">لا يوجد مستخدم على GitHub بهذا الاسم.</string>
     <string name="import_stars_button">عرض المستودعات المميّزة بنجمة</string>
     <string name="import_stars_header_count">@%1$s · %2$d مستودع مميّز بنجمة</string>
     <string name="import_stars_search_hint">ابحث في المالك / المستودع / الوصف</string>
     <string name="import_stars_add_all">إضافة %1$d إلى المفضلة</string>
+    <string name="import_stars_add_all_apps">إضافة كل ما يحتوي على تطبيق إلى المفضلة</string>
+    <string name="import_stars_add_all_progress">أُضيف إلى المفضلة: %1$d. المستودعات المميّزة بنجمة التي فُحصت: %2$d من %3$d.</string>
+    <string name="import_stars_has_app">يوجد تطبيق للتثبيت</string>
+    <string name="import_stars_no_app">لا يوجد تطبيق للتثبيت</string>
     <string name="import_stars_empty">‏@%1$s ليس لديه مستودعات مميّزة بنجمة.</string>
     <string name="import_stars_no_match">لا توجد نتائج مطابقة.</string>
     <string name="import_stars_add">إضافة إلى المفضلة</string>
@@ -1106,6 +1137,11 @@
     <string name="apps_section_pending_installs">جاهز للتثبيت</string>
     <string name="apps_section_in_progress">قيد التنفيذ</string>
     <string name="download_failed">فشل التنزيل</string>
+    <string name="download_file_gone">تم استبدال هذا الملف أو حذفه. حدّث الصفحة وحاول مرة أخرى.</string>
+    <string name="download_file_gone_sign_in">تم استبدال هذا الملف أو حذفه. سجّل الدخول بـ GitHub للعثور على الملف الجديد.</string>
+    <string name="download_mirror_failed">لم تُرسل المرآة الملف. تحقّق من اتصالك أو اختر مرآة أخرى في «تعديلات».</string>
+    <string name="download_file_damaged">هذا الملف تالف أو ليس الملف الذي نشره المطوّر. حدّث الصفحة وحاول مرة أخرى.</string>
+    <string name="download_file_replaced">استبدل المطوّر هذا الملف. ستحصل على الملف الجديد.</string>
     <string name="apps_updates_banner_hide">إخفاء القائمة</string>
     <string name="apps_updates_banner_show">عرض القائمة</string>
     <string name="apps_updates_banner_subtitle">راجع أو حدّث كل شيء دفعة واحدة.</string>
@@ -1113,6 +1149,8 @@
     <string name="apps_updates_banner_title_other">%1$d تحديثات متاحة</string>
     <string name="cd_back">رجوع</string>
     <string name="cd_image">صورة</string>
+    <string name="cd_markdown_quote">اقتباس</string>
+    <string name="cd_markdown_code_block">كتلة برمجية</string>
     <string name="common_see_all">عرض الكل ›</string>
     <plurals name="custom_forges_count">
         <item quantity="zero">لا توجد مضيفات</item>
@@ -1339,7 +1377,6 @@
     <string name="tweaks_sources_intro_body">يبحث التطبيق في GitHub افتراضياً. وجِّه عبر مرآة إقليمية أو أضف مضيفات Forgejo / Gitea مخصّصة.</string>
     <string name="tweaks_sources_intro_title">حيث يبحث التطبيق عن المستودعات</string>
     <string name="tweaks_sources_mirror_default">الافتراضي (github.com)</string>
-    <string name="tweaks_storage_downloaded_apks_body">نحتفظ بالمثبّتات لتُستأنف التحديثات بسرعة.</string>
     <string name="tweaks_storage_downloaded_apks_clear">مسح</string>
     <string name="tweaks_storage_download_dir_title">مجلد الأرشيفات المحفوظة</string>
     <string name="tweaks_storage_download_dir_default">مجلد التنزيلات</string>
@@ -1349,6 +1386,7 @@
     <string name="tweaks_storage_download_dir_unavailable">تعذّر الحفظ في %1$s. تُحفظ الأرشيفات في مجلد التنزيلات.</string>
     <string name="tweaks_storage_downloaded_apks_title">ملفات APK المنزَّلة</string>
     <string name="tweaks_storage_empty_size">0 ب</string>
+    <string name="tweaks_archive_export_partial">تم نسخ %1$d من أصل %2$d من التنزيلات. تعذّر نسخ البقية.</string>
     <string name="tweaks_storage_using_label">يستخدم: %1$s</string>
     <string name="tweaks_stub_coming_soon_body">هذه الشاشة جزء من التصميم الجديد قيد التطوير. الإعدادات لا تزال تعمل — يجري نقلها إلى هنا من التخطيط القديم.</string>
     <string name="tweaks_stub_coming_soon_title">قادم في تحديث لاحق</string>
@@ -1427,6 +1465,7 @@
     <string name="tweaks_licenses_load_failed">تعذّر تحميل التراخيص.</string>
     <string name="tweaks_app_info_website">الموقع الإلكتروني</string>
     <string name="tweaks_clear_downloads_failed">فشل مسح التنزيلات</string>
+    <string name="tweaks_clear_downloads_some_left">بعض الملفات قيد الاستخدام وتعذّر حذفها. تم حذف البقية.</string>
     <string name="tweaks_custom_forge_invalid_hostname">أدخل اسم مضيف صالحاً (مثل forgejo.example.com).</string>
     <string name="tweaks_custom_forge_save_failed">تعذّر حفظ المضيف. حاول مرة أخرى.</string>
     <string name="tweaks_custom_forge_remove_failed">تعذّر إزالة المضيف. حاول مرة أخرى.</string>
@@ -1564,10 +1603,23 @@
 
     <!-- Tweaks: developer diagnostics -->
     <string name="tweaks_diagnostics_section_title">المطوّر والتشخيص</string>
-    <string name="tweaks_diagnostics_share_title">مشاركة سجلات التشخيص</string>
-    <string name="tweaks_diagnostics_share_body">يجمع سجل الجلسة وآخر تقرير تعطل ومعلومات الجهاز في ملف نصي واحد.</string>
+    <string name="tweaks_diagnostics_display_title">مستويات السجل المعروضة</string>
+    <string name="tweaks_diagnostics_display_hint">يستمر تسجيل المستويات المخفية أيضًا.</string>
+    <string name="tweaks_diagnostics_capacity_title">إجمالي الذاكرة المؤقتة (MiB)</string>
+    <string name="tweaks_diagnostics_capacity_error">أدخل عددًا صحيحًا لا يقل عن 4 MiB.</string>
+    <string name="tweaks_diagnostics_storage_title">ملف السجل (log.txt)</string>
+    <string name="tweaks_diagnostics_records_title">أحدث السجلات</string>
+    <string name="tweaks_diagnostics_load_more">تحميل المزيد</string>
+    <string name="tweaks_diagnostics_empty_hidden">لم يتم اختيار أي مستوى.</string>
+    <string name="tweaks_diagnostics_empty_filtered">لا توجد سجلات مطابقة.</string>
+    <string name="tweaks_diagnostics_clear_action">مسح</string>
+    <string name="tweaks_diagnostics_clear_confirm">هل تريد مسح سجل التشخيص؟ لا يمكن التراجع عن ذلك.</string>
+    <string name="tweaks_diagnostics_clear_confirm_action">مسح الكل</string>
+    <string name="tweaks_diagnostics_cancel">إلغاء</string>
+    <string name="tweaks_diagnostics_export_current">تصدير المعروض</string>
+    <string name="tweaks_diagnostics_export_all">تصدير كل المحفوظ</string>
     <string name="tweaks_diagnostics_share_action">مشاركة</string>
-    <string name="tweaks_diagnostics_warning">تبقى السجلات على هذا الجهاز وقد تحتوي على بيانات التطبيق. لا يُرفع أي شيء تلقائيًا.</string>
+    <string name="tweaks_diagnostics_warning">قد يحتوي هذا الملف على أسماء مستودعات وعمليات البحث التي أجريتها وبيانات أخرى من التطبيق. لا يغادر أي شيء هذا الجهاز حتى تشاركه.</string>
     <string name="tweaks_diagnostics_share_error">تعذّر تجهيز سجلات التشخيص</string>
 
     <!-- Reviews -->
@@ -1703,4 +1755,54 @@
     <string name="reviews_moderation_dismissed_done">تم رفض البلاغات</string>
     <string name="reviews_moderation_deleted_done">تم حذف المراجعة</string>
     <string name="reviews_moderation_banned_done">تم حظر الكاتب من المراجعات</string>
+    <string name="gateway_auth_required_title">سجّل الدخول بـ GitHub للمتابعة</string>
+    <string name="gateway_auth_required_message">تتطلب الطلبات المباشرة إلى GitHub حسابًا مسجّلًا لتجنّب حدود المعدّل المجهولة.</string>
+    <string name="gateway_auth_required_action">تسجيل الدخول</string>
+    <string name="gateway_cooldown_active_title">تهدئة مؤقتة</string>
+    <string name="gateway_cooldown_active_message">تم إيقاف الطلبات مؤقتًا بسبب حدود المعدّل. حاول مرة أخرى خلال %1$d ثانية.</string>
+    <string name="gateway_cooldown_active_message_host">تم إيقاف الطلبات إلى %1$s مؤقتًا بسبب حد الطلبات. حاول مرة أخرى خلال %2$d ثانية.</string>
+    <string name="gateway_cooldown_active_message_short">تم إيقاف الطلبات مؤقتًا بسبب حدود المعدّل. يرجى المحاولة مرة أخرى قريبًا.</string>
+    <string name="gateway_notice_retry">إعادة المحاولة</string>
+    <!-- Details content deferred until asked -->
+    <string name="tweaks_detail_auto_load_sections_title">README وملاحظات الإصدار</string>
+    <string name="tweaks_detail_auto_load_sections_description">تُحمَّل تلقائيًا عند فتح صفحة التفاصيل. عند الإيقاف تُجلب وتُحلَّل فقط بعد النقر على تحميل المحتوى.</string>
+    <string name="details_sections_deferred_title">README وملاحظات الإصدار</string>
+    <string name="details_sections_deferred_body">لم يتم تحميلها بعد. تحميل المحتوى يجلبها ويعرضها لهذا المستودع.</string>
+    <string name="details_sections_deferred_load">تحميل المحتوى</string>
+    <string name="tweaks_connection_max_threads_title">الحد الأقصى لخيوط الطلبات المتزامنة</string>
+    <string name="tweaks_connection_max_threads_description">إجمالي طلبات الشبكة المتوازية المسموح بها عبر جميع المصادر (2-32). تظل حدود الأمان لكل موقع سارية.</string>
+
+    <string name="mirror_mode_direct_only">مباشر فقط</string>
+    <string name="mirror_mode_auto_pool">مجموعة تلقائية</string>
+    <string name="mirror_mode_pinned_single">مسار ثابت</string>
+    <string name="mirror_mode_direct_only_desc">الاتصال المباشر بـ GitHub فقط دون إرسال أي طلبات إلى المرايا الخارجية.</string>
+    <string name="mirror_mode_auto_pool_desc">اختر المسارات المسموح بها. يستمر النقل على المسار العامل ويتحول فقط عند الفشل، ولا يتم الاتصال بالمسارات غير المحددة.</string>
+    <string name="mirror_mode_pinned_single_desc">تتم محاولة التنزيل من مرآتك أولاً. إذا فشلت، يتم التنزيل من GitHub مباشرة.</string>
+    <string name="mirror_pool_min_release_hint">يجب إبقاء مسار واحد على الأقل لتنزيل الإصدارات مفعلاً.</string>
+    <string name="mirror_raw_only_badge">ملفات نصية فقط (ليس لحزم الإصدارات)</string>
+    <string name="mirror_raw_only_pinned_hint">ملفات نصية فقط - استخدمه ضمن المجموعة التلقائية مع مسار إصدارات</string>
+    <string name="mirror_custom_configured">مُعد: %1$s</string>
+    <string name="mirror_custom_not_configured">إعداد قالب رابط مرآة مخصصة</string>
+    <string name="mirror_custom_validation_invalid">استخدم https:// مع {url} مرة واحدة أو {owner}/{repo}/{ref}/{path}</string>
+    <string name="mirror_custom_clear">مسح</string>
+    <string name="mirror_open_connectivity_settings">إعدادات الوكيل والاتصال</string>
+    <string name="mirror_measure_active">اختبار كل المرايا</string>
+    <string name="mirror_measure_active_sub">قياس سرعة GitHub وكل المرايا، أيًا كان الوضع المفعّل</string>
+
+    <string name="gateway_escape_connection_settings">المسارات والاتصال</string>
+    <string name="apps_local_ahead_neutral">أحدث من آخر إصدار</string>
+    <string name="apps_detect_rebuilds_in_release">اكتشاف الإصدارات المعاد بناؤها</string>
+    <string name="apps_rebuilt_same_version">أُعيد بناؤه، نفس الإصدار</string>
+    <string name="apps_recheck_pending">بانتظار إعادة الفحص</string>
+    <string name="mirror_pinned_choose_hint">اختر أدناه المرآة التي تريد استخدامها. لن يتغير شيء حتى تختار.</string>
+    <string name="mirror_pinned_only_this_mirror">هذه المرآة فقط</string>
+    <string name="mirror_pinned_only_this_mirror_desc">عدم الرجوع إلى GitHub مباشرة عند فشل هذه المرآة.</string>
+    <string name="tweaks_auto_update_default_title">تحديثات الخلفية (المثبّت الافتراضي)</string>
+    <string name="tweaks_auto_update_default_desc">تثبيت التحديثات المؤهلة في الخلفية عندما يكون Komi مالك التطبيق. متوقف افتراضياً.</string>
+    <string name="tweaks_auto_update_allow_metered_title">السماح بالشبكات محدودة البيانات</string>
+    <string name="tweaks_auto_update_allow_metered_desc">السماح بتحديثات الخلفية عبر بيانات الجوال. الإيقاف يقصرها على Wi-Fi.</string>
+    <string name="markdown_oversized_image_title">صورة كبيرة (أكبر من 5 ميجابايت)</string>
+    <string name="markdown_oversized_image_title_with_size">صورة كبيرة (%1$s)</string>
+    <string name="markdown_oversized_image_action">انقر للتحميل</string>
+    <string name="markdown_oversized_image_open_link">فتح الرابط</string>
 </resources>

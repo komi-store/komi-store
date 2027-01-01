@@ -6,8 +6,6 @@ kotlin {
     sourceSets {
         commonMain {
             dependencies {
-                implementation(libs.kotlin.stdlib)
-
                 implementation(projects.core.domain)
                 implementation(projects.core.presentation)
                 implementation(projects.feature.auth.domain)
@@ -20,6 +18,13 @@ kotlin {
         commonTest {
             dependencies {
                 implementation(kotlin("test"))
+            }
+        }
+
+        jvmTest {
+            dependencies {
+                implementation(libs.kotlinx.coroutines.core)
+                implementation(libs.kotlinx.coroutines.swing)
             }
         }
     }

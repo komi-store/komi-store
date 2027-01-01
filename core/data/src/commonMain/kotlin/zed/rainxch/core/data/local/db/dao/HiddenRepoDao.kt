@@ -1,9 +1,8 @@
 package zed.rainxch.core.data.local.db.dao
 
 import androidx.room.Dao
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Upsert
 import kotlinx.coroutines.flow.Flow
 import zed.rainxch.core.data.local.db.entities.HiddenRepoEntity
 
@@ -15,7 +14,7 @@ interface HiddenRepoDao {
     @Query("SELECT * FROM hidden_repos ORDER BY hiddenAt DESC")
     fun getAllHiddenRepos(): Flow<List<HiddenRepoEntity>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Upsert
     suspend fun insert(entity: HiddenRepoEntity)
 
     @Query("DELETE FROM hidden_repos WHERE repoId = :repoId")
