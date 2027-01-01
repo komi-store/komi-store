@@ -1,7 +1,6 @@
 package zed.rainxch.core.data.services
 
 import co.touchlab.kermit.Logger
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,7 +27,7 @@ import zed.rainxch.core.data.download.NoOpDownloadStoragePreflight
 import zed.rainxch.core.data.download.PartialNaming
 import zed.rainxch.core.data.download.PartialOrphanScanner
 import zed.rainxch.core.data.download.RoutedAssetDownloader
-import zed.rainxch.core.data.network.GithubAssetAuth
+import zed.rainxch.core.data.network.AssetDownloadAuth
 import zed.rainxch.core.data.network.OkHttpClientSupport
 import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.network.awaitLoaded
@@ -44,6 +43,7 @@ import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.DownloadTargetSnapshot
 import zed.rainxch.core.domain.network.Downloader
+import zed.rainxch.core.domain.repository.HostTokenRepository
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
 import java.io.File
@@ -55,6 +55,7 @@ import kotlin.uuid.Uuid
 abstract class BaseOkHttpDownloader(
     private val tokenStore: TokenStore,
     digestVerifier: DigestVerifier,
+    private val hostTokenRepository: HostTokenRepository? = null,
     gateway: NetworkGateway? = null,
     monotonicClock: MonotonicClock? = null,
     protected val diagnosticReporter: DiagnosticReporter = NoOpDiagnosticReporter,
@@ -361,23 +362,10 @@ abstract class BaseOkHttpDownloader(
             ?: OkHttpClientSupport.configureDownloadBuilder(OkHttpClient.Builder(), config).build()
 
     private suspend fun buildRequest(req: DownloadHttpRequest): Request {
-        val token = if (req.includeAuth && GithubAssetAuth.isGithubHost(req.url)) githubToken() else null
-        return OkHttpClientSupport.buildDownloadRequest(req, token)
+        val authorization =
+            if (req.includeAuth) AssetDownloadAuth.authorizationFor(req.url, tokenStore, hostTokenRepository) else null
+        return OkHttpClientSupport.buildDownloadRequest(req, authorization)
     }
-
-    @Suppress("TooGenericExceptionCaught")
-    private suspend fun githubToken(): String? =
-        try {
-            tokenStore
-                .currentToken()
-                ?.accessToken
-                ?.trim()
-                ?.takeIf { it.isNotEmpty() }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
 
     private fun deletePartialPair(
         dir: File,

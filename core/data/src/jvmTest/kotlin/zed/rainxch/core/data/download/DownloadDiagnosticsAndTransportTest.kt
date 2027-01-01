@@ -121,7 +121,7 @@ class DownloadDiagnosticsAndTransportTest {
                     includeAuth = true,
                     forceCloseConnection = true,
                 ),
-                githubToken = "gho_tok",
+                authorization = "Bearer gho_tok",
             )
         assertEquals(DEFAULT_USER_AGENT, req.header("User-Agent"))
         assertEquals("close", req.header("Connection"))

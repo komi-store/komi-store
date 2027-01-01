@@ -90,15 +90,15 @@ internal object OkHttpClientSupport {
 
     fun buildDownloadRequest(
         req: DownloadHttpRequest,
-        githubToken: String?,
+        authorization: String?,
     ): Request =
         Request
             .Builder()
             .url(req.url)
             .header("User-Agent", DEFAULT_USER_AGENT)
             .apply {
-                if (githubToken != null) {
-                    header("Authorization", "Bearer $githubToken")
+                if (authorization != null) {
+                    header("Authorization", authorization)
                     if (GithubAssetAuth.isGithubApiHost(req.url)) {
                         header("Accept", "application/octet-stream")
                     }

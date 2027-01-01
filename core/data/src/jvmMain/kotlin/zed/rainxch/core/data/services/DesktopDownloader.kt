@@ -25,6 +25,7 @@ import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.DownloadTargetResolver
 import zed.rainxch.core.domain.network.DownloadTargetSnapshot
 import zed.rainxch.core.domain.network.TargetDirectoryStatus
+import zed.rainxch.core.domain.repository.HostTokenRepository
 import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.system.FileLocationsProvider
 import zed.rainxch.core.domain.utils.AssetFileName
@@ -36,6 +37,7 @@ class DesktopDownloader(
     private val files: FileLocationsProvider,
     tokenStore: TokenStore,
     digestVerifier: DigestVerifier,
+    hostTokenRepository: HostTokenRepository? = null,
     gateway: NetworkGateway? = null,
     monotonicClock: MonotonicClock? = null,
     diagnosticReporter: DiagnosticReporter = NoOpDiagnosticReporter,
@@ -53,6 +55,7 @@ class DesktopDownloader(
 ) : BaseOkHttpDownloader(
         tokenStore = tokenStore,
         digestVerifier = digestVerifier,
+        hostTokenRepository = hostTokenRepository,
         gateway = gateway,
         monotonicClock = monotonicClock,
         diagnosticReporter = diagnosticReporter,

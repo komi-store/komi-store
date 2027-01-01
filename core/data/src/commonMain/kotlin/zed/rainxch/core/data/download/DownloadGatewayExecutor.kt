@@ -12,6 +12,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import zed.rainxch.core.data.network.AssetDownloadAuth
 import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.scheduling.AdapterSignal
 import zed.rainxch.core.data.scheduling.NetworkAttemptContext
@@ -286,7 +287,7 @@ class DownloadGatewayExecutor(
     ): StreamOutcome {
         var currentUrl = request.initialUrl
         var currentHost = GatewayNetworkRunner.extractHost(currentUrl, UNKNOWN_HOST)
-        var includeAuth = true
+        var includeAuth = !request.isMirrorAttempt
         var redirectsFollowed = 0
 
         while (true) {
@@ -327,8 +328,8 @@ class DownloadGatewayExecutor(
                     }
                     val nextUrl = DownloadTransferSupport.resolveRedirectUrl(currentUrl, outcome.location)
                     val nextHost = GatewayNetworkRunner.extractHost(nextUrl, UNKNOWN_HOST)
-                    // Strictly strip Authorization whenever a redirect crosses to another host.
-                    if (!nextHost.equals(currentHost, ignoreCase = true)) {
+                    // Authorization is gone for the rest of the chain once the scheme, the host or the port changes.
+                    if (!AssetDownloadAuth.isSameOrigin(currentUrl, nextUrl)) {
                         includeAuth = false
                     }
                     currentUrl = nextUrl
