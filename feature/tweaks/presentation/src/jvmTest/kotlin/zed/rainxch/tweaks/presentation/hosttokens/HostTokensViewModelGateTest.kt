@@ -52,7 +52,7 @@ class HostTokensViewModelGateTest {
             try {
                 vm.onAction(HostTokensAction.OnValidate(host))
                 withTimeout(2_000L) {
-                    while (vm.state.value.validationByHost[host] == null) {
+                    while (vm.state.value.validationByHost[host] == null || host in vm.state.value.validatingHosts) {
                         delay(10L)
                     }
                 }
@@ -90,7 +90,7 @@ class HostTokensViewModelGateTest {
             try {
                 vm.onAction(HostTokensAction.OnValidate(host))
                 withTimeout(2_000L) {
-                    while (vm.state.value.validationByHost[host] == null) {
+                    while (vm.state.value.validationByHost[host] == null || host in vm.state.value.validatingHosts) {
                         delay(10L)
                     }
                 }
