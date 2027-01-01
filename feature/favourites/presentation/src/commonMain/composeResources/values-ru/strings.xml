@@ -1,0 +1,4 @@
+<resources>
+    <string name="import_stars_load_more">Загрузить ещё</string>
+    <string name="import_stars_load_more_failed">Не удалось загрузить другие репозитории со звездой. Попробуй снова.</string>
+</resources>

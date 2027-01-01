@@ -14,12 +14,14 @@ val authModule =
             GitHubAuthApi(
                 proxyConfigFlow = ProxyManager.configFlow(ProxyScope.DISCOVERY),
                 appScope = get(),
+                gateway = get(),
             )
         }
 
         single<WebAuthApi> {
             WebAuthApi(
                 gitHubAuthApi = get(),
+                gateway = get(),
             )
         }
 

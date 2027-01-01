@@ -10,32 +10,62 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.app.PendingIntentCompat
 import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import co.touchlab.kermit.Logger
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
+import zed.rainxch.core.data.download.AssetRefetchOutcome
+import zed.rainxch.core.data.download.AssetSourceGoneException
+import zed.rainxch.core.data.download.AssetSourceRefetcher
+import zed.rainxch.core.data.download.AutoUpdateForegroundYieldPolicy
+import zed.rainxch.core.data.download.AutoUpdateItemOutcome
+import zed.rainxch.core.data.download.FilesInUse
 import zed.rainxch.core.data.network.BackgroundRequest
+import zed.rainxch.core.data.network.ProxyManager
+import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.services.dhizuku.DhizukuServiceManager
-import zed.rainxch.core.data.services.dhizuku.model.DhizukuStatus
 import zed.rainxch.core.data.services.root.RootServiceManager
-import zed.rainxch.core.data.services.root.model.RootStatus
 import zed.rainxch.core.data.services.shizuku.ShizukuServiceManager
-import zed.rainxch.core.data.services.shizuku.model.ShizukuStatus
+import zed.rainxch.core.domain.diagnostics.DiagnosticReporter
+import zed.rainxch.core.domain.diagnostics.DiagnosticSeverity
+import zed.rainxch.core.domain.diagnostics.NoOpDiagnosticReporter
+import zed.rainxch.core.domain.model.installation.ArtifactDigest
+import zed.rainxch.core.domain.model.installation.DownloadedArtifact
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.InstallerType
-import zed.rainxch.core.domain.model.installation.markPending
-import zed.rainxch.core.domain.model.installation.withLatestSnapshot
+import zed.rainxch.core.domain.model.installation.hasActualUpdate
+import zed.rainxch.core.domain.model.installation.isRebuiltUpdate
+import zed.rainxch.core.domain.model.installation.isRecheckPending
+import zed.rainxch.core.domain.model.installation.stageDownloadedArtifact
+import zed.rainxch.core.domain.model.mirror.TrafficKind
+import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
+import zed.rainxch.core.domain.scheduling.SchedulingFallbackEvent
+import zed.rainxch.core.domain.system.DatabaseRecoverySource
+import zed.rainxch.core.domain.system.DownloadOrchestrator
+import zed.rainxch.core.domain.system.DownloadStage
+import zed.rainxch.core.domain.system.InstallOutcome
 import zed.rainxch.core.domain.system.Installer
+import zed.rainxch.core.domain.system.MultiSourceDownloader
+import zed.rainxch.core.domain.system.PackageMonitor
+import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
+import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
+import zed.rainxch.core.domain.utils.AssetFileName
+import java.io.File
 
+@Suppress("TooManyFunctions")
 class AutoUpdateWorker(
     context: Context,
     params: WorkerParameters,
@@ -44,93 +74,198 @@ class AutoUpdateWorker(
     private val installedAppsRepository: InstalledAppsRepository by inject()
     private val installer: Installer by inject()
     private val downloader: Downloader by inject()
+    private val digestVerifier: DigestVerifier by inject()
     private val tweaksRepository: TweaksRepository by inject()
     private val shizukuServiceManager: ShizukuServiceManager by inject()
     private val dhizukuServiceManager: DhizukuServiceManager by inject()
     private val rootServiceManager: RootServiceManager by inject()
     private val systemInstallSerializer: SystemInstallSerializer by inject()
+    private val databaseRecoverySource: DatabaseRecoverySource by inject()
+    private var stagedByThisRun = false
 
-    override suspend fun doWork(): Result = withContext(BackgroundRequest()) { runAutoUpdate() }
+    override suspend fun doWork(): Result =
+        withContext(BackgroundRequest()) {
+            try {
+                runAutoUpdate()
+            } finally {
+                flushDiagnostics()
+            }
+        }
 
+    private fun diagnosticReporter(): DiagnosticReporter =
+        runCatching { getKoin().getOrNull<DiagnosticReporter>() }.getOrNull() ?: NoOpDiagnosticReporter
+
+    private suspend fun flushDiagnostics() {
+        val reporter = diagnosticReporter()
+        withContext(NonCancellable) {
+            try {
+                reporter.flush()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Diagnostics must never fail the worker's result.
+            }
+        }
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
     private suspend fun runAutoUpdate(): Result {
         return try {
             Logger.i { "AutoUpdateWorker: Starting auto-update" }
+            val diagnostics = diagnosticReporter()
+            cleanupOrphanedSessionsSafely()
 
-            val autoUpdateEnabled = tweaksRepository.getAutoUpdateEnabled().first()
             val installerType = tweaksRepository.getInstallerType().first()
-
-            val silentReady =
-                when (installerType) {
-                    InstallerType.THIRD_PARTY -> {
-                        false
-                    }
-
-                    InstallerType.SHIZUKU -> {
-                        shizukuServiceManager.refreshStatus()
-                        shizukuServiceManager.status.value == ShizukuStatus.READY
-                    }
-
-                    InstallerType.DHIZUKU -> {
-                        dhizukuServiceManager.refreshStatus()
-                        dhizukuServiceManager.status.value == DhizukuStatus.READY
-                    }
-
-                    InstallerType.ROOT -> {
-                        rootServiceManager.refreshStatus()
-                        rootServiceManager.status.value == RootStatus.READY
-                    }
-
-                    InstallerType.DEFAULT -> {
-                        false
-                    }
+            val silentBackend =
+                installerType == InstallerType.SHIZUKU ||
+                    installerType == InstallerType.DHIZUKU ||
+                    installerType == InstallerType.ROOT
+            val autoUpdateEnabled =
+                if (installerType == InstallerType.DEFAULT) {
+                    tweaksRepository.getDefaultInstallerAutoUpdateEnabled().first()
+                } else {
+                    tweaksRepository.getAutoUpdateEnabled().first()
                 }
+            val allowMetered = tweaksRepository.getAutoUpdateAllowMetered().first()
+            val silentReady = if (silentBackend) isSilentInstallerReady(installerType) else false
+            val unattendedDefaultReady =
+                installerType == InstallerType.DEFAULT &&
+                    applicationContext.canScheduleUnattendedDefaultUpdates()
 
-            if (!autoUpdateEnabled || !silentReady) {
+            if (autoUpdateEnabled) {
+                getKoin().getOrNull<SyncInstalledAppsUseCase>()?.invoke()?.onFailure {
+                    Logger.w { "AutoUpdateWorker: pre-run sync failed: ${it.message}" }
+                }
+                recheckChangedSettings()
+            }
+            val packageMonitor = runCatching { getKoin().getOrNull<PackageMonitor>() }.getOrNull()
+            // Rebuilt apps are never installed here, but every notice names them: it replaces the one
+            // UpdateCheckWorker posted.
+            val (rebuiltUpdates, appsWithUpdates) =
+                installedAppsRepository
+                    .getAppsWithUpdates()
+                    .first()
+                    .filter { app -> app.hasActualUpdate() && !app.isRecheckPending }
+                    .filterNot { app -> isPackageArchived(packageMonitor, app.packageName) }
+                    .partition { it.isRebuiltUpdate }
+
+            if (!autoUpdateEnabled || (!silentReady && !unattendedDefaultReady)) {
+                if (autoUpdateEnabled && silentBackend && appsWithUpdates.isNotEmpty()) {
+                    val shown =
+                        UpdateNotificationHelper.showUpdatesAvailable(
+                            context = applicationContext,
+                            appsWithUpdates = appsWithUpdates + rebuiltUpdates,
+                            tag = "AutoUpdateWorker",
+                        )
+                    diagnostics.report(
+                        SchedulingFallbackEvent(
+                            fallbackKind = "SilentBackendFallbackNotify",
+                            severity = DiagnosticSeverity.WARN,
+                            outcome = "notification",
+                            stage = "auto-update-worker",
+                            detailCode = "silentBackendUnavailable",
+                            extraData =
+                                mapOf(
+                                    "installerType" to installerType.name,
+                                    "appsCount" to appsWithUpdates.size.toString(),
+                                    "notificationId" to
+                                        UpdateNotificationHelper.NOTIFICATION_ID.toString(),
+                                    "notified" to shown.toString(),
+                                ),
+                        ),
+                    )
+                }
                 Logger.i {
-                    "AutoUpdateWorker: Conditions not met (autoUpdate=$autoUpdateEnabled, installer=$installerType, silentReady=$silentReady), skipping"
+                    "AutoUpdateWorker: Conditions not met (autoUpdate=$autoUpdateEnabled, " +
+                        "installer=$installerType, silentReady=$silentReady, " +
+                        "unattendedDefault=$unattendedDefaultReady), skipping"
                 }
                 return Result.success()
             }
 
-            val appsWithUpdates = installedAppsRepository.getAppsWithUpdates().first()
-            if (appsWithUpdates.isEmpty()) {
-                Logger.d { "AutoUpdateWorker: No apps need updating" }
+            if (!allowMetered && applicationContext.isActiveNetworkMetered()) {
+                Logger.i { "AutoUpdateWorker: Active network is metered and metered updates are disabled; retrying later" }
+                return Result.retry()
+            }
+
+            val targetApps =
+                if (unattendedDefaultReady && !silentReady) {
+                    val (owned, unowned) =
+                        appsWithUpdates.partition { app ->
+                            applicationContext.ownsUnattendedUpdateFor(app.packageName)
+                        }
+                    if (unowned.isNotEmpty()) {
+                        val _ =
+                            UpdateNotificationHelper.showUpdatesAvailable(
+                                context = applicationContext,
+                                appsWithUpdates = unowned + rebuiltUpdates,
+                                tag = "AutoUpdateWorker",
+                            )
+                    }
+                    owned
+                } else {
+                    appsWithUpdates
+                }
+
+            if (targetApps.isEmpty()) {
+                Logger.d { "AutoUpdateWorker: No eligible apps need updating" }
                 return Result.success()
             }
 
-            setForegroundIfAllowed(createForegroundInfo("Updating apps...", 0, appsWithUpdates.size))
+            setForegroundIfAllowed(createForegroundInfo("Updating apps...", 0, targetApps.size))
 
-            val successfulApps = mutableListOf<String>()
-            val failedApps = mutableListOf<String>()
-
-            appsWithUpdates.forEachIndexed { index, app ->
-                setForegroundIfAllowed(
-                    createForegroundInfo(
-                        "Updating ${app.appName}...",
-                        index + 1,
-                        appsWithUpdates.size,
-                    ),
+            val yieldPolicy =
+                AutoUpdateForegroundYieldPolicy(
+                    gateway = getKoin().getOrNull<NetworkGateway>(),
+                    downloadOrchestrator = getKoin().getOrNull<DownloadOrchestrator>(),
+                    reporter = diagnostics,
+                )
+            val outcome =
+                yieldPolicy.runBatchClassified(
+                    apps = targetApps,
+                    appNameOf = { it.appName },
+                    onBeforeApp = { index, app ->
+                        stagedByThisRun = false
+                        setForegroundIfAllowed(
+                            createForegroundInfo(
+                                "Updating ${app.appName}...",
+                                index + 1,
+                                targetApps.size,
+                            ),
+                        )
+                    },
+                    onUpdateApp = { app ->
+                        updateApp(app).also { itemOutcome ->
+                            Logger.i { "AutoUpdateWorker: Finished ${app.appName} with outcome=$itemOutcome" }
+                        }
+                    },
+                    onAppFailed = { app, e ->
+                        Logger.e { "AutoUpdateWorker: Failed to update ${app.appName}: ${e.message}" }
+                        if (stagedByThisRun) {
+                            clearPendingSafely(app.packageName)
+                        }
+                    },
                 )
 
-                try {
-                    updateApp(app)
-                    successfulApps.add(app.appName)
-                    Logger.i { "AutoUpdateWorker: Successfully updated ${app.appName}" }
-                } catch (e: Exception) {
-                    failedApps.add(app.appName)
-                    Logger.e { "AutoUpdateWorker: Failed to update ${app.appName}: ${e.message}" }
-                    try {
-                        installedAppsRepository.updatePendingStatus(app.packageName, false)
-                    } catch (clearEx: Exception) {
-                        Logger.e { "AutoUpdateWorker: Failed to clear pending status: ${clearEx.message}" }
-                    }
-                }
+            if (outcome.successfulApps.isNotEmpty() || outcome.failedApps.isNotEmpty()) {
+                showSummaryNotification(outcome.successfulApps, outcome.failedApps)
             }
 
-            showSummaryNotification(successfulApps, failedApps)
+            if (outcome.yieldedToForeground) {
+                Logger.i {
+                    "AutoUpdateWorker: Yielded to foreground work with ${outcome.remainingApps.size} app(s) deferred"
+                }
+                return Result.retry()
+            }
 
-            Logger.i { "AutoUpdateWorker: Completed. Success: ${successfulApps.size}, Failed: ${failedApps.size}" }
+            Logger.i {
+                "AutoUpdateWorker: Completed. Success: ${outcome.successfulApps.size}, " +
+                    "PendingUserAction: ${outcome.pendingUserActionApps.size}, " +
+                    "Failed: ${outcome.failedApps.size}"
+            }
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Logger.e { "AutoUpdateWorker: Fatal error: ${e.message}" }
             if (runAttemptCount < 2) {
@@ -141,109 +276,309 @@ class AutoUpdateWorker(
         }
     }
 
-    private suspend fun updateApp(app: InstalledApp) {
-        val assetUrl =
-            app.latestAssetUrl
-                ?: throw IllegalStateException("No asset URL for ${app.appName}")
-        val assetName =
-            app.latestAssetName
-                ?: throw IllegalStateException("No asset name for ${app.appName}")
-        val latestVersion =
-            app.latestVersion
-                ?: throw IllegalStateException("No latest version for ${app.appName}")
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun cleanupOrphanedSessionsSafely() {
+        try {
+            val pendingPackages =
+                installedAppsRepository
+                    .getAllInstalledApps()
+                    .first()
+                    .filter { it.isPendingInstall }
+                    .map { it.packageName }
+                    .toSet()
+            if (databaseRecoverySource.isTemporarySession) return
+            AndroidInstaller.cleanupOrphanedSessions(
+                context = applicationContext,
+                pendingPackages = pendingPackages,
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Logger.w { "AutoUpdateWorker: Orphaned session cleanup failed: ${e.message}" }
+        }
+    }
 
+    // This work can start from the queue as soon as there is a connection, before any check has run under the new settings.
+    private suspend fun recheckChangedSettings() {
+        val pending = installedAppsRepository.getAppsWithUpdates().first().filter { it.isRecheckPending }
+        val _ =
+            withTimeoutOrNull(RECHECK_BUDGET_MS) {
+                pending.forEach { installedAppsRepository.checkForUpdates(it.packageName) }
+            }
+    }
+
+    private suspend fun isPackageArchived(
+        monitor: PackageMonitor?,
+        packageName: String,
+    ): Boolean =
+        try {
+            monitor?.getInstalledPackageInfo(packageName)?.isArchived == true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
+
+    private suspend fun isSilentInstallerReady(installerType: InstallerType): Boolean =
+        when (installerType) {
+            InstallerType.SHIZUKU -> {
+                shizukuServiceManager.awaitReady(SILENT_READY_WAIT_MS)
+            }
+
+            InstallerType.DHIZUKU -> {
+                dhizukuServiceManager.awaitReady(SILENT_READY_WAIT_MS)
+            }
+
+            InstallerType.ROOT -> {
+                rootServiceManager.awaitReady(SILENT_READY_WAIT_MS)
+            }
+
+            InstallerType.THIRD_PARTY, InstallerType.DEFAULT -> {
+                false
+            }
+        }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun clearPendingSafely(packageName: String) {
+        try {
+            installedAppsRepository.updatePendingStatus(packageName, false)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (clearEx: Exception) {
+            Logger.e { "AutoUpdateWorker: Failed to clear pending status: ${clearEx.message}" }
+        }
+    }
+
+    private suspend fun updateApp(app: InstalledApp): AutoUpdateItemOutcome {
+        val assetName = app.latestAssetName ?: error("No asset name for ${app.appName}")
+        val filesInUse = getKoin().getOrNull<FilesInUse>() ?: return downloadAndInstall(app, assetName)
+        return filesInUse.whileBusy(AssetFileName.scoped(app.repoOwner, app.repoName, assetName)) {
+            downloadAndInstall(app, assetName)
+        }
+    }
+
+    private suspend fun downloadAndInstall(
+        app: InstalledApp,
+        assetName: String,
+    ): AutoUpdateItemOutcome {
         val ext = assetName.substringAfterLast('.', "").lowercase()
-
-        val existingPath = downloader.getDownloadedFilePath(assetName)
-        if (existingPath != null) {
-            val file = java.io.File(existingPath)
-            try {
-                val apkInfo = installer.getApkInfoExtractor().extractPackageInfo(existingPath)
-                val normalizedExisting =
-                    apkInfo?.versionName?.removePrefix("v")?.removePrefix("V") ?: ""
-                val normalizedLatest = latestVersion.removePrefix("v").removePrefix("V")
-                if (normalizedExisting != normalizedLatest) {
-                    file.delete()
-                    Logger.d { "AutoUpdateWorker: Deleted mismatched existing file for ${app.appName}" }
-                }
-            } catch (_: Exception) {
-                file.delete()
-                Logger.d { "AutoUpdateWorker: Deleted unextractable existing file for ${app.appName}" }
-            }
-        }
-
-        Logger.d { "AutoUpdateWorker: Downloading $assetName for ${app.appName}" }
-        downloader.download(assetUrl, assetName).collect { }
-
-        val filePath =
-            downloader.getDownloadedFilePath(assetName)
-                ?: throw IllegalStateException("Downloaded file not found for ${app.appName}")
-
-        val apkInfo =
-            installer.getApkInfoExtractor().extractPackageInfo(filePath)
-
-        if (apkInfo != null && apkInfo.packageName != app.packageName) {
-            Logger.e {
-                "AutoUpdateWorker: Package name mismatch for ${app.appName}! " +
-                    "Expected: ${app.packageName}, got: ${apkInfo.packageName}. " +
-                    "Skipping auto-update."
-            }
-            throw IllegalStateException(
-                "Package name mismatch for ${app.appName}: expected ${app.packageName}, got ${apkInfo.packageName}",
-            )
-        }
-
+        val verified = downloadAndVerifyAsset(app, assetName)
+        val apkInfo = installer.getApkInfoExtractor().extractPackageInfo(verified.filePath)
         val currentApp = installedAppsRepository.getAppByPackage(app.packageName)
+        if (!passesApkInstallGate(app, currentApp, verified.filePath, apkInfo, installedAppsRepository)) {
+            return AutoUpdateItemOutcome.SKIPPED
+        }
+        stageUpdateArtifact(app, currentApp, verified, apkInfo)
+        return installStagedApk(app, verified.filePath, ext, verified.asset.version)
+    }
 
-        if (apkInfo != null && currentApp?.signingFingerprint != null) {
-            val expected = currentApp.signingFingerprint!!.trim().uppercase()
-            val actual = apkInfo.signingFingerprint?.trim()?.uppercase()
-            if (actual == null || expected != actual) {
-                Logger.e {
-                    "AutoUpdateWorker: Signing key mismatch for ${app.appName}! " +
-                        "Expected: ${currentApp.signingFingerprint}, got: ${apkInfo.signingFingerprint}. " +
-                        "Skipping auto-update."
-                }
-                throw IllegalStateException(
-                    "Signing fingerprint verification failed for ${app.appName}, blocking auto-update",
-                )
+    private suspend fun downloadAndVerifyAsset(
+        app: InstalledApp,
+        assetName: String,
+    ): VerifiedAssetFile {
+        val initialAsset = buildInitialAutoUpdateAsset(app, assetName)
+        Logger.d { "AutoUpdateWorker: Downloading $assetName for ${app.appName}" }
+        val downloaded = downloadWithRefetch(app, initialAsset)
+        val initialFilePath =
+            downloader.getDownloadedFilePath(downloaded.asset.downloadName)
+                ?: error("Downloaded file not found for ${app.appName}")
+        val verified =
+            AutoUpdateForegroundYieldPolicy.verifyDigestWithSourceRefetch(
+                appName = app.appName,
+                filePath = initialFilePath,
+                expectedDigest = downloaded.asset.identity.digest,
+                usedMirror = downloaded.usedMirror,
+                digestVerifier = digestVerifier,
+                deleteFile = { path -> File(path).delete() },
+                refetchOutcome = {
+                    val refetcher = getKoin().getOrNull<AssetSourceRefetcher>()
+                    refetcher?.refetchOutcome(toAutoUpdateDownloadSpec(app, downloaded.asset))
+                        ?: AssetRefetchOutcome.Unchanged
+                },
+                directRefetch = { movedSpec ->
+                    val target =
+                        movedSpec?.let { spec -> toResolvedAutoUpdateAsset(spec, downloaded.asset.downloadName) }
+                            ?: downloaded.asset
+                    downloader
+                        .download(target.url, target.downloadName, bypassMirror = true, identity = target.identity)
+                        .collect { }
+                    downloader.getDownloadedFilePath(target.downloadName)
+                },
+            )
+        val verifiedAsset =
+            verified.refreshedSpec?.let { spec -> toResolvedAutoUpdateAsset(spec, downloaded.asset.downloadName) }
+                ?: downloaded.asset
+        val finalDigest =
+            ArtifactDigest.canonical(verifiedAsset.identity.digest)
+                ?: ArtifactDigest.canonical(digestVerifier.computeSha256(verified.filePath))
+        return VerifiedAssetFile(
+            filePath = verified.filePath,
+            asset = verifiedAsset.copy(identity = verifiedAsset.identity.copy(digest = finalDigest)),
+        )
+    }
+
+    private suspend fun stageUpdateArtifact(
+        app: InstalledApp,
+        currentApp: InstalledApp?,
+        verified: VerifiedAssetFile,
+        apkInfo: zed.rainxch.core.domain.model.apk.ApkPackageInfo?,
+    ) {
+        val finalAsset = verified.asset
+        val previousParkedPath = currentApp?.pendingInstallFilePath
+        val releasePublishedAt =
+            currentApp?.latestReleasePublishedAt?.takeIf {
+                currentApp.latestReleaseId == finalAsset.releaseId
             }
-        }
-
-        if (apkInfo == null) {
-            Logger.w { "AutoUpdateWorker: APK info extraction failed for ${app.appName}, installing without validation" }
-        }
-
-        if (currentApp != null) {
+        val resolvedAssetId = finalAsset.identity.assetId.takeIf { it > 0L }
+        installedAppsRepository.stageInstall(
+            packageName = app.packageName,
+            path = verified.filePath,
+            version = finalAsset.version,
+            assetName = finalAsset.name,
+            releaseId = finalAsset.releaseId,
+            assetId = resolvedAssetId,
+            releasePublishedAt = releasePublishedAt,
+            assetDigest = finalAsset.identity.digest,
+            versionCode = apkInfo?.versionCode,
+        )
+        stagedByThisRun = true
+        deleteSupersededParkedFile(previousParkedPath, verified.filePath)
+        dismissEntryWithoutFile(app.packageName)
+        val staged = installedAppsRepository.getAppByPackage(app.packageName) ?: currentApp
+        if (staged != null) {
             installedAppsRepository.updateApp(
-                currentApp
-                    .markPending(
-                        releaseId = currentApp.latestReleaseId,
-                        assetId = currentApp.latestAssetId,
-                        assetDigest = currentApp.latestAssetDigest,
-                        releasePublishedAt = currentApp.latestReleasePublishedAt,
-                    ).withLatestSnapshot(
-                        version = latestVersion,
-                        assetName = assetName,
-                        assetUrl = assetUrl,
-                        versionName = apkInfo?.versionName ?: latestVersion,
-                        versionCode = apkInfo?.versionCode ?: 0L,
+                staged.stageDownloadedArtifact(
+                    DownloadedArtifact(
+                        filePath = verified.filePath,
+                        releaseTag = finalAsset.version,
+                        releaseId = finalAsset.releaseId,
+                        assetId = resolvedAssetId,
+                        assetName = finalAsset.name,
+                        assetUrl = finalAsset.url,
+                        assetSize = finalAsset.identity.size.takeIf { it >= 0L },
+                        assetDigest = finalAsset.identity.digest,
+                        releasePublishedAt = releasePublishedAt,
+                        versionName = apkInfo?.versionName ?: finalAsset.version,
+                        versionCode = apkInfo?.versionCode,
+                        startedAt = System.currentTimeMillis(),
                     ),
+                ),
             )
         }
+    }
 
+    private suspend fun installStagedApk(
+        app: InstalledApp,
+        filePath: String,
+        ext: String,
+        versionTag: String,
+    ): AutoUpdateItemOutcome {
         val installerLabel = tweaksRepository.getInstallerType().first().name
         Logger.d { "AutoUpdateWorker: Installing ${app.appName} via $installerLabel" }
-        try {
-            systemInstallSerializer.awaitFreeAndMarkPending(app.packageName)
-            installer.install(filePath, ext)
-        } catch (e: Exception) {
-            systemInstallSerializer.markCompleted(app.packageName)
-            installedAppsRepository.updatePendingStatus(app.packageName, false)
-            throw e
-        }
+        val installOutcome =
+            try {
+                systemInstallSerializer.awaitFreeAndMarkPending(app.packageName)
+                installer.install(filePath, ext, allowUserActionPrompt = false)
+            } catch (e: CancellationException) {
+                systemInstallSerializer.markCompleted(app.packageName)
+                throw e
+            } catch (e: Exception) {
+                systemInstallSerializer.markCompleted(app.packageName)
+                installedAppsRepository.updatePendingStatus(app.packageName, false)
+                throw e
+            }
 
-        Logger.d { "AutoUpdateWorker: Install command completed for ${app.appName}, waiting for system confirmation via broadcast" }
+        return when (installOutcome) {
+            InstallOutcome.COMPLETED -> {
+                systemInstallSerializer.markCompleted(app.packageName)
+                Logger.d { "AutoUpdateWorker: Install completed for ${app.appName}" }
+                AutoUpdateItemOutcome.UPDATED
+            }
+
+            InstallOutcome.USER_ACTION_REQUIRED -> {
+                systemInstallSerializer.markCompleted(app.packageName)
+                notifyPendingUserAction(
+                    context = applicationContext,
+                    pendingNotifier = runCatching { getKoin().getOrNull<PendingInstallNotifier>() }.getOrNull(),
+                    app = app,
+                    versionTag = versionTag,
+                )
+                Logger.i { "AutoUpdateWorker: User confirmation required for ${app.appName}; kept staged APK and notified" }
+                AutoUpdateItemOutcome.PENDING_USER_ACTION
+            }
+
+            InstallOutcome.DELEGATED_TO_SYSTEM -> {
+                Logger.d { "AutoUpdateWorker: Install delegated to system for ${app.appName}" }
+                AutoUpdateItemOutcome.PENDING_USER_ACTION
+            }
+        }
+    }
+
+    private fun deleteSupersededParkedFile(
+        previousPath: String?,
+        newPath: String,
+    ) {
+        if (previousPath.isNullOrBlank()) return
+        val previousCanonical = runCatching { File(previousPath).canonicalPath }.getOrElse { previousPath }
+        val newCanonical = runCatching { File(newPath).canonicalPath }.getOrElse { newPath }
+        if (previousCanonical != newCanonical) {
+            runCatching { File(previousPath).takeIf { it.exists() }?.delete() }
+                .onFailure { Logger.w(it) { "AutoUpdateWorker: could not delete superseded parked file $previousPath" } }
+        }
+    }
+
+    // An entry that still waits for the replaced file would hand a missing file to the next install.
+    private fun dismissEntryWithoutFile(packageName: String) {
+        val orchestrator = getKoin().getOrNull<DownloadOrchestrator>() ?: return
+        val waiting =
+            orchestrator.downloads.value[packageName]?.takeIf {
+                it.stage == DownloadStage.AwaitingInstall || it.installFailureReason != null
+            }
+        val waitingPath = waiting?.filePath
+        if (waitingPath != null && !File(waitingPath).exists()) orchestrator.dismiss(packageName)
+    }
+
+    private suspend fun downloadWithRefetch(
+        app: InstalledApp,
+        initial: ResolvedAutoUpdateAsset,
+    ): DownloadedAutoUpdateAsset {
+        val multiSource = getKoin().getOrNull<MultiSourceDownloader>()
+        if (multiSource != null) {
+            ProxyManager.awaitRoutePlanReady()
+        }
+        val mirrorActive =
+            multiSource != null &&
+                ProxyManager.hasActiveMirrorRoute(TrafficKind.RELEASE_ASSET)
+        return try {
+            fetchAssetBytes(multiSource, initial)
+            DownloadedAutoUpdateAsset(asset = initial, usedMirror = mirrorActive)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (gone: AssetSourceGoneException) {
+            val refetched = refetchGoneAsset(app, initial) ?: throw gone
+            fetchAssetBytes(multiSource, refetched)
+            DownloadedAutoUpdateAsset(asset = refetched, usedMirror = mirrorActive)
+        }
+    }
+
+    private suspend fun fetchAssetBytes(
+        multiSource: MultiSourceDownloader?,
+        asset: ResolvedAutoUpdateAsset,
+    ) {
+        if (multiSource != null) {
+            multiSource.download(asset.url, asset.downloadName, identity = asset.identity).collect { }
+        } else {
+            downloader.download(asset.url, asset.downloadName, identity = asset.identity).collect { }
+        }
+    }
+
+    private suspend fun refetchGoneAsset(
+        app: InstalledApp,
+        initial: ResolvedAutoUpdateAsset,
+    ): ResolvedAutoUpdateAsset? {
+        val refetcher = getKoin().getOrNull<AssetSourceRefetcher>()
+        val refreshed = refetcher?.refetch(toAutoUpdateDownloadSpec(app, initial))
+        return refreshed?.let { spec -> toResolvedAutoUpdateAsset(spec, initial.downloadName) }
     }
 
     private fun createForegroundInfo(
@@ -323,11 +658,12 @@ class AutoUpdateWorker(
 
         val pendingIntent =
             launchIntent?.let {
-                PendingIntent.getActivity(
+                PendingIntentCompat.getActivity(
                     applicationContext,
                     0,
                     it,
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    PendingIntent.FLAG_UPDATE_CURRENT,
+                    false,
                 )
             }
 
@@ -358,5 +694,7 @@ class AutoUpdateWorker(
         private const val UPDATE_SERVICE_CHANNEL_ID = "update_service"
         private const val FOREGROUND_NOTIFICATION_ID = 1004
         private const val SUMMARY_NOTIFICATION_ID = 1005
+        private const val SILENT_READY_WAIT_MS = 5_000L
+        private const val RECHECK_BUDGET_MS = 60_000L
     }
 }

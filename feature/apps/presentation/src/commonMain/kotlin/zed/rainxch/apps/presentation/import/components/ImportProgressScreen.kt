@@ -20,6 +20,9 @@ import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.apps.presentation.import.model.ImportPhase
+import zed.rainxch.apps.presentation.res.external_import_waiting_for_network_body
+import zed.rainxch.apps.presentation.res.external_import_waiting_for_network_retry
+import zed.rainxch.apps.presentation.res.external_import_waiting_for_network_title
 import zed.rainxch.core.presentation.components.buttons.KomiButton
 import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.progress.KomiCircularProgress
@@ -32,14 +35,18 @@ import zed.rainxch.githubstore.core.presentation.res.external_import_progress_sc
 import zed.rainxch.githubstore.core.presentation.res.external_import_progress_skip
 import zed.rainxch.githubstore.core.presentation.res.external_import_progress_subtitle_count
 import zed.rainxch.githubstore.core.presentation.res.external_import_progress_working
+import zed.rainxch.githubstore.core.presentation.res.retry
+import zed.rainxch.apps.presentation.res.Res as AppsRes
 
 @Composable
 fun ImportProgressScreen(
     phase: ImportPhase,
     totalCandidates: Int,
     modifier: Modifier = Modifier,
+    isWaitingForNetwork: Boolean = false,
     canSkip: Boolean = false,
     onSkip: () -> Unit = {},
+    onRetry: () -> Unit = {},
 ) {
     val headline =
         when (phase) {
@@ -59,29 +66,66 @@ fun ImportProgressScreen(
             verticalArrangement = Arrangement.spacedBy(20.dp),
             modifier = Modifier.padding(24.dp),
         ) {
-            KomiCircularProgress(
-                modifier = Modifier.size(56.dp),
-            )
+            if (!isWaitingForNetwork) {
+                KomiCircularProgress(
+                    modifier = Modifier.size(56.dp),
+                )
+            }
 
             KomiText(
-                text = headline,
+                text =
+                    if (isWaitingForNetwork) {
+                        stringResource(AppsRes.string.external_import_waiting_for_network_title)
+                    } else {
+                        headline
+                    },
                 role = KomiTextRole.CardTitle,
                 color = colors.onSurface,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
 
-            KomiText(
-                text =
-                    pluralStringResource(
-                        Res.plurals.external_import_progress_subtitle_count,
-                        totalCandidates,
-                        totalCandidates,
-                    ),
-                role = KomiTextRole.Body,
-                color = colors.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-            )
+            if (isWaitingForNetwork) {
+                KomiText(
+                    text = stringResource(AppsRes.string.external_import_waiting_for_network_body),
+                    role = KomiTextRole.Body,
+                    color = colors.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            } else {
+                KomiText(
+                    text =
+                        pluralStringResource(
+                            Res.plurals.external_import_progress_subtitle_count,
+                            totalCandidates,
+                            totalCandidates,
+                        ),
+                    role = KomiTextRole.Body,
+                    color = colors.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
+
+            if (isWaitingForNetwork) {
+                if (totalCandidates > 0) {
+                    KomiText(
+                        text =
+                            pluralStringResource(
+                                Res.plurals.external_import_progress_subtitle_count,
+                                totalCandidates,
+                                totalCandidates,
+                            ),
+                        role = KomiTextRole.Body,
+                        color = colors.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+                KomiButton(
+                    onClick = onRetry,
+                    label = stringResource(AppsRes.string.external_import_waiting_for_network_retry),
+                    variant = KomiButtonVariant.Tonal,
+                )
+            }
 
             AnimatedVisibility(
                 visible = canSkip,

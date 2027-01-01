@@ -4,69 +4,54 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import zed.rainxch.core.domain.model.repository.FavoriteRepo
 import zed.rainxch.core.domain.repository.FavouritesRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.presentation.utils.TimeZoneChangeSignal
 import zed.rainxch.favourites.presentation.mappers.toFavouriteRepositoryUi
 import zed.rainxch.favourites.presentation.model.FavouritesSortRule
 import kotlin.time.Clock
-import kotlin.time.ExperimentalTime
 
 class FavouritesViewModel(
     private val favouritesRepository: FavouritesRepository,
     private val tweaksRepository: TweaksRepository,
     private val userSessionRepository: UserSessionRepository,
 ) : ViewModel() {
-    private var hasLoadedInitialData = false
+    val sceneTicket: SceneTicket = SceneTicket(SceneSlot.StackScreen, "favourites:${hashCode()}")
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
 
     private val _state = MutableStateFlow(FavouritesState())
-    val state =
-        _state
-            .onStart {
-                if (!hasLoadedInitialData) {
-                    loadFavouriteRepos()
+    val state = _state.asStateFlow()
 
-                    hasLoadedInitialData = true
-                }
-            }.map { it.withDerived() }
-            .flowOn(Dispatchers.Default)
-            .stateIn(
-                scope = viewModelScope,
-                started = SharingStarted.WhileSubscribed(5_000L),
-                initialValue = FavouritesState(),
-            )
-
-    private fun FavouritesState.withDerived(): FavouritesState {
-        val query = searchQuery.trim().lowercase()
-        val filtered =
-            if (query.isBlank()) {
-                favouriteRepositories
-            } else {
-                favouriteRepositories
-                    .filter { repo ->
-                        repo.repoName.lowercase().contains(query) ||
-                            repo.repoOwner.lowercase().contains(query) ||
-                            (repo.repoDescription?.lowercase()?.contains(query) == true) ||
-                            (repo.primaryLanguage?.lowercase()?.contains(query) == true)
-                    }.toImmutableList()
-            }
-        return copy(filteredRepositories = filtered)
+    init {
+        loadFavouriteRepos()
+        viewModelScope.launch {
+            _state
+                .distinctUntilChanged(FavouritesState::hasSameFilterInputs)
+                .map { it.withFilteredRepositories() }
+                .flowOn(Dispatchers.Default)
+                .collect { result -> _state.update { it.applyFilterResult(result) } }
+        }
     }
 
     private fun loadFavouriteRepos() {
-        viewModelScope.launch {
+        sceneScope.launch {
             combine(
                 favouritesRepository.getAllFavorites(),
                 userSessionRepository.getUser(),
@@ -110,7 +95,6 @@ class FavouritesViewModel(
             }
         }
 
-    @OptIn(ExperimentalTime::class)
     fun onAction(action: FavouritesAction) {
         when (action) {
             FavouritesAction.OnNavigateBackClick -> {}
@@ -126,7 +110,7 @@ class FavouritesViewModel(
             }
 
             is FavouritesAction.OnSortRuleSelected -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     try {
                         tweaksRepository.setFavouritesSortRule(action.sortRule.name)
                     } catch (e: CancellationException) {
@@ -137,7 +121,7 @@ class FavouritesViewModel(
             }
 
             is FavouritesAction.OnToggleFavorite -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     val repo = action.favouriteRepository
 
                     val favoriteRepo =

@@ -1,0 +1,6 @@
+<resources>
+    <string name="details_remove_from_library_menu">從應用庫中移除 / 停止追蹤</string>
+    <string name="details_remove_from_library_dialog_title">從應用庫中移除？</string>
+    <string name="details_remove_from_library_dialog_confirm">從應用庫中移除</string>
+    <string name="details_remove_from_library_failure">無法從應用庫中移除，請重試。</string>
+</resources>

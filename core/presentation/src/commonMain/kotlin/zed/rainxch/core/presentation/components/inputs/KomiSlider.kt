@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.personality.MangaPersonality
 
+@Suppress("DEPRECATION")
 @Composable
 fun KomiSlider(
     value: Float,

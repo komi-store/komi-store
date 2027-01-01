@@ -1,0 +1,11 @@
+<resources>
+    <string name="apps_remove_from_library_menu">إزالة من المكتبة / إيقاف التتبّع</string>
+    <string name="apps_remove_from_library_dialog_title">إزالة من المكتبة؟</string>
+    <string name="apps_remove_from_library_dialog_confirm">إزالة من المكتبة</string>
+    <string name="apps_remove_from_library_failure">تعذّرت إزالة %1$s من المكتبة. حاول مرة أخرى.</string>
+    <string name="link_smart_search_waiting_for_network">في انتظار الشبكة. تم الاحتفاظ بنتائج الفحص. أعد المحاولة عند عودة الاتصال.</string>
+    <string name="external_import_waiting_for_network_title">في انتظار الشبكة</string>
+    <string name="external_import_waiting_for_network_body">تم الاحتفاظ بالتطبيقات التي فُحصت والمطابقات المكتملة. ستُستأنف العملية تلقائيًا عند عودة الشبكة، أو أعد المحاولة الآن.</string>
+    <string name="external_import_waiting_for_network_retry">إعادة المحاولة الآن</string>
+    <string name="starred_picker_load_more">تحميل المزيد</string>
+</resources>

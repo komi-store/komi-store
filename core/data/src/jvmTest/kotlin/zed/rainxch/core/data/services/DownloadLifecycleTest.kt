@@ -1,6 +1,8 @@
 package zed.rainxch.core.data.services
 
+import eu.anifantakis.lib.ksafe.KSafe
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
@@ -9,6 +11,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.data.download.AssetSourceRefetcher
+import zed.rainxch.core.data.download.FilesInUse
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.apk.ApkPackageInfo
 import zed.rainxch.core.domain.model.installation.DownloadProgress
@@ -27,6 +30,8 @@ import zed.rainxch.core.domain.system.InstallPolicy
 import zed.rainxch.core.domain.system.Installer
 import zed.rainxch.core.domain.system.InstallerInfoExtractor
 import zed.rainxch.core.domain.system.MultiSourceDownloader
+import zed.rainxch.core.domain.system.OrchestratedDownload
+import zed.rainxch.core.domain.system.PendingInstallNotice
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import java.io.File
@@ -84,6 +89,93 @@ class DownloadLifecycleTest {
         }
 
     @Test
+    fun pausing_one_download_leaves_another_one_for_the_same_file_running() =
+        runBlocking {
+            val gate = CompletableDeferred<Unit>()
+            val source = FileWritingSource(dir).also { it.gate = gate }
+            val orchestrator = orchestrator(source)
+
+            orchestrator.enqueue(spec())
+            orchestrator.enqueue(spec().copy(packageName = OTHER_PACKAGE))
+            withTimeout(AWAIT_MS) {
+                orchestrator.downloads.first { state ->
+                    state.size == 2 && state.values.all { it.stage == DownloadStage.Downloading }
+                }
+            }
+            orchestrator.cancel(PACKAGE)
+            gate.complete(Unit)
+
+            withTimeout(AWAIT_MS) {
+                orchestrator.downloads.first { it[OTHER_PACKAGE]?.stage == DownloadStage.AwaitingInstall }
+            }
+            assertEquals(DownloadStage.Paused, orchestrator.downloads.value[PACKAGE]?.stage)
+        }
+
+    @Test
+    fun a_chunked_response_can_show_progress_from_the_release_size() =
+        runBlocking {
+            val entry = snapshot(4L, DownloadProgress(1L, null, null))
+            assertEquals(25, entry.progressPercent)
+            assertEquals(4L, entry.totalBytes)
+            assertEquals(1L, entry.bytesDownloaded)
+        }
+
+    @Test
+    fun an_estimate_cannot_signal_completion_or_override_the_server() =
+        runBlocking {
+            val atEstimate = snapshot(4L, DownloadProgress(4L, null, null))
+            assertEquals(99, atEstimate.progressPercent)
+            assertEquals(DownloadStage.Downloading, atEstimate.stage)
+            val known = snapshot(8L, DownloadProgress(1L, 4L, 25))
+            assertEquals(25, known.progressPercent)
+            assertEquals(4L, known.totalBytes)
+        }
+
+    @Test
+    fun missing_or_outgrown_release_sizes_keep_progress_indeterminate() =
+        runBlocking {
+            for (size in listOf(-1L, 0L, 1L)) {
+                val entry = snapshot(size, DownloadProgress(2L, null, null))
+                assertNull(entry.progressPercent)
+                assertNull(entry.totalBytes)
+                assertEquals(2L, entry.bytesDownloaded)
+            }
+        }
+
+    @Test
+    fun a_download_that_waits_for_its_turn_shows_as_queued() =
+        runBlocking {
+            assertEquals(DownloadStage.Queued, snapshot(4L, DownloadProgress(1L, 4L, null, isQueued = true)).stage)
+        }
+
+    private suspend fun CoroutineScope.snapshot(
+        assetSize: Long,
+        progress: DownloadProgress,
+    ): OrchestratedDownload {
+        val gate = CompletableDeferred<Unit>()
+        val source = FileWritingSource(dir, progress).also { it.gate = gate }
+        val orchestrator = orchestrator(source)
+        val request = spec()
+        orchestrator.enqueue(request.copy(asset = request.asset.copy(size = assetSize)))
+        val entry =
+            try {
+                withTimeout(AWAIT_MS) {
+                    orchestrator.downloads.first { it[PACKAGE]?.bytesDownloaded == progress.bytesDownloaded }.getValue(PACKAGE)
+                }
+            } finally {
+                gate.complete(Unit)
+            }
+        awaitStage(orchestrator, DownloadStage.AwaitingInstall)
+        assertEquals(
+            100,
+            orchestrator.downloads.value
+                .getValue(PACKAGE)
+                .progressPercent,
+        )
+        return entry
+    }
+
+    @Test
     fun cancelling_a_finished_download_removes_it_instead_of_pausing_it() =
         runBlocking {
             val orchestrator = orchestrator(FileWritingSource(dir))
@@ -93,6 +185,44 @@ class DownloadLifecycleTest {
             orchestrator.cancel(PACKAGE)
 
             assertNull(orchestrator.downloads.value[PACKAGE])
+        }
+
+    @Test
+    fun the_waiting_file_of_a_new_app_is_kept_until_the_download_is_cancelled() =
+        withFilesInUse { filesInUse ->
+            val orchestrator = orchestrator(FileWritingSource(dir), filesInUse)
+
+            orchestrator.enqueue(spec())
+            awaitStage(orchestrator, DownloadStage.AwaitingInstall)
+            orchestrator.dismiss(PACKAGE)
+            assertEquals(setOf(FILE_NAME), filesInUse.names())
+
+            orchestrator.enqueue(spec())
+            awaitStage(orchestrator, DownloadStage.AwaitingInstall)
+            orchestrator.cancel(PACKAGE)
+            assertEquals(emptySet(), filesInUse.names())
+        }
+
+    @Test
+    fun a_file_handed_to_another_installer_is_kept_after_its_entry_is_gone() =
+        withFilesInUse { filesInUse ->
+            val orchestrator = orchestrator(FileWritingSource(dir), filesInUse)
+
+            orchestrator.enqueue(spec().copy(installPolicy = InstallPolicy.ExternalHandoff))
+            awaitStage(orchestrator, DownloadStage.AwaitingInstall)
+            orchestrator.dismiss(PACKAGE)
+
+            assertEquals(setOf(FILE_NAME), filesInUse.names())
+        }
+
+    private fun withFilesInUse(block: suspend CoroutineScope.(FilesInUse) -> Unit) =
+        runBlocking {
+            val ksafe = KSafe(fileName = "files_in_use", baseDir = dir)
+            try {
+                block(FilesInUse(ksafe))
+            } finally {
+                ksafe.close()
+            }
         }
 
     @Test
@@ -127,19 +257,22 @@ class DownloadLifecycleTest {
             assertEquals(2, source.calls)
         }
 
-    private fun kotlinx.coroutines.CoroutineScope.orchestrator(source: FileWritingSource) =
-        DefaultDownloadOrchestrator(
-            downloader = DirDownloader(dir),
-            multiSourceDownloader = source,
-            assetSourceRefetcher = StubAssetSourceRefetcher,
-            digestVerifier = UnusedVerifier,
-            installer = HandOffInstaller,
-            installedAppsRepository = StubInstalledAppsRepository,
-            pendingInstallNotifier = StubNotifier,
-            appScope = this,
-            systemInstallSerializer = StubInstallSerializer,
-            tokenStore = FakeTokenStore(),
-        )
+    private fun CoroutineScope.orchestrator(
+        source: FileWritingSource,
+        filesInUse: FilesInUse? = null,
+    ) = DefaultDownloadOrchestrator(
+        downloader = DirDownloader(dir, source),
+        multiSourceDownloader = source,
+        assetSourceRefetcher = StubAssetSourceRefetcher,
+        digestVerifier = UnusedVerifier,
+        installer = HandOffInstaller,
+        installedAppsRepository = FakeInstalledAppsRepository(),
+        pendingInstallNotifier = StubNotifier,
+        appScope = this,
+        systemInstallSerializer = StubInstallSerializer,
+        tokenStore = FakeTokenStore(),
+        filesInUse = filesInUse,
+    )
 
     private suspend fun awaitStage(
         orchestrator: DefaultDownloadOrchestrator,
@@ -172,6 +305,7 @@ class DownloadLifecycleTest {
 
     private class FileWritingSource(
         private val dir: File,
+        private val progress: DownloadProgress = DownloadProgress(bytesDownloaded = 1L, totalBytes = 4L, percent = 25),
     ) : MultiSourceDownloader {
         var calls = 0
         var gate: CompletableDeferred<Unit>? = null
@@ -189,7 +323,7 @@ class DownloadLifecycleTest {
                     throw java.io.IOException("network dropped")
                 }
                 gate?.let { held ->
-                    emit(DownloadProgress(bytesDownloaded = 1L, totalBytes = 4L, percent = 25))
+                    emit(progress)
                     held.await()
                 }
                 File(dir, suggestedFileName!!).writeBytes(byteArrayOf(1, 2, 3, 4))
@@ -199,6 +333,7 @@ class DownloadLifecycleTest {
 
     private class DirDownloader(
         private val dir: File,
+        private val source: FileWritingSource,
     ) : Downloader {
         override fun download(
             url: String,
@@ -214,7 +349,9 @@ class DownloadLifecycleTest {
 
         override suspend fun getDownloadedFilePath(fileName: String): String? = File(dir, fileName).takeIf { it.exists() }?.absolutePath
 
-        override suspend fun cancelDownload(fileName: String): Boolean = false
+        // Like the real one, it ends every transfer with this name.
+        override suspend fun cancelDownload(fileName: String): Boolean =
+            source.gate?.completeExceptionally(java.io.IOException("Download cancelled")) == true
 
         override suspend fun discardPartial(fileName: String): Boolean = true
 
@@ -238,6 +375,7 @@ class DownloadLifecycleTest {
         override suspend fun install(
             filePath: String,
             extOrMime: String,
+            allowUserActionPrompt: Boolean,
         ): InstallOutcome = InstallOutcome.DELEGATED_TO_SYSTEM
 
         override fun uninstall(packageName: String) = Unit
@@ -251,8 +389,7 @@ class DownloadLifecycleTest {
         override fun isObtainiumInstalled(): Boolean = false
 
         override fun openInObtainium(
-            repoOwner: String,
-            repoName: String,
+            repoUrl: String,
             onOpenInstaller: () -> Unit,
         ) = Unit
 
@@ -274,153 +411,8 @@ class DownloadLifecycleTest {
         override suspend fun extractPackageInfo(filePath: String): ApkPackageInfo? = null
     }
 
-    private object StubInstalledAppsRepository : InstalledAppsRepository {
-        override suspend fun checkForUpdatesWithReleases(
-            packageName: String,
-            releases: List<zed.rainxch.core.domain.model.account.github.GithubRelease>,
-        ): Boolean = false
-
-        override suspend fun resolveTrackedRelease(packageName: String): zed.rainxch.core.domain.utils.ResolvedRelease? = null
-
-        override suspend fun setPendingInstallFilePath(
-            packageName: String,
-            path: String?,
-            version: String?,
-            assetName: String?,
-        ) = Unit
-
-        override suspend fun markAwaitingInstall(
-            packageName: String,
-            path: String,
-            version: String?,
-            assetName: String?,
-            releaseId: Long?,
-            assetId: Long?,
-            releasePublishedAt: String?,
-            assetDigest: String?,
-        ) = Unit
-
-        override suspend fun discardParkedInstall(
-            packageName: String,
-            expectedPath: String?,
-        ) = ParkedInstallDisposal.Discarded
-
-        override fun getAllInstalledApps(): Flow<List<InstalledApp>> = emptyFlow()
-
-        override fun getAppsWithUpdates(): Flow<List<InstalledApp>> = emptyFlow()
-
-        override fun getUpdateCount(): Flow<Int> = flowOf(0)
-
-        override suspend fun getAppByPackage(packageName: String): InstalledApp? = null
-
-        override suspend fun getAppByRepoId(repoId: Long): InstalledApp? = null
-
-        override fun getAppByRepoIdAsFlow(repoId: Long): Flow<InstalledApp?> = flowOf(null)
-
-        override suspend fun getAppsByRepoId(repoId: Long): List<InstalledApp> = emptyList()
-
-        override fun getAppsByRepoIdAsFlow(repoId: Long): Flow<List<InstalledApp>> = emptyFlow()
-
-        override suspend fun isAppInstalled(repoId: Long): Boolean = false
-
-        override suspend fun saveInstalledApp(app: InstalledApp) = Unit
-
-        override suspend fun deleteInstalledApp(packageName: String) = Unit
-
-        override suspend fun checkForUpdates(packageName: String): Boolean = false
-
-        override suspend fun checkAllForUpdates() = Unit
-
-        override suspend fun updateAppVersion(
-            packageName: String,
-            newTag: String,
-            newReleaseId: Long?,
-            newAssetId: Long?,
-            newAssetDigest: String?,
-            newReleasePublishedAt: String?,
-            newAssetName: String?,
-            newAssetUrl: String?,
-            newVersionName: String,
-            newVersionCode: Long,
-            signingFingerprint: String?,
-            isPendingInstall: Boolean,
-        ) = Unit
-
-        override suspend fun clearInstallBinding(packageName: String) = Unit
-
-        override suspend fun updateApp(app: InstalledApp) = Unit
-
-        override suspend fun updateInstalledVersion(
-            packageName: String,
-            installedVersion: String,
-            installedVersionName: String?,
-            installedVersionCode: Long,
-            isUpdateAvailable: Boolean,
-        ) = Unit
-
-        override suspend fun updateSigningFingerprint(
-            packageName: String,
-            signingFingerprint: String,
-        ) = Unit
-
-        override suspend fun updatePendingStatus(
-            packageName: String,
-            isPending: Boolean,
-        ) = Unit
-
-        override suspend fun setIncludePreReleases(
-            packageName: String,
-            enabled: Boolean,
-        ) = Unit
-
-        override suspend fun setUpdateCheckEnabled(
-            packageName: String,
-            enabled: Boolean,
-        ) = Unit
-
-        override suspend fun setAssetFilter(
-            packageName: String,
-            regex: String?,
-            fallbackToOlderReleases: Boolean,
-        ) = Unit
-
-        override suspend fun setPreferredVariant(
-            packageName: String,
-            variant: String?,
-            tokens: String?,
-            glob: String?,
-            pickedIndex: Int?,
-            siblingCount: Int?,
-        ) = Unit
-
-        override suspend fun clearPreferredVariant(packageName: String) = Unit
-
-        override suspend fun setSkippedReleaseTag(
-            packageName: String,
-            tag: String?,
-        ) = Unit
-
-        override fun getAppsWithSkippedReleaseTag(): Flow<List<InstalledApp>> = emptyFlow()
-
-        override suspend fun previewMatchingAssets(
-            owner: String,
-            repo: String,
-            regex: String?,
-            includePreReleases: Boolean,
-            fallbackToOlderReleases: Boolean,
-        ): MatchingPreview = error("unused")
-
-        override suspend fun <R> executeInTransaction(block: suspend () -> R): R = block()
-    }
-
     private object StubNotifier : PendingInstallNotifier {
-        override fun notifyPending(
-            packageName: String,
-            repoOwner: String,
-            repoName: String,
-            appName: String,
-            versionTag: String,
-        ) = Unit
+        override fun notifyPending(notice: PendingInstallNotice) = Unit
 
         override fun clearPending(packageName: String) = Unit
     }
@@ -442,6 +434,8 @@ class DownloadLifecycleTest {
 
     private companion object {
         const val PACKAGE = "org.schabi.newpipe"
+        const val FILE_NAME = "teamnewpipe_newpipe_newpipe_v0.29.1.apk"
+        const val OTHER_PACKAGE = "org.schabi.newpipe.debug"
         const val AWAIT_MS = 10_000L
         const val RELEASE_ID = 99L
     }

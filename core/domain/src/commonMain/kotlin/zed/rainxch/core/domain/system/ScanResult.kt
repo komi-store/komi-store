@@ -7,4 +7,5 @@ data class ScanResult(
     val pendingReview: Int,
     val durationMillis: Long,
     val permissionGranted: Boolean,
+    val removedCandidates: List<ExternalAppCandidate> = emptyList(),
 )

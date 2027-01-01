@@ -18,11 +18,7 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -32,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.collections.immutable.ImmutableList
 import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.core.domain.isAndroid
+import zed.rainxch.core.presentation.components.ObserveLazyLoadMore
 import zed.rainxch.core.presentation.components.buttons.KomiButton
 import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.chips.KomiChip
@@ -95,7 +92,11 @@ fun DiscoveryFeed(
     empty: @Composable () -> Unit = { DiscoveryEmpty() },
     cards: LazyStaggeredGridScope.() -> Unit,
 ) {
-    LoadMoreAtEnd(listState = listState, status = status, onLoadMore = onLoadMore)
+    ObserveLazyLoadMore(
+        listState = listState,
+        enabled = status.hasMore && !status.isLoadingMore && !status.isLoading && status.errorMessage == null,
+        onLoadMore = onLoadMore,
+    )
     val grid: @Composable (Modifier) -> Unit = { gridModifier ->
         DiscoveryGrid(
             chips = chips,
@@ -106,6 +107,7 @@ fun DiscoveryFeed(
             bottomInset = bottomInset,
             onSelectChip = onSelectChip,
             onRetry = onRetry,
+            onLoadMore = onLoadMore,
             empty = empty,
             cards = cards,
             modifier = gridModifier,
@@ -125,26 +127,6 @@ fun DiscoveryFeed(
 }
 
 @Composable
-private fun LoadMoreAtEnd(
-    listState: LazyStaggeredGridState,
-    status: DiscoveryFeedStatus,
-    onLoadMore: () -> Unit,
-) {
-    val currentOnLoadMore by rememberUpdatedState(onLoadMore)
-    val reachedEnd by remember {
-        derivedStateOf {
-            val info = listState.layoutInfo
-            val lastIndex = info.visibleItemsInfo.maxOfOrNull { it.index } ?: -1
-            lastIndex >= info.totalItemsCount - 4
-        }
-    }
-    LaunchedEffect(reachedEnd, status.hasMore, status.isLoadingMore, status.isLoading) {
-        val idle = !status.isLoadingMore && !status.isLoading
-        if (reachedEnd && status.hasMore && idle) currentOnLoadMore()
-    }
-}
-
-@Composable
 private fun DiscoveryGrid(
     chips: ImmutableList<DiscoveryChip>,
     selectedChip: String,
@@ -154,6 +136,7 @@ private fun DiscoveryGrid(
     bottomInset: Dp,
     onSelectChip: (String) -> Unit,
     onRetry: () -> Unit,
+    onLoadMore: () -> Unit,
     empty: @Composable () -> Unit,
     cards: LazyStaggeredGridScope.() -> Unit,
     modifier: Modifier = Modifier,
@@ -186,7 +169,7 @@ private fun DiscoveryGrid(
                 }
 
                 else -> {
-                    feedItems(status = status, empty = empty, cards = cards)
+                    feedItems(status = status, onLoadMore = onLoadMore, empty = empty, cards = cards)
                 }
             }
         }
@@ -195,6 +178,7 @@ private fun DiscoveryGrid(
 
 private fun LazyStaggeredGridScope.feedItems(
     status: DiscoveryFeedStatus,
+    onLoadMore: () -> Unit,
     empty: @Composable () -> Unit,
     cards: LazyStaggeredGridScope.() -> Unit,
 ) {
@@ -215,8 +199,38 @@ private fun LazyStaggeredGridScope.feedItems(
                 KomiCircularProgress(modifier = Modifier.size(28.dp))
             }
         }
+    } else if (status.errorMessage != null) {
+        item(key = "discovery_load_more_error", span = StaggeredGridItemSpan.FullLine) {
+            DiscoveryLoadMoreError(message = status.errorMessage, onRetry = onLoadMore)
+        }
     } else if (!status.hasMore) {
         item(key = "discovery_end_cap", span = StaggeredGridItemSpan.FullLine) { DiscoveryEndCap() }
+    }
+}
+
+// The end of a list that could not load more: it asks again only when Retry is tapped.
+@Composable
+fun DiscoveryLoadMoreError(
+    message: String,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        KomiText(
+            text = message,
+            role = KomiTextRole.Body,
+            color = LocalPersonality.current.colors.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+        )
+        KomiButton(
+            onClick = onRetry,
+            label = stringResource(Res.string.home_retry),
+            variant = KomiButtonVariant.Outline,
+        )
     }
 }
 

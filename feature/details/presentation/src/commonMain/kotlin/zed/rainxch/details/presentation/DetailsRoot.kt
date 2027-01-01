@@ -2,6 +2,7 @@ package zed.rainxch.details.presentation
 
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,12 +21,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
-import androidx.compose.material.icons.rounded.LinkOff
-import androidx.compose.material.icons.rounded.OpenInBrowser
+import zed.rainxch.core.presentation.icons.rounded.LinkOff
+import zed.rainxch.core.presentation.icons.rounded.OpenInBrowser
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.StarBorder
+import zed.rainxch.core.presentation.icons.rounded.StarBorder
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
@@ -48,20 +50,31 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import zed.rainxch.core.domain.isDesktop
 import zed.rainxch.core.domain.model.error.RefreshError
-import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.isReallyInstalled
+import zed.rainxch.core.domain.update.VersionCoordinate
+import zed.rainxch.core.domain.utils.applyThemeAwareImages
+import zed.rainxch.core.presentation.icons.filled.Science
+import zed.rainxch.core.presentation.components.GatewayAccessNoticeBanner
+import zed.rainxch.core.presentation.components.markdown.MarkdownRenderBlock
+import zed.rainxch.core.presentation.components.markdown.splitMarkdownIntoRenderBlocks
+import zed.rainxch.core.presentation.model.toUi
+import zed.rainxch.core.domain.utils.RepoIdCodec
 import zed.rainxch.core.presentation.components.InstalledAppIcon
 import zed.rainxch.core.presentation.components.ScrollbarContainer
 import zed.rainxch.core.presentation.components.bars.KomiTopBar
@@ -73,7 +86,6 @@ import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.overlays.KomiDialog
 import zed.rainxch.core.presentation.components.overlays.KomiToastState
 import zed.rainxch.core.presentation.components.overlays.rememberKomiToastState
-import zed.rainxch.core.presentation.components.progress.KomiLoadingIndicator
 import zed.rainxch.core.presentation.components.refresh.KomiPullToRefresh
 import zed.rainxch.core.presentation.components.scaffold.KomiScaffold
 import zed.rainxch.core.presentation.components.text.KomiText
@@ -84,6 +96,7 @@ import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.core.presentation.personality.utils.KomiSeededTheme
 import zed.rainxch.core.presentation.personality.utils.PersonalityPreview
 import zed.rainxch.core.presentation.utils.ObserveAsEvents
+import zed.rainxch.core.presentation.utils.rememberNotificationPermissionRequester
 import zed.rainxch.core.presentation.utils.arrowKeyScroll
 import zed.rainxch.core.presentation.utils.contentWidthCap
 import zed.rainxch.core.presentation.utils.isPullToRefreshSupported
@@ -91,6 +104,8 @@ import zed.rainxch.core.presentation.utils.rememberIconSeedColor
 import zed.rainxch.details.presentation.components.ApkInspectSheet
 import zed.rainxch.details.presentation.components.PlatformHandoffSheet
 import zed.rainxch.details.presentation.components.sections.about
+import zed.rainxch.details.presentation.components.sections.deferredSections
+import zed.rainxch.details.presentation.components.sections.detailsSkeleton
 import zed.rainxch.details.presentation.components.sections.header
 import zed.rainxch.details.presentation.components.sections.logs
 import zed.rainxch.details.presentation.components.sections.releaseChannel
@@ -99,10 +114,14 @@ import zed.rainxch.details.presentation.components.sections.stats
 import zed.rainxch.details.presentation.components.sections.whatsNew
 import zed.rainxch.details.presentation.components.states.ErrorState
 import zed.rainxch.githubstore.core.presentation.res.*
+import zed.rainxch.details.presentation.res.Res as DetailsRes
+import zed.rainxch.details.presentation.res.details_remove_from_library_dialog_confirm
+import zed.rainxch.details.presentation.res.details_remove_from_library_dialog_title
+import zed.rainxch.details.presentation.res.details_remove_from_library_menu
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.ExperimentalTime
 
+@Suppress("CyclomaticComplexMethod")
 @Composable
 fun DetailsRoot(
     onNavigateBack: () -> Unit,
@@ -122,11 +141,15 @@ fun DetailsRoot(
         version: String?,
         appLabel: String?,
     ) -> Unit,
+    onNavigateToAuthentication: (() -> Unit)? = null,
+    onOpenRoutingSettings: (() -> Unit)? = null,
     viewModel: DetailsViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val toastState = rememberKomiToastState()
     val coroutineScope = rememberCoroutineScope()
+    val requestNotificationPermission = rememberNotificationPermissionRequester()
+    val uriHandler = LocalUriHandler.current
 
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
@@ -137,6 +160,16 @@ fun DetailsRoot(
             is DetailsEvent.OnMessage -> {
                 coroutineScope.launch {
                     toastState.show(event.message)
+                }
+            }
+
+            is DetailsEvent.OnRemovedFromLibrary -> {
+                coroutineScope.launch {
+                    toastState.show(
+                        message = event.message,
+                        actionLabel = getString(Res.string.external_import_undo_action),
+                        onAction = { viewModel.onAction(DetailsAction.OnUndoRemoveFromLibrary(event.removed)) },
+                    )
                 }
             }
 
@@ -165,9 +198,10 @@ fun DetailsRoot(
         }
     }
 
-    // Classic takes the page's colors from the app's icon, sheets and dialogs included.
+    // Classic takes the page's colors from the app's icon, sheets and dialogs included, unless the
+    // user turned that off in the settings.
     val seed =
-        if (LocalPersonality.current is MangaPersonality) {
+        if (!state.seedColorsEnabled || LocalPersonality.current is MangaPersonality) {
             null
         } else {
             rememberIconSeedColor(
@@ -179,6 +213,8 @@ fun DetailsRoot(
         DetailsScreen(
             state = state,
             toastState = toastState,
+            onNavigateToAuthentication = onNavigateToAuthentication,
+            onOpenRoutingSettings = onOpenRoutingSettings,
             onAction = { action ->
                 when (action) {
                     DetailsAction.OnNavigateBackClick -> {
@@ -186,7 +222,12 @@ fun DetailsRoot(
                     }
 
                     is DetailsAction.OpenDeveloperProfile -> {
-                        onNavigateToDeveloperProfile(action.username)
+                        val forgeOwnerUrl = state.repository?.let { RepoIdCodec.forgeOwnerUrlOf(it.id, it.htmlUrl) }
+                        if (forgeOwnerUrl != null) {
+                            val _ = runCatching { uriHandler.openUri(forgeOwnerUrl) }
+                        } else {
+                            onNavigateToDeveloperProfile(action.username)
+                        }
                     }
 
                     is DetailsAction.OnMessage -> {
@@ -195,11 +236,22 @@ fun DetailsRoot(
                         }
                     }
 
+                    DetailsAction.InstallPrimary,
+                    DetailsAction.UpdateApp,
+                    is DetailsAction.DownloadAsset,
+                    is DetailsAction.OnDownloadForTransfer,
+                    DetailsAction.ResumeDownload,
+                    -> {
+                        requestNotificationPermission()
+                        viewModel.onAction(action)
+                    }
+
                     else -> {
                         viewModel.onAction(action)
                     }
                 }
             },
+            onOpenInternalMarkdown = onNavigateToMarkdownViewer,
             onTranslateLanguage = state.repository?.let { repo ->
                 { code ->
                     onNavigateToAbout(
@@ -465,14 +517,14 @@ fun DetailsRoot(
                 },
                 title = {
                     KomiText(
-                        text = stringResource(Res.string.details_unlink_external_app_dialog_title),
+          text = stringResource(DetailsRes.string.details_remove_from_library_dialog_title),
                         role = KomiTextRole.CardTitle,
                     )
                 },
                 text = {
                     KomiText(
                         text = stringResource(
-                            Res.string.details_unlink_external_app_dialog_body,
+                            Res.string.remove_from_library_message,
                             appName
                         ),
                         role = KomiTextRole.Body,
@@ -483,7 +535,7 @@ fun DetailsRoot(
                         onClick = {
                             viewModel.onAction(DetailsAction.OnConfirmUnlinkExternalApp)
                         },
-                        label = stringResource(Res.string.details_unlink_external_app_dialog_confirm),
+          label = stringResource(DetailsRes.string.details_remove_from_library_dialog_confirm),
                         variant = KomiButtonVariant.Text,
                         size = KomiButtonSize.Sm,
                     )
@@ -551,6 +603,7 @@ fun DetailsRoot(
     }
 }
 
+@Suppress("CyclomaticComplexMethod")
 @Composable
 fun DetailsScreen(
     state: DetailsState,
@@ -561,6 +614,9 @@ fun DetailsScreen(
     onOpenIssues: (() -> Unit)? = null,
     onOpenSecurity: (() -> Unit)? = null,
     onOpenReviews: ((composerRating: Int?) -> Unit)? = null,
+    onNavigateToAuthentication: (() -> Unit)? = null,
+    onOpenRoutingSettings: (() -> Unit)? = null,
+    onOpenInternalMarkdown: ((String) -> Unit)? = null,
 ) {
     KomiScaffold(
         topBar = {
@@ -576,19 +632,25 @@ fun DetailsScreen(
         },
         toastState = toastState
     ) { innerPadding ->
-        if (state.isLoading) {
+        if (state.repository == null && state.accessNotice != null) {
             Box(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().padding(innerPadding).padding(24.dp),
                 contentAlignment = Alignment.Center,
             ) {
-                KomiLoadingIndicator()
+                GatewayAccessNoticeBanner(
+                    notice = state.accessNotice.toUi(),
+                    onSignInClick = onNavigateToAuthentication,
+                    onRetryClick = { onAction(DetailsAction.Retry) },
+                    onOpenRoutingSettingsClick = onOpenRoutingSettings,
+                    modifier = Modifier.widthIn(max = 480.dp),
+                )
             }
 
             return@KomiScaffold
         }
 
         if (state.errorMessage != null) {
-            ErrorState(state.errorMessage, onAction)
+            ErrorState(state.errorKind, state.errorMessage, onAction)
 
             return@KomiScaffold
         }
@@ -600,18 +662,26 @@ fun DetailsScreen(
         val isScrollbarEnabled = LocalScrollbarEnabled.current
         val contentWidthDp = contentWidthCap()
         val pullEnabled = remember { isPullToRefreshSupported() }
+        val isDark = LocalPersonality.current.colors.isDark
+        var readmeBlocks by remember(state.readmeMarkdown, isDark) {
+            mutableStateOf<ImmutableList<MarkdownRenderBlock>?>(null)
+        }
+        LaunchedEffect(state.readmeMarkdown, isDark) {
+            val raw = state.readmeMarkdown
+            readmeBlocks =
+                if (raw.isNullOrBlank()) {
+                    null
+                } else {
+                    withContext(Dispatchers.Default) {
+                        val themed = applyThemeAwareImages(raw, isDark = isDark)
+                        splitMarkdownIntoRenderBlocks(themed)
+                    }
+                }
+        }
 
-        val isDesktop = remember { isDesktop() }
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .scrollable(
-                    state = listState,
-                    orientation = Orientation.Vertical,
-
-                    reverseDirection = true,
-                    enabled = isDesktop,
-                )
                 .onSizeChanged { size ->
 
                     val newHeight = with(density) { size.height.toDp() }
@@ -619,6 +689,21 @@ fun DetailsScreen(
                 },
             contentAlignment = Alignment.Center,
         ) {
+            // The wheel over the empty side margins. It sits behind the list and not around it, so
+            // the list never gets a second handler for its own wheel input.
+            if (isDesktop()) {
+                Box(
+                    modifier =
+                        Modifier
+                            .matchParentSize()
+                            .scrollable(
+                                state = listState,
+                                orientation = Orientation.Vertical,
+                                reverseDirection = true,
+                            ),
+                )
+            }
+
             ScrollbarContainer(
                 listState = listState,
                 enabled = isScrollbarEnabled,
@@ -635,10 +720,7 @@ fun DetailsScreen(
                         .fillMaxWidth()
                         .arrowKeyScroll(listState, autoFocus = true)
                         .onPreviewKeyEvent { event ->
-                            if (event.type == KeyEventType.KeyDown &&
-                                (event.isMetaPressed || event.isCtrlPressed) &&
-                                event.key == Key.R
-                            ) {
+                            if (event.isRefreshShortcut()) {
                                 onAction(DetailsAction.Refresh)
                                 true
                             } else {
@@ -657,59 +739,83 @@ fun DetailsScreen(
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(24.dp),
                     ) {
-                        header(
-                            state = state,
-                            onAction = onAction,
-                        )
+                        if (state.repository == null) {
+                            detailsSkeleton()
+                        } else {
+                            state.accessNotice?.let { notice ->
+                                item(key = "gateway_access_notice") {
+                                    GatewayAccessNoticeBanner(
+                                        notice = notice.toUi(),
+                                        onSignInClick = onNavigateToAuthentication,
+                                        onRetryClick = { onAction(DetailsAction.Refresh) },
+                                        onOpenRoutingSettingsClick = onOpenRoutingSettings,
+                                    )
+                                }
+                            }
 
-                        state.stats?.let { stats ->
-                            stats(
-                                repoStats = stats,
-                                onOpenIssues = onOpenIssues,
-                                onOpenSecurity = onOpenSecurity,
+                            header(
+                                state = state,
+                                onAction = onAction,
                             )
-                        }
 
-                        releaseChannel(
-                            state = state,
-                            onAction = onAction,
-                        )
-
-                        state.selectedRelease?.let { release ->
-                            whatsNew(
-                                release = release,
-                                isExpanded = state.isWhatsNewExpanded,
-                                onToggleExpanded = { onAction(DetailsAction.ToggleWhatsNewExpanded) },
-                                collapsedHeight = collapsedSectionHeight,
-                                measuredHeightPx = state.whatsNewMeasuredHeightPx,
-                                onMeasured = { onAction(DetailsAction.OnWhatsNewMeasured(it)) },
-                                onReadMore = onReadMoreWhatsNew,
-                            )
-                        }
-
-                        if (onOpenReviews != null) {
-                            state.reviewSummary?.let { summary ->
-                                reviews(
-                                    summary = summary,
-                                    topReviews = state.topReviews,
-                                    canWrite = !state.isCurrentUserOwner,
-                                    onRate = { rating -> onOpenReviews(rating) },
-                                    onSeeAll = { onOpenReviews(null) },
+                            if (state.sectionsLoad.showsCard) {
+                                deferredSections(
+                                    load = state.sectionsLoad,
+                                    onLoad = { onAction(DetailsAction.LoadDeferredSections) },
                                 )
                             }
-                        }
 
-                        state.readmeMarkdown?.let {
-                            about(
-                                readmeMarkdown = state.readmeMarkdown,
-                                readmeLanguage = state.readmeLanguage,
-                                onTranslateLanguage = onTranslateLanguage,
+                            state.stats?.let { stats ->
+                                stats(
+                                    repoStats = stats,
+                                    onOpenIssues = onOpenIssues,
+                                    onOpenSecurity = onOpenSecurity,
+                                )
+                            }
+
+                            releaseChannel(
+                                state = state,
+                                onAction = onAction,
                             )
-                        }
 
+                            state.selectedRelease?.let { release ->
+                                whatsNew(
+                                    release = release,
+                                    isExpanded = state.isWhatsNewExpanded,
+                                    onToggleExpanded = { onAction(DetailsAction.ToggleWhatsNewExpanded) },
+                                    collapsedHeight = collapsedSectionHeight,
+                                    measuredHeightPx = state.whatsNewMeasuredHeightPx,
+                                    onMeasured = { onAction(DetailsAction.OnWhatsNewMeasured(it)) },
+                                    onReadMore = onReadMoreWhatsNew,
+                                )
+                            }
 
-                        if (state.installLogs.isNotEmpty()) {
-                            logs(state)
+                            if (onOpenReviews != null) {
+                                state.reviewSummary?.let { summary ->
+                                    reviews(
+                                        summary = summary,
+                                        topReviews = state.topReviews,
+                                        canWrite = !state.isCurrentUserOwner,
+                                        onRate = { rating -> onOpenReviews(rating) },
+                                        onSeeAll = { onOpenReviews(null) },
+                                    )
+                                }
+                            }
+
+                            state.readmeMarkdown?.let { rawReadme ->
+                                about(
+                                    readmeBlocks = readmeBlocks,
+                                    readmeLanguage = state.readmeLanguage,
+                                    readmeKey = rawReadme,
+                                    targetLanguageCode = state.readmeTranslationTarget,
+                                    onTranslateLanguage = onTranslateLanguage,
+                                    onOpenInternalMarkdown = onOpenInternalMarkdown,
+                                )
+                            }
+
+                            if (state.installLogs.isNotEmpty()) {
+                                logs(state)
+                            }
                         }
                     }
                 }
@@ -717,6 +823,9 @@ fun DetailsScreen(
         }
     }
 }
+
+private fun KeyEvent.isRefreshShortcut(): Boolean =
+    type == KeyEventType.KeyDown && (isMetaPressed || isCtrlPressed) && key == Key.R
 
 @Composable
 private fun PullToRefreshHost(
@@ -738,7 +847,6 @@ private fun PullToRefreshHost(
     }
 }
 
-@OptIn(ExperimentalTime::class)
 @Composable
 private fun DetailsActions(
     state: DetailsState,
@@ -762,6 +870,23 @@ private fun DetailsActions(
     val cooldownActive = cooldownSeconds > 0
     val refreshDisabled = cooldownActive || state.isRefreshing
 
+    val refreshLabel =
+        if (cooldownActive) {
+            stringResource(Res.string.details_refresh_cooldown, cooldownSeconds)
+        } else {
+            stringResource(Res.string.details_refresh)
+        }
+    val items = buildDetailsActionItems(state, onAction, refreshLabel, refreshDisabled)
+    KomiActionRow(items = items, maxVisible = 1)
+}
+
+@Composable
+private fun buildDetailsActionItems(
+    state: DetailsState,
+    onAction: (DetailsAction) -> Unit,
+    refreshLabel: String,
+    refreshDisabled: Boolean,
+): ImmutableList<KomiActionRowItem> {
     val openLabel = stringResource(Res.string.open_repository)
     val starLabel = stringResource(
         if (state.isStarred) Res.string.repository_starred else Res.string.repository_not_starred,
@@ -770,38 +895,29 @@ private fun DetailsActions(
         if (state.isFavourite) Res.string.remove_from_favourites else Res.string.add_to_favourites,
     )
     val shareLabel = stringResource(Res.string.share_repository)
-    val refreshLabel = if (cooldownActive) {
-        stringResource(Res.string.details_refresh_cooldown, cooldownSeconds)
-    } else {
-        stringResource(Res.string.details_refresh)
-    }
-
-    val items = buildList {
+    val installedApp = state.installedApp
+    return buildList {
         add(
             KomiActionRowItem(
                 icon = Icons.Rounded.OpenInBrowser,
                 title = openLabel,
-                onClick = {
-                    onAction(DetailsAction.OpenRepoInBrowser)
-                },
+                onClick = { onAction(DetailsAction.OpenRepoInBrowser) },
             ),
         )
-        add(
-            KomiActionRowItem(
-                icon = if (state.isStarred) Icons.Rounded.Star else Icons.Rounded.StarBorder,
-                title = starLabel,
-                onClick = {
-                    onAction(DetailsAction.OnToggleStar)
-                },
-            ),
-        )
+        if (state.repository?.supportsGitHubStars == true) {
+            add(
+                KomiActionRowItem(
+                    icon = if (state.isStarred) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                    title = starLabel,
+                    onClick = { onAction(DetailsAction.OnToggleStar) },
+                ),
+            )
+        }
         add(
             KomiActionRowItem(
                 icon = if (state.isFavourite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
                 title = favouriteLabel,
-                onClick = {
-                    onAction(DetailsAction.OnToggleFavorite)
-                },
+                onClick = { onAction(DetailsAction.OnToggleFavorite) },
             ),
         )
         if (state.repository?.htmlUrl != null) {
@@ -809,9 +925,7 @@ private fun DetailsActions(
                 KomiActionRowItem(
                     icon = Icons.Rounded.Share,
                     title = shareLabel,
-                    onClick = {
-                        onAction(DetailsAction.OnShareClick)
-                    },
+                    onClick = { onAction(DetailsAction.OnShareClick) },
                 ),
             )
         }
@@ -819,27 +933,53 @@ private fun DetailsActions(
             KomiActionRowItem(
                 icon = Icons.Rounded.Refresh,
                 title = refreshLabel,
-                onClick = {
-                    onAction(DetailsAction.Refresh)
-                },
+                onClick = { onAction(DetailsAction.Refresh) },
                 enabled = !refreshDisabled,
             ),
         )
-        if (state.installedApp?.installSource == InstallSource.MANUAL) {
+        if (installedApp != null && installedApp.isReallyInstalled()) {
+            addAll(buildInstalledAppActionItems(installedApp, onAction))
+        }
+    }.toImmutableList()
+}
+
+@Composable
+private fun buildInstalledAppActionItems(
+    installedApp: zed.rainxch.core.domain.model.installation.InstalledApp,
+    onAction: (DetailsAction) -> Unit,
+): List<KomiActionRowItem> =
+    buildList {
+        val preReleaseLabel = stringResource(Res.string.pre_release_badge)
+        val preReleaseOnLabel = stringResource(Res.string.apps_menu_item_active, preReleaseLabel)
+        add(
+            KomiActionRowItem(
+                icon = Icons.Default.Science,
+                title = if (installedApp.includePreReleases) preReleaseOnLabel else preReleaseLabel,
+                onClick = { onAction(DetailsAction.ToggleIncludeBetas) },
+            ),
+        )
+        val isRollingSlot =
+            VersionCoordinate.classify(installedApp.installedVersion).isMutableRollingSlot ||
+                installedApp.latestVersion?.let { VersionCoordinate.classify(it).isMutableRollingSlot } == true
+        if (!isRollingSlot) {
+            val detectLabel = stringResource(Res.string.apps_detect_rebuilds_in_release)
+            val detectOnLabel = stringResource(Res.string.apps_menu_item_active, detectLabel)
             add(
                 KomiActionRowItem(
-                    icon = Icons.Rounded.LinkOff,
-                    title = stringResource(Res.string.details_unlink_external_app_menu),
-                    onClick = {
-                        onAction(DetailsAction.OnUnlinkExternalApp)
-                    },
+                    icon = Icons.Rounded.Refresh,
+                    title = if (installedApp.detectAssetRebuildsInRelease) detectOnLabel else detectLabel,
+                    onClick = { onAction(DetailsAction.ToggleDetectAssetRebuilds) },
                 ),
             )
         }
-    }.toImmutableList()
-
-    KomiActionRow(items = items, maxVisible = 1)
-}
+        add(
+            KomiActionRowItem(
+                icon = Icons.Rounded.LinkOff,
+                title = stringResource(DetailsRes.string.details_remove_from_library_menu),
+                onClick = { onAction(DetailsAction.OnUnlinkExternalApp) },
+            ),
+        )
+    }
 
 @Preview
 @Composable

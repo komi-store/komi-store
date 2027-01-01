@@ -1,5 +1,3 @@
-@file:OptIn(ExperimentalTime::class)
-
 package zed.rainxch.apps.presentation
 
 import androidx.compose.foundation.layout.Arrangement
@@ -24,7 +22,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -33,9 +30,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import zed.rainxch.apps.presentation.components.AdvancedAppSettingsBottomSheet
@@ -44,6 +41,7 @@ import zed.rainxch.apps.presentation.components.AppsTopbar
 import zed.rainxch.apps.presentation.components.ImportSummarySheet
 import zed.rainxch.apps.presentation.components.LinkAppBottomSheet
 import zed.rainxch.apps.presentation.components.PendingDiscardSheet
+import zed.rainxch.apps.presentation.components.PendingRemoveFromLibrarySheet
 import zed.rainxch.apps.presentation.components.PendingUninstallSheet
 import zed.rainxch.apps.presentation.components.UpdatesBanner
 import zed.rainxch.apps.presentation.components.VariantPickerDialog
@@ -69,6 +67,7 @@ import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.locals.LocalScrollbarEnabled
 import zed.rainxch.core.presentation.personality.utils.PersonalityPreview
 import zed.rainxch.core.presentation.utils.ObserveAsEvents
+import zed.rainxch.core.presentation.utils.rememberNotificationPermissionRequester
 import zed.rainxch.core.presentation.utils.arrowKeyScroll
 import zed.rainxch.core.presentation.utils.formatLastChecked
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -83,11 +82,11 @@ import zed.rainxch.githubstore.core.presentation.res.confirm_discard_pending_tit
 import zed.rainxch.githubstore.core.presentation.res.confirm_uninstall_message
 import zed.rainxch.githubstore.core.presentation.res.confirm_uninstall_title
 import zed.rainxch.githubstore.core.presentation.res.discard_pending_install
+import zed.rainxch.githubstore.core.presentation.res.external_import_undo_action
 import zed.rainxch.githubstore.core.presentation.res.last_checked
 import zed.rainxch.githubstore.core.presentation.res.no_apps_found
 import zed.rainxch.githubstore.core.presentation.res.search_your_apps
 import zed.rainxch.githubstore.core.presentation.res.uninstall
-import kotlin.time.ExperimentalTime
 import zed.rainxch.core.presentation.layout.withoutBottom
 import zed.rainxch.apps.presentation.components.LibraryAppRow
 import zed.rainxch.apps.presentation.components.LibraryDownloadRow
@@ -105,17 +104,10 @@ fun AppsRoot(
 ) {
     val toastState = rememberKomiToastState()
     val coroutineScope = rememberCoroutineScope()
+    val requestNotificationPermission = rememberNotificationPermissionRequester()
 
-    val lifecycleOwner = LocalLifecycleOwner.current
-    DisposableEffect(lifecycleOwner) {
-        val observer =
-            LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) {
-                    viewModel.onAction(AppsAction.OnLifecycleResume)
-                }
-            }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+        viewModel.onAction(AppsAction.OnLifecycleResume)
     }
 
     ObserveAsEvents(viewModel.events) { event ->
@@ -136,6 +128,16 @@ fun AppsRoot(
                 }
             }
 
+            is AppsEvent.ShowRemovedFromLibrary -> {
+                coroutineScope.launch {
+                    toastState.success(
+                        message = event.message,
+                        actionLabel = getString(Res.string.external_import_undo_action),
+                        onAction = { viewModel.onAction(AppsAction.OnUndoRemoveFromLibrary(event.removed)) },
+                    )
+                }
+            }
+
             AppsEvent.NavigateToExternalImport -> {
                 onNavigateToExternalImport()
             }
@@ -152,6 +154,15 @@ fun AppsRoot(
 
                 AppsAction.OnAddFromStarredClick -> {
                     onNavigateToStarredPicker()
+                }
+
+                is AppsAction.OnUpdateApp,
+                AppsAction.OnUpdateAll,
+                is AppsAction.OnResumeInProgressDownload,
+                is AppsAction.OnRetryInProgressDownload,
+                -> {
+                    requestNotificationPermission()
+                    viewModel.onAction(action)
                 }
 
                 else -> {
@@ -205,6 +216,13 @@ fun AppsRoot(
         PendingDiscardSheet(
             app = app,
             onAction = viewModel::onAction
+        )
+    }
+
+    state.appPendingRemoveFromLibrary?.let { app ->
+        PendingRemoveFromLibrarySheet(
+            app = app,
+            onAction = viewModel::onAction,
         )
     }
 }

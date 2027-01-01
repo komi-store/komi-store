@@ -1,0 +1,27 @@
+<resources>
+    <string name="tweaks_download_directory_title">डाउनलोड फ़ोल्डर</string>
+    <string name="tweaks_download_directory_effective">मौजूदा: %1$s</string>
+    <string name="tweaks_download_directory_configured">कस्टम सेटिंग: %1$s</string>
+    <string name="tweaks_download_directory_default">डिफ़ॉल्ट फ़ोल्डर इस्तेमाल हो रहा है</string>
+    <string name="tweaks_download_directory_custom">आपका चुना हुआ फ़ोल्डर इस्तेमाल हो रहा है</string>
+    <string name="tweaks_download_directory_internal_fallback">संगतता के लिए आंतरिक फ़ोल्डर इस्तेमाल हो रहा है</string>
+    <string name="tweaks_download_directory_fallback_reason">डिफ़ॉल्ट फ़ोल्डर पर वापस आ गए। कारण: %1$s</string>
+    <string name="tweaks_download_directory_choose">फ़ोल्डर चुनें</string>
+    <string name="tweaks_download_directory_reset">डिफ़ॉल्ट पर लौटें</string>
+    <string name="tweaks_download_directory_exit_fallback">आंतरिक फ़ोल्डर का इस्तेमाल बंद करें</string>
+    <string name="tweaks_download_directory_invalid">इस फ़ोल्डर में डाउनलोड नहीं रखे जा सकते। इसी डिवाइस का ऐसा फ़ोल्डर चुनें जिसमें फ़ाइलें सहेजी जा सकें।</string>
+    <string name="tweaks_download_directory_not_writable">यह फ़ोल्डर मौजूद नहीं है या इसमें फ़ाइलें सहेजी नहीं जा सकतीं।</string>
+    <string name="tweaks_download_directory_save_failed">डाउनलोड फ़ोल्डर सहेजा नहीं जा सका। पुनः प्रयास करें।</string>
+    <string name="tweaks_archive_destination_title">डाउनलोड फ़ोल्डर में कॉपी करें</string>
+    <string name="tweaks_archive_destination_body">फ़ोल्डर चुनें, फिर “अभी कॉपी करें” पर टैप करें।</string>
+    <string name="tweaks_archive_destination_none">कोई फ़ोल्डर नहीं चुना गया</string>
+    <string name="tweaks_archive_destination_selected">फ़ोल्डर: %1$s</string>
+    <string name="tweaks_archive_destination_choose">फ़ोल्डर चुनें</string>
+    <string name="tweaks_archive_destination_clear">चयन हटाएँ</string>
+    <string name="tweaks_archive_destination_export">अभी कॉपी करें</string>
+    <string name="tweaks_archive_destination_exporting">कॉपी हो रहा है…</string>
+    <string name="tweaks_archive_destination_invalid">इस फ़ोल्डर का उपयोग नहीं किया जा सकता। कोई दूसरा चुनें।</string>
+    <string name="tweaks_archive_destination_export_done">%1$d डाउनलोड कॉपी किए गए।</string>
+    <string name="tweaks_archive_destination_export_failed">डाउनलोड कॉपी नहीं हो सके। पुनः प्रयास करें।</string>
+    <string name="tweaks_archive_destination_no_downloads">कॉपी करने के लिए कोई पूरा हुआ डाउनलोड नहीं है।</string>
+</resources>

@@ -13,8 +13,10 @@ object AppLanguages {
             AppLanguage("ja", "日本語"),
             AppLanguage("ko", "한국어"),
             AppLanguage("pl", "Polski"),
+            AppLanguage("pt-BR", "Português (Brasil)"),
             AppLanguage("ru", "Русский"),
             AppLanguage("tr", "Türkçe"),
+            AppLanguage("vi", "Tiếng Việt"),
             AppLanguage("zh-CN", "简体中文"),
             AppLanguage("zh-TW", "繁體中文"),
         )

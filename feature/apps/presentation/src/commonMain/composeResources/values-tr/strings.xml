@@ -1,0 +1,11 @@
+<resources>
+    <string name="apps_remove_from_library_menu">Kütüphaneden kaldır / Takibi bırak</string>
+    <string name="apps_remove_from_library_dialog_title">Kütüphaneden kaldırılsın mı?</string>
+    <string name="apps_remove_from_library_dialog_confirm">Kütüphaneden kaldır</string>
+    <string name="apps_remove_from_library_failure">%1$s kütüphaneden kaldırılamadı. Tekrar deneyin.</string>
+    <string name="link_smart_search_waiting_for_network">Ağ bağlantısı bekleniyor. Taramanız korunuyor. Yeniden çevrimiçi olduğunuzda tekrar deneyin.</string>
+    <string name="external_import_waiting_for_network_title">Ağ bağlantısı bekleniyor</string>
+    <string name="external_import_waiting_for_network_body">Taranan uygulamalar ve tamamlanan eşleşmeler korunuyor. Bağlantı geri geldiğinde işlem otomatik olarak devam eder, isterseniz şimdi de tekrar deneyebilirsiniz.</string>
+    <string name="external_import_waiting_for_network_retry">Şimdi tekrar dene</string>
+    <string name="starred_picker_load_more">Daha fazla göster</string>
+</resources>
