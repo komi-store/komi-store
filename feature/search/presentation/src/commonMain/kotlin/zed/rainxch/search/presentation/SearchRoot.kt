@@ -1,7 +1,7 @@
 package zed.rainxch.search.presentation
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.material.icons.rounded.FilterList
+import zed.rainxch.core.presentation.icons.rounded.FilterList
 import zed.rainxch.core.presentation.components.buttons.KomiIconButton
 import zed.rainxch.core.presentation.components.badge.KomiBadgedBox
 import zed.rainxch.core.presentation.components.badge.KomiBadgeTone
@@ -37,15 +37,16 @@ import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridS
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.automirrored.filled.Sort
+import zed.rainxch.core.presentation.icons.automirrored.filled.OpenInNew
+import zed.rainxch.core.presentation.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.Link
+import zed.rainxch.core.presentation.icons.filled.Link
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.TravelExplore
+import zed.rainxch.core.presentation.icons.outlined.TravelExplore
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -58,6 +59,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -69,12 +74,17 @@ import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.viewmodel.koinViewModel
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.system.Platform
+import zed.rainxch.core.presentation.components.GatewayAccessNoticeBanner
+import zed.rainxch.core.presentation.model.toUi
+import zed.rainxch.core.presentation.components.ObserveLazyLoadMore
 import zed.rainxch.core.presentation.components.ScrollbarContainer
 import zed.rainxch.core.presentation.components.buttons.KomiButton
 import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.buttons.KomiIconButtonSize
 import zed.rainxch.core.presentation.components.buttons.KomiFab
 import zed.rainxch.core.presentation.components.cards.DiscoveryRepoCard
+import zed.rainxch.core.presentation.components.discovery.DiscoveryLoadMoreError
+import zed.rainxch.core.presentation.components.gatewayAccessNoticeMessage
 import zed.rainxch.core.presentation.components.icon.KomiIcon
 import zed.rainxch.core.presentation.components.bars.KomiTopBar
 import zed.rainxch.core.presentation.components.inputs.KomiTextField
@@ -106,13 +116,13 @@ import zed.rainxch.githubstore.core.presentation.res.no_repositories_found
 import zed.rainxch.githubstore.core.presentation.res.open_github_link
 import zed.rainxch.githubstore.core.presentation.res.open_in_app
 import zed.rainxch.githubstore.core.presentation.res.results_found
-import zed.rainxch.githubstore.core.presentation.res.retry
 import zed.rainxch.githubstore.core.presentation.res.search_clear_filter_cd
 import zed.rainxch.githubstore.core.presentation.res.search_filters_button
 import zed.rainxch.githubstore.core.presentation.res.search_repositories_hint
 import zed.rainxch.githubstore.core.presentation.res.search_results_hidden_by_seen_filter
 import zed.rainxch.githubstore.core.presentation.res.searching_for_unseen_repos
 import zed.rainxch.githubstore.core.presentation.res.show_all_results
+import zed.rainxch.core.presentation.locals.LocalSceneTicket
 import zed.rainxch.search.presentation.components.LanguageFilterBottomSheet
 import zed.rainxch.search.presentation.components.SearchFiltersSheet
 import zed.rainxch.search.presentation.components.SearchHistorySection
@@ -132,11 +142,18 @@ fun SearchRoot(
     onNavigateToDetails: (repoId: Long, owner: String, repo: String, sourceHost: String?) -> Unit,
     onNavigateToDetailsFromLink: (owner: String, repo: String) -> Unit,
     onNavigateToDeveloperProfile: (username: String) -> Unit,
+    onNavigateToAuthentication: (() -> Unit)? = null,
+    onOpenRoutingSettings: (() -> Unit)? = null,
     viewModel: SearchViewModel = koinViewModel(),
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     val toastState = rememberKomiToastState()
+
+    DisposableEffect(viewModel) {
+        viewModel.onSceneVisible()
+        onDispose { viewModel.onSceneInvisible() }
+    }
 
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
@@ -152,34 +169,38 @@ fun SearchRoot(
         }
     }
 
-    SearchScreen(
-        state = state,
-        toastState = toastState,
-        onAction = { action ->
-            when (action) {
-                is SearchAction.OnRepositoryClick -> {
-                    onNavigateToDetails(
-                        action.repository.id,
-                        action.repository.owner.login,
-                        action.repository.name,
-                        action.repository.sourceHost,
-                    )
-                }
+    CompositionLocalProvider(LocalSceneTicket provides viewModel.sceneTicket) {
+        SearchScreen(
+            state = state,
+            toastState = toastState,
+            onNavigateToAuthentication = onNavigateToAuthentication,
+            onOpenRoutingSettings = onOpenRoutingSettings,
+            onAction = { action ->
+                when (action) {
+                    is SearchAction.OnRepositoryClick -> {
+                        onNavigateToDetails(
+                            action.repository.id,
+                            action.repository.owner.login,
+                            action.repository.name,
+                            action.repository.sourceHost,
+                        )
+                    }
 
-                SearchAction.OnNavigateBackClick -> {
-                    onNavigateBack()
-                }
+                    SearchAction.OnNavigateBackClick -> {
+                        onNavigateBack()
+                    }
 
-                is SearchAction.OnRepositoryDeveloperClick -> {
-                    onNavigateToDeveloperProfile(action.username)
-                }
+                    is SearchAction.OnRepositoryDeveloperClick -> {
+                        onNavigateToDeveloperProfile(action.username)
+                    }
 
-                else -> {
-                    viewModel.onAction(action)
+                    else -> {
+                        viewModel.onAction(action)
+                    }
                 }
-            }
-        },
-    )
+            },
+        )
+    }
 
     if (state.isFiltersSheetVisible) {
         SearchFiltersSheet(
@@ -238,92 +259,45 @@ fun SearchRoot(
     }
 }
 
+@Suppress("CyclomaticComplexMethod")
 @Composable
 fun SearchScreen(
     state: SearchState,
     toastState: KomiToastState,
     onAction: (SearchAction) -> Unit,
+    onNavigateToAuthentication: (() -> Unit)? = null,
+    onOpenRoutingSettings: (() -> Unit)? = null,
 ) {
     val colors = LocalPersonality.current.colors
     val focusRequester = remember { FocusRequester() }
     val listState = rememberLazyStaggeredGridState()
 
-    val currentState by rememberUpdatedState(state)
-
-    val shouldLoadMore by remember {
-        derivedStateOf {
-            val layoutInfo = listState.layoutInfo
-            val totalItems = layoutInfo.totalItemsCount
-            val visibleItems = layoutInfo.visibleItemsInfo
-
-            if (totalItems == 0 ||
-                currentState.isLoadingMore ||
-                currentState.isLoading ||
-                !currentState.hasMorePages
-            ) {
-                return@derivedStateOf false
-            }
-
-            val lastVisibleItem = visibleItems.maxByOrNull { it.index } ?: return@derivedStateOf false
-            val viewportEndOffset = layoutInfo.viewportEndOffset
-
-            val hasEmptySpaceAtBottom =
-                lastVisibleItem.index == totalItems - 1 &&
-                        lastVisibleItem.offset.y + lastVisibleItem.size.height < viewportEndOffset
-
-            val threshold = (totalItems * 0.8f).toInt()
-            val isNearEnd = lastVisibleItem.index >= threshold
-
-            isNearEnd || hasEmptySpaceAtBottom
-        }
-    }
-
     val currentOnAction by rememberUpdatedState(onAction)
 
-    LaunchedEffect(shouldLoadMore) {
-        if (shouldLoadMore) {
-            currentOnAction(SearchAction.LoadMore)
-        }
-    }
+    // While this is set the list waits for Retry. After the last page a notice can only come from Explore, not from a failed page.
+    val loadError =
+        state.errorMessage
+            ?: state.accessNotice?.takeIf { state.hasMorePages }?.let { gatewayAccessNoticeMessage(it.toUi()) }
+    val isIdle = !state.isLoading && !state.isLoadingMore
+    val canLoadMore = state.hasMorePages && isIdle && loadError == null
+
+    ObserveLazyLoadMore(
+        listState = listState,
+        enabled = canLoadMore,
+        onLoadMore = { currentOnAction(SearchAction.LoadMore) },
+        useFractionThreshold = true,
+        refreshKey = state.repositories.size,
+    )
 
     LaunchedEffect(
         state.repositories.size,
         state.visibleRepos.size,
         state.isHideSeenEnabled,
-        state.hasMorePages,
-        state.isLoadingMore,
-        state.isLoading,
+        canLoadMore,
     ) {
-        if (state.repositories.isNotEmpty() &&
-            state.visibleRepos.isEmpty() &&
-            state.isHideSeenEnabled &&
-            state.hasMorePages &&
-            !state.isLoadingMore &&
-            !state.isLoading
-        ) {
+        val areAllSeen = state.repositories.isNotEmpty() && state.visibleRepos.isEmpty() && state.isHideSeenEnabled
+        if (areAllSeen && canLoadMore) {
             currentOnAction(SearchAction.LoadMore)
-        }
-    }
-
-    LaunchedEffect(listState.layoutInfo.totalItemsCount, listState.layoutInfo.viewportEndOffset) {
-        val layoutInfo = listState.layoutInfo
-        val visibleItems = layoutInfo.visibleItemsInfo
-        val lastVisible = visibleItems.maxByOrNull { it.index }
-
-        if (lastVisible != null &&
-            layoutInfo.totalItemsCount > 0 &&
-            !state.isLoadingMore &&
-            !state.isLoading &&
-            state.hasMorePages
-        ) {
-            val hasEmptySpace =
-                lastVisible.index == layoutInfo.totalItemsCount - 1 &&
-                        lastVisible.offset.y + lastVisible.size.height < layoutInfo.viewportEndOffset
-
-            if (hasEmptySpace) {
-                delay(100.milliseconds)
-                currentOnAction(SearchAction.LoadMore)
-            }
         }
     }
 
@@ -403,6 +377,16 @@ fun SearchScreen(
                     onAction = onAction
                 )
 
+                state.accessNotice?.let { notice ->
+                    Spacer(Modifier.height(6.dp))
+                    GatewayAccessNoticeBanner(
+                        notice = notice.toUi(),
+                        onSignInClick = onNavigateToAuthentication,
+                        onRetryClick = { onAction(SearchAction.Retry) },
+                        onOpenRoutingSettingsClick = onOpenRoutingSettings,
+                    )
+                }
+
                 Spacer(Modifier.height(6.dp))
 
                 if (state.totalCount != null) {
@@ -439,7 +423,7 @@ fun SearchScreen(
                 }
 
                 Box(Modifier.fillMaxSize()) {
-                    if (state.isLoading && state.repositories.isEmpty()) {
+                    if (!isIdle && state.repositories.isEmpty()) {
                         Box(
                             modifier = Modifier.fillMaxSize().imePadding(),
                             contentAlignment = Alignment.Center,
@@ -448,36 +432,29 @@ fun SearchScreen(
                         }
                     }
 
-                    if (state.errorMessage != null && state.repositories.isEmpty()) {
+                    if (loadError != null && isIdle && state.visibleRepos.isEmpty()) {
                         Box(
                             modifier = Modifier.fillMaxSize().imePadding(),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                KomiText(
-                                    text = state.errorMessage,
-                                    role = KomiTextRole.Body,
-                                )
-
-                                Spacer(Modifier.height(8.dp))
-
-                                KomiButton(
-                                    label = stringResource(Res.string.retry),
-                                    onClick = {
-                                        onAction(SearchAction.Retry)
-                                    },
-                                )
-                            }
+                            DiscoveryLoadMoreError(
+                                message = loadError,
+                                onRetry = {
+                                    onAction(if (state.repositories.isEmpty()) SearchAction.Retry else SearchAction.LoadMore)
+                                },
+                            )
                         }
                     }
 
-                    if (!state.isLoading &&
-                        !state.isLoadingMore &&
-                        state.errorMessage == null &&
-                        state.repositories.isEmpty() &&
-                        state.query.isNotBlank() &&
-                        !state.hasMorePages
-                    ) {
+                    // One search checks a limited number of GitHub results, so it can end without a match while there are more.
+                    val hasMoreToCheck = state.hasMorePages && state.totalCount == 0
+                    val isNothingFound =
+                        isIdle &&
+                            loadError == null &&
+                            state.repositories.isEmpty() &&
+                            state.query.isNotBlank() &&
+                            (!state.hasMorePages || hasMoreToCheck)
+                    if (isNothingFound) {
                         Box(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center,
@@ -488,7 +465,15 @@ fun SearchScreen(
                                     role = KomiTextRole.Body,
                                 )
 
-                                if (state.passthroughAttempted != true) {
+                                if (hasMoreToCheck) {
+                                    Spacer(Modifier.height(8.dp))
+                                    KomiButton(
+                                        onClick = { onAction(SearchAction.LoadMore) },
+                                        label = stringResource(Res.string.fetch_more_from_github),
+                                        variant = KomiButtonVariant.Outline,
+                                        leadingIcon = Icons.Outlined.TravelExplore,
+                                    )
+                                } else if (state.passthroughAttempted != true) {
                                     Spacer(Modifier.height(8.dp))
                                     ExploreFromGithubButton(
                                         status = state.exploreStatus,
@@ -499,11 +484,13 @@ fun SearchScreen(
                         }
                     }
 
-                    if (state.repositories.isNotEmpty() &&
-                        state.visibleRepos.isEmpty() &&
-                        state.isHideSeenEnabled &&
-                        state.hasMorePages
-                    ) {
+                    val isSearchingForUnseen =
+                        state.repositories.isNotEmpty() &&
+                            state.visibleRepos.isEmpty() &&
+                            state.isHideSeenEnabled &&
+                            state.hasMorePages &&
+                            (loadError == null || !isIdle)
+                    if (isSearchingForUnseen) {
                         Box(
                             modifier = Modifier.fillMaxSize(),
                             contentAlignment = Alignment.Center,
@@ -632,6 +619,15 @@ fun SearchScreen(
                                                 modifier = Modifier.size(24.dp),
                                             )
                                         }
+                                    }
+                                }
+
+                                if (loadError != null && isIdle) {
+                                    item(span = StaggeredGridItemSpan.FullLine) {
+                                        DiscoveryLoadMoreError(
+                                            message = loadError,
+                                            onRetry = { onAction(SearchAction.LoadMore) },
+                                        )
                                     }
                                 }
 
@@ -861,6 +857,15 @@ private fun SearchTopbar(
                 onClear = { onAction(SearchAction.OnClearClick) },
                 keyboardType = KeyboardType.Text,
                 onCommit = { onAction(SearchAction.OnSearchImeClick) },
+                onPreviewKeyEvent = { event ->
+                    val isSubmitKey = event.key == Key.Enter || event.key == Key.NumPadEnter
+                    if (isSubmitKey && event.type == KeyEventType.KeyDown) {
+                        onAction(SearchAction.OnSearchImeClick)
+                        true
+                    } else {
+                        false
+                    }
+                },
                 modifier = Modifier
                     .fillMaxWidth()
                     .focusRequester(focusRequester),

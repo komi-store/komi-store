@@ -1,8 +1,10 @@
 package zed.rainxch.search.presentation
 
+import androidx.compose.runtime.Stable
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
 import zed.rainxch.core.presentation.model.DiscoveryRepositoryUi
 import zed.rainxch.search.presentation.model.ParsedGithubLink
 import zed.rainxch.search.presentation.model.ProgrammingLanguageUi
@@ -10,6 +12,7 @@ import zed.rainxch.search.presentation.model.SearchSourceUi
 import zed.rainxch.search.presentation.model.SortByUi
 import zed.rainxch.search.presentation.model.SortOrderUi
 
+@Stable
 data class SearchState(
     val query: String = "",
     val repositories: ImmutableList<DiscoveryRepositoryUi> = persistentListOf(),
@@ -24,6 +27,7 @@ data class SearchState(
     val hiddenRepoIds: Set<Long> = emptySet(),
     val isLoadingMore: Boolean = false,
     val errorMessage: String? = null,
+    val accessNotice: GatewayAccessNotice? = null,
     val hasMorePages: Boolean = true,
     val totalCount: Int? = null,
     val isLanguageSheetVisible: Boolean = false,

@@ -60,7 +60,7 @@ fun applyMacosWindowAppearance(
     val frame = window as? javax.swing.JFrame ?: return
     val key = "apple.awt.windowAppearance"
     val value = if (isDark) "NSAppearanceNameDarkAqua" else "NSAppearanceNameAqua"
-    runCatching { frame.rootPane.putClientProperty(key, value) }
+    val _ = runCatching { frame.rootPane.putClientProperty(key, value) }
 }
 
 fun applyWindowsImmersiveDarkMode(
@@ -80,12 +80,13 @@ fun applyWindowsImmersiveDarkMode(
         }.getOrElse { -1 }
 
     if (hr != S_OK) {
-        runCatching {
-            dwm.DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_PRE_20H1, flag, 4)
+        val _ =
+            runCatching {
+                dwm.DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE_PRE_20H1, flag, 4)
         }
     }
 
     val colorRef = IntByReference(if (isDark) DARK_TITLE_BAR_COLORREF else DWMWA_COLOR_DEFAULT)
-    runCatching { dwm.DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, colorRef, 4) }
-    runCatching { dwm.DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, colorRef, 4) }
+    val _ = runCatching { dwm.DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, colorRef, 4) }
+    val _ = runCatching { dwm.DwmSetWindowAttribute(hwnd, DWMWA_BORDER_COLOR, colorRef, 4) }
 }

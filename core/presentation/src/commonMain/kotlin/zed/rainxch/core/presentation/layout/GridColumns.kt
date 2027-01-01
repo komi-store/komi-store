@@ -3,7 +3,6 @@ package zed.rainxch.core.presentation.layout
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateStartPadding
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
@@ -43,19 +42,6 @@ object CardGridSpec {
 }
 
 @Stable
-data class WidthCappedGridCells(
-    val maxCardWidth: Dp,
-    val contentPaddingHorizontal: Dp = 0.dp,
-) : GridCells {
-    override fun Density.calculateCrossAxisCellSizes(
-        availableSize: Int,
-        spacing: Int,
-    ): List<Int> =
-        widthCappedCellWidths(this, availableSize, spacing, maxCardWidth, contentPaddingHorizontal)
-            .toList()
-}
-
-@Stable
 data class WidthCappedStaggeredCells(
     val maxCardWidth: Dp,
     val contentPaddingHorizontal: Dp = 0.dp,
@@ -64,17 +50,6 @@ data class WidthCappedStaggeredCells(
         availableSize: Int,
         spacing: Int,
     ): IntArray = widthCappedCellWidths(this, availableSize, spacing, maxCardWidth, contentPaddingHorizontal)
-}
-
-@Composable
-fun rememberWidthCappedGridCells(
-    contentPadding: PaddingValues = PaddingValues(0.dp),
-    maxCardWidth: Dp = CardGridSpec.InfoMaxCardWidth,
-): GridCells {
-    val horizontal = contentPadding.calculateStartPadding(LocalLayoutDirection.current)
-    return remember(maxCardWidth, horizontal) {
-        WidthCappedGridCells(maxCardWidth, horizontal)
-    }
 }
 
 @Composable

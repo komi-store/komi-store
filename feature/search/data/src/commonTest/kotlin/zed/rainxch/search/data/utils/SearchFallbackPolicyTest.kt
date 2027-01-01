@@ -22,16 +22,16 @@ class SearchFallbackPolicyTest {
 
         fun fetch(index: Int): PaginatedDiscoveryRepositories {
             requested += index
-            return (if (index == 7) match else emptyPage).copy(nextPageIndex = index + 1)
+            return (if (index == 8) match else emptyPage).copy(nextPageIndex = index + 1)
         }
 
         val first = firstInstallablePage(3, ::fetch)
-        assertEquals(listOf(3, 4, 5, 6), requested)
+        assertEquals(listOf(3, 4, 5, 6, 7), requested)
         assertTrue(first.hasMore)
-        assertEquals(7, first.nextPageIndex)
+        assertEquals(8, first.nextPageIndex)
         val second = firstInstallablePage(first.nextPageIndex, ::fetch)
         assertEquals(match.repos, second.repos)
-        assertEquals(listOf(3, 4, 5, 6, 7), requested)
+        assertEquals(listOf(3, 4, 5, 6, 7, 8), requested)
     }
 
     @Test

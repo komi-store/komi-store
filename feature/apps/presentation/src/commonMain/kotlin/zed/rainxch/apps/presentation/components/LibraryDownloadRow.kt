@@ -3,12 +3,12 @@ package zed.rainxch.apps.presentation.components
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.apps.presentation.isVersionDowngrade
+import zed.rainxch.core.domain.model.installation.ApkInstallDecision
 import zed.rainxch.core.domain.system.DownloadStage
 import zed.rainxch.core.domain.system.OrchestratedDownload
 import zed.rainxch.core.presentation.components.buttons.KomiButton
@@ -16,13 +16,17 @@ import zed.rainxch.core.presentation.components.buttons.KomiButtonSize
 import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.buttons.KomiIconButton
 import zed.rainxch.core.presentation.components.buttons.KomiIconButtonSize
+import zed.rainxch.core.presentation.icons.rounded.Pause
+import zed.rainxch.core.presentation.utils.downloadFailureResource
 import zed.rainxch.core.presentation.utils.formatFileSize
+import zed.rainxch.core.presentation.utils.messageResource
 import zed.rainxch.core.presentation.utils.rememberTapCooldown
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.apps_version_update
 import zed.rainxch.githubstore.core.presentation.res.delete_task
 import zed.rainxch.githubstore.core.presentation.res.dismiss
-import zed.rainxch.githubstore.core.presentation.res.download_failed
+import zed.rainxch.githubstore.core.presentation.res.download_file_replaced
+import zed.rainxch.githubstore.core.presentation.res.download_queued
 import zed.rainxch.githubstore.core.presentation.res.downloading
 import zed.rainxch.githubstore.core.presentation.res.error_with_message
 import zed.rainxch.githubstore.core.presentation.res.install
@@ -32,6 +36,9 @@ import zed.rainxch.githubstore.core.presentation.res.paused
 import zed.rainxch.githubstore.core.presentation.res.ready_to_install
 import zed.rainxch.githubstore.core.presentation.res.resume
 import zed.rainxch.githubstore.core.presentation.res.retry
+import zed.rainxch.githubstore.core.presentation.res.update_downgrade_blocked
+import zed.rainxch.githubstore.core.presentation.res.update_package_mismatch
+import zed.rainxch.githubstore.core.presentation.res.update_signing_key_mismatch
 
 // A download in the Library, whoever started it: the same row as a tracked app, with the
 // download's stage as its status, a progress bar, and the stage's actions.
@@ -80,8 +87,14 @@ fun LibraryDownloadRow(
 @Composable
 private fun OrchestratedDownload.status(installedVersion: String?): Pair<String, LibraryStatusTone> =
     when (stage) {
-        DownloadStage.Queued, DownloadStage.Downloading -> {
-            "${stringResource(Res.string.downloading)} · ${sizeLabel()}" to LibraryStatusTone.Plain
+        DownloadStage.Queued -> {
+            "${stringResource(Res.string.download_queued)} · ${sizeLabel()}" to LibraryStatusTone.Plain
+        }
+
+        DownloadStage.Downloading -> {
+            val status = "${stringResource(Res.string.downloading)} · ${sizeLabel()}"
+            val replaced = if (isFileReplaced) "\n${stringResource(Res.string.download_file_replaced)}" else ""
+            status + replaced to LibraryStatusTone.Plain
         }
 
         DownloadStage.Paused -> {
@@ -99,12 +112,36 @@ private fun OrchestratedDownload.status(installedVersion: String?): Pair<String,
         }
 
         DownloadStage.Failed -> {
-            val message = errorMessage ?: stringResource(Res.string.download_failed)
-            stringResource(Res.string.error_with_message, message) to LibraryStatusTone.Error
+            stringResource(Res.string.error_with_message, failureText()) to LibraryStatusTone.Error
         }
 
         DownloadStage.Completed, DownloadStage.Cancelled -> {
             versionText(installedVersion) to LibraryStatusTone.Plain
+        }
+    }
+
+@Composable
+private fun OrchestratedDownload.failureText(): String =
+    when (val conflict = gateConflict) {
+        is ApkInstallDecision.PackageMismatch -> {
+            stringResource(
+                Res.string.update_package_mismatch,
+                conflict.actualPackageName,
+                conflict.expectedPackageName,
+            )
+        }
+
+        is ApkInstallDecision.SignerConflict -> {
+            stringResource(Res.string.update_signing_key_mismatch)
+        }
+
+        is ApkInstallDecision.VersionCodeDowngrade -> {
+            stringResource(Res.string.update_downgrade_blocked)
+        }
+
+        ApkInstallDecision.Proceed, null -> {
+            installFailureReason?.let { stringResource(it.messageResource) }
+                ?: stringResource(failureCode.downloadFailureResource())
         }
     }
 

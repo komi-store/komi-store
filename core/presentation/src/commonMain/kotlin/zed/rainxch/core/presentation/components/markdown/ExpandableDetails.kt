@@ -13,8 +13,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
+import zed.rainxch.core.presentation.icons.filled.ExpandLess
+import zed.rainxch.core.presentation.icons.filled.ExpandMore
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import com.mikepenz.markdown.compose.Markdown
 import com.mikepenz.markdown.compose.components.MarkdownComponentModel
 import com.mikepenz.markdown.model.ImageTransformer
+import io.ktor.http.decodeURLPart
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.flavours.gfm.GFMFlavourDescriptor
 import org.jetbrains.compose.resources.stringResource
@@ -108,25 +109,8 @@ fun ExpandableDetails(
     }
 }
 
-private fun decodeDetailsSummary(encoded: String): String {
-    val out = StringBuilder()
-    var i = 0
-    while (i < encoded.length) {
-        val c = encoded[i]
-        if (c == '%' && i + 2 < encoded.length) {
-            val hex = encoded.substring(i + 1, i + 3)
-            val code = hex.toIntOrNull(16)
-            if (code != null) {
-                out.append(code.toChar())
-                i += 3
-                continue
-            }
-        }
-        out.append(c)
-        i++
-    }
-    return out.toString()
-}
+private fun decodeDetailsSummary(encoded: String): String =
+    runCatching { encoded.decodeURLPart() }.getOrDefault(encoded)
 
 private fun extractFenceBody(model: MarkdownComponentModel): String {
     val content = model.content

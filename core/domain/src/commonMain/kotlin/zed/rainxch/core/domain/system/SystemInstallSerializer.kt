@@ -8,6 +8,12 @@ interface SystemInstallSerializer {
 
     fun markCompleted(packageName: String)
 
+    // Package-aware release used by the install reconciler. Legacy implementations only expose
+    // markCompleted; the default keeps them source-compatible with the existing gate semantics.
+    fun releasePending(packageName: String) {
+        markCompleted(packageName)
+    }
+
     fun onAppResumed()
 
     companion object {

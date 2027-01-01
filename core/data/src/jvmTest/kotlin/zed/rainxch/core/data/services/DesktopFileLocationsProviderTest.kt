@@ -23,19 +23,19 @@ class DesktopFileLocationsProviderTest {
     }
 
     @Test
-    fun clearing_downloads_keeps_saved_archives() =
+    fun saved_archives_are_not_clearable() =
         withTempHome { home, provider ->
             val picked = File(home, "Archives").apply { mkdirs() }
             val inPicked = File(provider.archivesDir(picked.absolutePath), "App.zip").apply { writeText("zip") }
             val inDefault = File(provider.archivesDir(null), "App.zip").apply { writeText("zip") }
-            val installer = File(provider.userDownloadsDir(), "setup.exe").apply { writeText("exe") }
+            val installer = File(provider.userDownloadsDir(), "owner_repo_setup.exe").apply { writeText("exe") }
 
-            provider.clearCacheFiles()
+            val clearable = provider.clearableFiles()
 
             assertEquals(picked, inPicked.parentFile)
-            assertTrue(inPicked.exists(), "Clear must not touch the picked folder")
-            assertTrue(inDefault.exists(), "Clear must not touch the Downloads folder")
-            assertFalse(installer.exists(), "Clear still empties the app's own folder")
+            assertFalse(inPicked.absolutePath in clearable, "Clear must not touch the picked folder")
+            assertFalse(inDefault.absolutePath in clearable, "Clear must not touch the Downloads folder")
+            assertTrue(installer.absolutePath in clearable, "Clear still empties the app's own folder")
         }
 
     @Test

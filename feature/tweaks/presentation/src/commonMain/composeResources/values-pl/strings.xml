@@ -1,0 +1,27 @@
+<resources>
+    <string name="tweaks_download_directory_title">Folder pobierania</string>
+    <string name="tweaks_download_directory_effective">Obecny: %1$s</string>
+    <string name="tweaks_download_directory_configured">Wybrany przez Ciebie: %1$s</string>
+    <string name="tweaks_download_directory_default">Używany jest folder domyślny</string>
+    <string name="tweaks_download_directory_custom">Używany jest wybrany przez Ciebie folder</string>
+    <string name="tweaks_download_directory_internal_fallback">Używany jest wewnętrzny folder zgodności</string>
+    <string name="tweaks_download_directory_fallback_reason">Powrót do folderu domyślnego, powód: %1$s</string>
+    <string name="tweaks_download_directory_choose">Wybierz folder</string>
+    <string name="tweaks_download_directory_reset">Przywróć domyślny</string>
+    <string name="tweaks_download_directory_exit_fallback">Nie używaj folderu wewnętrznego</string>
+    <string name="tweaks_download_directory_invalid">Tego folderu nie można użyć do pobierania. Wybierz folder lokalny, w którym można zapisywać.</string>
+    <string name="tweaks_download_directory_not_writable">Ten folder nie istnieje lub nie można w nim zapisywać.</string>
+    <string name="tweaks_download_directory_save_failed">Nie udało się zapisać folderu pobierania. Spróbuj ponownie.</string>
+    <string name="tweaks_archive_destination_title">Kopiowanie pobranych plików do folderu</string>
+    <string name="tweaks_archive_destination_body">Wybierz folder, a potem stuknij Kopiuj.</string>
+    <string name="tweaks_archive_destination_none">Nie wybrano folderu</string>
+    <string name="tweaks_archive_destination_selected">Folder: %1$s</string>
+    <string name="tweaks_archive_destination_choose">Wybierz folder</string>
+    <string name="tweaks_archive_destination_clear">Wyczyść wybór</string>
+    <string name="tweaks_archive_destination_export">Kopiuj</string>
+    <string name="tweaks_archive_destination_exporting">Kopiowanie…</string>
+    <string name="tweaks_archive_destination_invalid">Tego folderu nie można użyć. Wybierz inny.</string>
+    <string name="tweaks_archive_destination_export_done">Skopiowane pobrania: %1$d.</string>
+    <string name="tweaks_archive_destination_export_failed">Nie udało się skopiować pobranych plików. Spróbuj ponownie.</string>
+    <string name="tweaks_archive_destination_no_downloads">Brak ukończonych pobrań do skopiowania.</string>
+</resources>

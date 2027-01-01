@@ -16,6 +16,9 @@ val appsModule =
                 packageMonitor = get(),
                 tweaksRepository = get(),
                 forgejoClientRegistry = get(),
+                releaseObservationPort = get(),
+                gateway = get(),
+                tokenStore = get(),
             )
         }
     }

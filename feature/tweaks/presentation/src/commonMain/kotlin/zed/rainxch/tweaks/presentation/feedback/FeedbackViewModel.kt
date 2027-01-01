@@ -2,6 +2,8 @@ package zed.rainxch.tweaks.presentation.feedback
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,10 +40,23 @@ class FeedbackViewModel(
     private val _events = Channel<FeedbackEvent>(capacity = Channel.BUFFERED)
     val events = _events.receiveAsFlow()
 
+    private var collectDiagnosticsJob: Job? = null
+
     init {
-        viewModelScope.launch {
-            _state.update { it.copy(diagnostics = collectDiagnostics()) }
-        }
+        startDiagnosticsCollection()
+    }
+
+    fun startDiagnosticsCollection() {
+        if (_state.value.diagnostics != null || collectDiagnosticsJob?.isActive == true) return
+        collectDiagnosticsJob =
+            viewModelScope.launch {
+                _state.update { it.copy(diagnostics = collectDiagnostics()) }
+            }
+    }
+
+    fun cancelDiagnosticsCollection() {
+        collectDiagnosticsJob?.cancel()
+        collectDiagnosticsJob = null
     }
 
     fun onAction(action: FeedbackAction) {
@@ -99,6 +114,7 @@ class FeedbackViewModel(
             }
 
             FeedbackAction.OnDismiss -> {
+                cancelDiagnosticsCollection()
                 resetForm()
             }
         }
@@ -179,4 +195,9 @@ class FeedbackViewModel(
             Platform.MACOS -> "macOS"
             Platform.LINUX -> "Linux"
         }
+
+    override fun onCleared() {
+        super.onCleared()
+        cancelDiagnosticsCollection()
+    }
 }

@@ -1,17 +1,14 @@
 package zed.rainxch.core.data.services
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
+import androidx.core.app.PendingIntentCompat
+import androidx.core.net.toUri
 import zed.rainxch.core.domain.system.DownloadProgressNotifier
 
 class AndroidDownloadProgressNotifier(
@@ -117,15 +114,18 @@ class AndroidDownloadProgressNotifier(
         val intent =
             Intent(context, DownloadCancelReceiver::class.java).apply {
                 this.action = action
-                data = Uri.parse("$scheme://$packageName")
+                data = "$scheme://$packageName".toUri()
                 setPackage(context.packageName)
                 putExtra(DownloadCancelReceiver.EXTRA_PACKAGE_NAME, packageName)
             }
-        return PendingIntent.getBroadcast(
-            context,
-            packageName.hashCode(),
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        return checkNotNull(
+            PendingIntentCompat.getBroadcast(
+                context,
+                packageName.hashCode(),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT,
+                false,
+            ),
         )
     }
 
@@ -136,13 +136,7 @@ class AndroidDownloadProgressNotifier(
         manager.cancel(PAUSED_TAG, id)
     }
 
-    private fun hasNotificationPermission(): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
-        return ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.POST_NOTIFICATIONS,
-        ) == PackageManager.PERMISSION_GRANTED
-    }
+    private fun hasNotificationPermission(): Boolean = context.canPostNotificationsCompat()
 
     private companion object {
         const val PAUSED_TAG = "paused"

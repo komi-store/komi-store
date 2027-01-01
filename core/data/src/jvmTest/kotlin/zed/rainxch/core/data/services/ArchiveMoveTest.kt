@@ -5,7 +5,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
-import zed.rainxch.core.data.network.DesktopDigestVerifier
+import zed.rainxch.core.data.network.StreamDigestVerifier
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import java.io.File
 import java.nio.file.Files
@@ -71,7 +71,7 @@ class ArchiveMoveTest {
     ) = DesktopDownloader(
         files = FakeFileLocations(root),
         tokenStore = FakeTokenStore(),
-        digestVerifier = DesktopDigestVerifier(),
+        digestVerifier = StreamDigestVerifier,
         proxyConfigFlow = MutableStateFlow(ProxyConfig.System),
         pickedArchivesDir = { archives.absolutePath },
     )

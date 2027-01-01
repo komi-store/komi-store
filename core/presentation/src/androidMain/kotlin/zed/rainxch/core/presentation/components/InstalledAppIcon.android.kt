@@ -1,18 +1,20 @@
 package zed.rainxch.core.presentation.components
 
-import android.content.pm.PackageManager
-import android.os.Build
-import android.util.Log
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
-import androidx.core.graphics.drawable.toBitmap
-
-private const val TAG = "InstalledAppIcon"
+import coil3.compose.LocalPlatformContext
+import coil3.compose.SubcomposeAsyncImage
+import coil3.request.ImageRequest
+import coil3.request.crossfade
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import zed.rainxch.core.domain.system.InstalledAppIconGeneration
+import zed.rainxch.core.presentation.locals.LocalPersonality
 
 @Composable
 actual fun InstalledAppIcon(
@@ -22,65 +24,40 @@ actual fun InstalledAppIcon(
     apkFilePath: String?,
     avatarFallbackUrl: String?,
 ) {
-    val packageManager = LocalContext.current.packageManager
-    val iconBitmap =
-        remember(packageName, apkFilePath, packageManager) {
-            resolveInstalledIcon(packageManager, packageName)
-                ?: apkFilePath?.let { resolveApkIcon(packageManager, it) }
+    val context = LocalPlatformContext.current
+    val placeholderColor = LocalPersonality.current.colors.surfaceContainerHigh
+    val iconGeneration by remember(packageName) {
+        InstalledAppIconGeneration.versions
+            .map { it[packageName] ?: 0L }
+            .distinctUntilChanged()
+    }.collectAsState(initial = InstalledAppIconGeneration.current(packageName))
+    val request =
+        remember(context, packageName, apkFilePath, iconGeneration) {
+            ImageRequest
+                .Builder(context)
+                .data(
+                    InstalledAppIconRequest(
+                        packageName = packageName,
+                        apkFilePath = apkFilePath,
+                        versionStamp = iconGeneration,
+                    ),
+                ).crossfade(true)
+                .build()
         }
 
-    if (iconBitmap != null) {
-        Image(
-            bitmap = iconBitmap,
-            contentDescription = appName,
-            modifier = modifier,
-        )
-    } else {
-        FallbackAppIcon(appName = appName, avatarFallbackUrl = avatarFallbackUrl, modifier = modifier)
-    }
-}
-
-internal fun resolveInstalledIcon(
-    packageManager: PackageManager,
-    packageName: String,
-): ImageBitmap? =
-    try {
-        packageManager
-            .getApplicationIcon(packageName)
-            .toBitmap()
-            .asImageBitmap()
-    } catch (t: Throwable) {
-        Log.w(TAG, "failed to load installed icon for $packageName", t)
-        null
-    }
-
-private fun resolveApkIcon(
-    packageManager: PackageManager,
-    apkFilePath: String,
-): ImageBitmap? =
-    try {
-        val info = getPackageArchiveInfoCompat(packageManager, apkFilePath)
-        val appInfo = info?.applicationInfo ?: return null
-        appInfo.sourceDir = apkFilePath
-        appInfo.publicSourceDir = apkFilePath
-        appInfo
-            .loadIcon(packageManager)
-            ?.toBitmap()
-            ?.asImageBitmap()
-    } catch (t: Throwable) {
-        Log.w(TAG, "failed to load icon from APK at $apkFilePath", t)
-        null
-    }
-
-private fun getPackageArchiveInfoCompat(
-    packageManager: PackageManager,
-    apkFilePath: String,
-) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-    packageManager.getPackageArchiveInfo(
-        apkFilePath,
-        PackageManager.PackageInfoFlags.of(0L),
+    SubcomposeAsyncImage(
+        model = request,
+        contentDescription = appName,
+        modifier = modifier,
+        loading = {
+            Box(modifier = Modifier.matchParentSize().background(placeholderColor))
+        },
+        error = {
+            FallbackAppIcon(
+                appName = appName,
+                avatarFallbackUrl = avatarFallbackUrl,
+                modifier = Modifier.matchParentSize(),
+            )
+        },
     )
-} else {
-    @Suppress("DEPRECATION")
-    packageManager.getPackageArchiveInfo(apkFilePath, 0)
 }

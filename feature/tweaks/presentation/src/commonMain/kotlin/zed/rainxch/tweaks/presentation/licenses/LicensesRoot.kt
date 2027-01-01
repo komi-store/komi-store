@@ -106,7 +106,7 @@ fun LicensesRoot(
                         LibraryRow(
                             library = library,
                             onClick = {
-                                runCatching { uriHandler.openUri(library.url) }
+                                val _ = runCatching { uriHandler.openUri(library.url) }
                             }
                         )
 

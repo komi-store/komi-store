@@ -1,0 +1,4 @@
+<resources>
+    <string name="starred_load_more">加载更多</string>
+    <string name="starred_load_more_failed">无法加载更多已加星标仓库，请重试。</string>
+</resources>

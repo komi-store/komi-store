@@ -13,6 +13,7 @@ import zed.rainxch.core.domain.model.account.github.GithubUserProfile
 import zed.rainxch.details.domain.model.CachedReleases
 import zed.rainxch.details.domain.model.RepoStats
 import zed.rainxch.details.domain.model.TranslationResult
+import zed.rainxch.details.domain.model.WindowsZip
 import zed.rainxch.details.domain.repository.DetailsRepository
 import zed.rainxch.details.domain.repository.TranslationRepository
 import zed.rainxch.details.presentation.model.TranslationState
@@ -468,6 +469,11 @@ class DetailsWhatsNewViewModelTest {
             }
             return releases
         }
+
+        override suspend fun getWindowsZip(
+            owner: String,
+            repo: String,
+        ): Result<WindowsZip?> = Result.success(null)
 
         override suspend fun getCachedReleases(
             owner: String,

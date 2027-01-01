@@ -10,4 +10,6 @@ data class ImportCandidateUi(
     val repoUrl: String,
     val stargazersCount: Int,
     val isAlreadyFavourited: Boolean,
+    val hasApp: Boolean,
+    val isReleaseChecked: Boolean,
 )

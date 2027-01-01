@@ -1,0 +1,11 @@
+<resources>
+    <string name="apps_remove_from_library_menu">라이브러리에서 제거 / 추적 중단</string>
+    <string name="apps_remove_from_library_dialog_title">라이브러리에서 제거할까요?</string>
+    <string name="apps_remove_from_library_dialog_confirm">라이브러리에서 제거</string>
+    <string name="apps_remove_from_library_failure">%1$s을(를) 라이브러리에서 제거하지 못했습니다. 다시 시도하세요.</string>
+    <string name="link_smart_search_waiting_for_network">네트워크 연결을 기다리는 중입니다. 스캔 결과는 그대로 유지됩니다. 온라인 상태가 되면 다시 시도하세요.</string>
+    <string name="external_import_waiting_for_network_title">네트워크 연결 대기 중</string>
+    <string name="external_import_waiting_for_network_body">스캔한 앱과 완료된 매칭은 그대로 유지됩니다. 네트워크가 다시 연결되면 자동으로 이어서 진행됩니다. 지금 다시 시도해도 됩니다.</string>
+    <string name="external_import_waiting_for_network_retry">지금 다시 시도</string>
+    <string name="starred_picker_load_more">더 불러오기</string>
+</resources>
