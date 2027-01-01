@@ -6,7 +6,7 @@ import kotlin.test.assertFailsWith
 
 class BaiduLanguageTest {
     @Test
-    fun maps_every_supported_language_to_a_baidu_code() {
+    fun maps_app_languages_to_baidu_codes() {
         val expected =
             mapOf(
                 "ar" to "ara",
@@ -21,7 +21,7 @@ class BaiduLanguageTest {
                 "fr" to "fra",
                 "de" to "de",
                 "el" to "el",
-                "he" to "he",
+                "he" to "heb",
                 "hi" to "hi",
                 "hu" to "hu",
                 "id" to "id",
@@ -38,8 +38,7 @@ class BaiduLanguageTest {
                 "sv" to "swe",
                 "th" to "th",
                 "tr" to "tr",
-                "uk" to "uk",
-                "uz" to "uz",
+                "uk" to "ukr",
                 "vi" to "vie",
             )
 
@@ -61,6 +60,9 @@ class BaiduLanguageTest {
         assertFailsWith<TranslationUnsupportedLanguageException> {
             baiduLanguageCode("xx", allowAuto = false)
         }
+        assertFailsWith<TranslationUnsupportedLanguageException> {
+            baiduLanguageCode("uz", allowAuto = false)
+        }
     }
 
     @Test
@@ -69,5 +71,23 @@ class BaiduLanguageTest {
         assertEquals("ko", baiduLanguageFromCode("kor"))
         assertEquals("zh-TW", baiduLanguageFromCode("cht"))
         assertEquals("ms", baiduLanguageFromCode("may"))
+        assertEquals("pt", baiduLanguageFromCode("pt"))
+        assertEquals("uk", baiduLanguageFromCode("ukr"))
+    }
+
+    @Test
+    fun keeps_blank_lines_and_indentation_that_baidu_drops() {
+        val source = "Intro\n\n---\n\n  Indented"
+
+        assertEquals("Einleitung\n\n---\n\n  Eingerückt", mergeBaiduLines(source, listOf("Einleitung", "---", "Eingerückt")))
+        assertEquals(
+            "Einleitung\n\n---\n\n  Eingerückt",
+            mergeBaiduLines(source, listOf("Einleitung", "", "---", "", "  Eingerückt")),
+        )
+    }
+
+    @Test
+    fun joins_the_lines_as_they_are_when_their_number_differs() {
+        assertEquals("Eins zwei", mergeBaiduLines("One\n\nTwo", listOf("Eins zwei")))
     }
 }

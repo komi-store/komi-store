@@ -393,7 +393,7 @@ private fun validateToken(value: String): org.jetbrains.compose.resources.String
     }
 }
 
-private suspend fun localNetworkDeniedMessage(result: LocalNetworkAccessResult): String =
+internal suspend fun localNetworkDeniedMessage(result: LocalNetworkAccessResult): String =
     when (result) {
         LocalNetworkAccessResult.DeniedPermanently -> {
             getString(Res.string.local_network_access_denied_permanently)

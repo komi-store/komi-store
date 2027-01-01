@@ -1,6 +1,7 @@
 package zed.rainxch.details.data.translation
 
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.timeout
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
@@ -11,6 +12,9 @@ import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
@@ -32,14 +36,14 @@ class TranslationResponseTruncatedException(
 
 @Suppress("SwallowedException", "TooManyFunctions")
 internal class OpenAiCompatibleTranslator(
-    private val httpClient: () -> HttpClient,
+    private val httpClient: suspend () -> HttpClient,
     private val json: Json,
     private val endpoint: String,
     private val model: String,
     private val apiKey: String? = null,
     private val userAgent: String? = null,
     private val promptTemplate: String? = null,
-    private val allowInsecureHttp: Boolean = false,
+    private val temperature: Int? = null,
 ) : Translator {
     override val maxChunkSize: Int = 2_000
 
@@ -65,8 +69,12 @@ internal class OpenAiCompatibleTranslator(
                 readCompleteResponse(body)
             }
 
+        val answer = (if (REASONING_END in text) translated else translated.substringAfter(REASONING_END)).trim()
+        if (answer.isEmpty()) throw TranslationResponseException("Translation response is empty")
+
+        // Models drop the spaces at the edges, which can be the indentation of a list item or a code line.
         return TranslationResult(
-            translatedText = translated.trim(),
+            translatedText = text.takeWhile(Char::isWhitespace) + answer + text.takeLastWhile(Char::isWhitespace),
             detectedSourceLanguage = null,
         )
     }
@@ -75,11 +83,6 @@ internal class OpenAiCompatibleTranslator(
         if (endpoint.isBlank() || model.isBlank()) {
             throw TranslationProviderNotConfiguredException(
                 "OpenAI-compatible endpoint/model not configured",
-            )
-        }
-        if (endpoint.startsWith("http://", ignoreCase = true) && !allowInsecureHttp) {
-            throw TranslationProviderNotConfiguredException(
-                "Insecure HTTP endpoint requires the allow-insecure-HTTP setting",
             )
         }
     }
@@ -107,13 +110,17 @@ internal class OpenAiCompatibleTranslator(
 
     private suspend fun postCompletion(prompt: String): HttpResponse =
         httpClient().post(endpoint) {
+            timeout {
+                requestTimeoutMillis = COMPLETION_TIMEOUT_MS
+                socketTimeoutMillis = COMPLETION_TIMEOUT_MS
+            }
             contentType(ContentType.Application.Json)
             userAgent?.let { header("User-Agent", it) }
             apiKey?.let { header("Authorization", "Bearer $it") }
             setBody(
                 buildJsonObject {
                     put("model", model)
-                    put("temperature", 0)
+                    temperature?.let { put("temperature", it) }
                     put("stream", true)
                     put(
                         "messages",
@@ -140,9 +147,9 @@ internal class OpenAiCompatibleTranslator(
             } catch (e: IllegalArgumentException) {
                 throw TranslationResponseException("Translation response is not valid JSON: ${e.message}", e)
             } ?: throw TranslationResponseException("Translation response is not a JSON object")
-        if (root.finishReason() == "length") {
+        if (root.isIncomplete()) {
             throw TranslationResponseTruncatedException(
-                "Translation response was truncated by the provider's output limit",
+                "Translation response was cut off by the provider",
             )
         }
         return root
@@ -159,13 +166,13 @@ internal class OpenAiCompatibleTranslator(
             val payload = line.removePrefix("data:").trim()
             if (payload == "[DONE]") break
             val root = parseStreamFrame(payload)
-            if (root?.finishReason() == "length") truncated = true
+            if (root?.isIncomplete() == true) truncated = true
             val delta = root?.choicesMessage()?.messageContent()
             if (!delta.isNullOrEmpty()) content.append(delta)
         }
         if (truncated) {
             throw TranslationResponseTruncatedException(
-                "Translation response was truncated by the provider's output limit",
+                "Translation response was cut off by the provider",
             )
         }
         if (content.isEmpty()) {
@@ -188,13 +195,13 @@ internal class OpenAiCompatibleTranslator(
 
     private fun JsonObject.messageContent(): String? = this["content"].textContent()
 
-    private fun kotlinx.serialization.json.JsonElement?.textContent(): String? =
+    private fun JsonElement?.textContent(): String? =
         when (this) {
             is JsonPrimitive -> {
                 takeIf { it.isString }?.content
             }
 
-            is kotlinx.serialization.json.JsonArray -> {
+            is JsonArray -> {
                 mapNotNull { (it as? JsonObject)?.get("text").textContent() }
                     .joinToString("")
                     .takeIf { it.isNotEmpty() }
@@ -205,12 +212,11 @@ internal class OpenAiCompatibleTranslator(
             }
         }
 
-    private fun JsonObject.firstChoice(): JsonObject? =
-        (this["choices"] as? kotlinx.serialization.json.JsonArray)?.firstOrNull() as? JsonObject
+    private fun JsonObject.firstChoice(): JsonObject? = (this["choices"] as? JsonArray)?.firstOrNull() as? JsonObject
 
     @Suppress("ReturnCount")
     private fun JsonObject.finishReason(): String? {
-        val choices = this["choices"] as? kotlinx.serialization.json.JsonArray ?: return null
+        val choices = this["choices"] as? JsonArray ?: return null
         val choice = choices.firstOrNull() as? JsonObject ?: return null
         val raw = choice["finish_reason"] ?: return null
         return (raw as? JsonPrimitive)
@@ -218,8 +224,37 @@ internal class OpenAiCompatibleTranslator(
             ?.content
     }
 
+    private fun JsonObject.isIncomplete(): Boolean = (this["error"] ?: JsonNull) != JsonNull || finishReason() in INCOMPLETE_FINISH_REASONS
+
     private fun JsonObject.choicesMessage(): JsonObject? {
         val choice = firstChoice()
         return (choice?.get("message") as? JsonObject) ?: (choice?.get("delta") as? JsonObject)
     }
+
+    private companion object {
+        private const val COMPLETION_TIMEOUT_MS = 180_000L
+        private const val REASONING_END = "</think>"
+
+        // A failed stream keeps HTTP status 200, and every service names the reason its own way.
+        private val INCOMPLETE_FINISH_REASONS =
+            setOf(
+                "length",
+                "error",
+                "aborted",
+                "content_filter",
+                "sensitive",
+                "network_error",
+                "insufficient_system_resource",
+                "model_context_window_exceeded",
+            )
+    }
 }
+
+internal fun openAiCompletionsUrl(baseUrl: String): String {
+    val path = baseUrl.substringBefore('?').trimEnd('/')
+    val query = baseUrl.substringAfter('?', missingDelimiterValue = "")
+    val endpoint = if (path.endsWith(COMPLETIONS_PATH)) path else path + COMPLETIONS_PATH
+    return if (query.isEmpty()) endpoint else "$endpoint?$query"
+}
+
+private const val COMPLETIONS_PATH = "/chat/completions"

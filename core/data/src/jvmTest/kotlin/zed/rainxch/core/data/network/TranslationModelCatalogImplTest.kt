@@ -28,7 +28,7 @@ class TranslationModelCatalogImplTest {
                         headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
                     )
                 }
-            val catalog = TranslationModelCatalogImpl(client = { HttpClient(engine) })
+            val catalog = TranslationModelCatalogImpl(clientFor = { _, _ -> HttpClient(engine) })
 
             val models = catalog.listModels("https://open.bigmodel.cn/api/paas/v4", "test-key")
 
@@ -50,7 +50,7 @@ class TranslationModelCatalogImplTest {
                         headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
                     )
                 }
-            val catalog = TranslationModelCatalogImpl(client = { HttpClient(engine) })
+            val catalog = TranslationModelCatalogImpl(clientFor = { _, _ -> HttpClient(engine) })
 
             catalog.listModels("https://example.test/v1/chat/completions?api-version=1", null)
 
@@ -67,7 +67,7 @@ class TranslationModelCatalogImplTest {
                         status = HttpStatusCode.Unauthorized,
                     )
                 }
-            val catalog = TranslationModelCatalogImpl(client = { HttpClient(engine) })
+            val catalog = TranslationModelCatalogImpl(clientFor = { _, _ -> HttpClient(engine) })
 
             assertFailsWith<TranslationModelCatalogException> {
                 catalog.listModels("https://example.test/v1", "bad-key")
@@ -76,14 +76,25 @@ class TranslationModelCatalogImplTest {
         }
 
     @Test
-    fun rejects_cleartext_when_insecure_http_is_disabled() =
+    fun asks_for_a_client_with_the_address_and_the_insecure_http_setting() =
         runBlocking {
-            val catalog = TranslationModelCatalogImpl(client = { HttpClient(MockEngine { respond("") }) })
+            val requests = mutableListOf<Pair<String, Boolean>>()
+            val engine = MockEngine { respond("""{"data":[{"id":"m1"}]}""") }
+            val catalog =
+                TranslationModelCatalogImpl(
+                    clientFor = { url, allowInsecureHttp ->
+                        requests += url to allowInsecureHttp
+                        HttpClient(engine)
+                    },
+                )
 
-            assertFailsWith<TranslationModelCatalogException> {
-                catalog.listModels("http://192.168.1.10:11434/v1", null, allowInsecureHttp = false)
-            }
-            Unit
+            catalog.listModels("http://192.168.1.10:11434/v1", null, allowInsecureHttp = true)
+            catalog.listModels("http://192.168.1.10:11434/v1", null, allowInsecureHttp = false)
+
+            assertEquals(
+                listOf("http://192.168.1.10:11434/v1" to true, "http://192.168.1.10:11434/v1" to false),
+                requests,
+            )
         }
 
     @Test
@@ -97,7 +108,7 @@ class TranslationModelCatalogImplTest {
                         headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
                     )
                 }
-            val catalog = TranslationModelCatalogImpl(client = { HttpClient(engine) })
+            val catalog = TranslationModelCatalogImpl(clientFor = { _, _ -> HttpClient(engine) })
 
             assertFailsWith<TranslationModelCatalogException> {
                 catalog.listModels("https://example.test/v1", null)

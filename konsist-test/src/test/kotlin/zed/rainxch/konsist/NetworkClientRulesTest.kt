@@ -115,6 +115,7 @@ class NetworkClientRulesTest {
                 "core/data/src/androidMain/kotlin/zed/rainxch/core/data/network/HttpClientFactory.android.kt",
                 "core/data/src/jvmMain/kotlin/zed/rainxch/core/data/network/HttpClientFactory.jvm.kt",
                 "core/data/src/commonMain/kotlin/zed/rainxch/core/data/network/ProxyLoading.kt",
+                "core/data/src/commonMain/kotlin/zed/rainxch/core/data/network/TranslationClientProvider.kt",
             )
 
         val OKHTTP_CLIENT_ALLOWLIST =

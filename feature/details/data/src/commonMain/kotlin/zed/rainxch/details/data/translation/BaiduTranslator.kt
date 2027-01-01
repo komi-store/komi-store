@@ -24,7 +24,8 @@ internal class BaiduTranslator(
     private val appId: String,
     private val appSecret: String,
 ) : Translator {
-    override val maxChunkSize: Int = 1_500
+    // The free tier accepts at most 1,000 characters per request.
+    override val maxChunkSize: Int = 1_000
 
     override suspend fun translate(
         text: String,
@@ -81,15 +82,16 @@ internal class BaiduTranslator(
                 throw RuntimeException("Baidu translate HTTP ${response.status.value}")
             }
 
-            val translation =
+            val translatedLines =
                 root["trans_result"]
                     ?.jsonArray
-                    ?.joinToString("\n") {
+                    ?.map {
                         it.jsonObject["dst"]
                             ?.jsonPrimitive
                             ?.content
                             .orEmpty()
                     }.orEmpty()
+            val translation = mergeBaiduLines(text, translatedLines)
             if (translation.isBlank()) {
                 throw RuntimeException("Baidu translate response missing trans_result")
             }
@@ -122,6 +124,20 @@ internal class BaiduTranslator(
     }
 }
 
+// Baidu answers with one entry per line of text and drops the blank lines, which Markdown needs.
+internal fun mergeBaiduLines(
+    source: String,
+    translatedLines: List<String>,
+): String {
+    val sourceLines = source.lines()
+    val translated = translatedLines.filter { it.isNotBlank() }
+    if (translated.size != sourceLines.count { it.isNotBlank() }) return translatedLines.joinToString("\n")
+    val next = translated.iterator()
+    return sourceLines.joinToString("\n") { line ->
+        if (line.isBlank()) line else line.takeWhile(Char::isWhitespace) + next.next().trimStart()
+    }
+}
+
 private val BAIDU_LANGUAGE_CODES =
     mapOf(
         "ar" to "ara",
@@ -139,7 +155,7 @@ private val BAIDU_LANGUAGE_CODES =
         "fr" to "fra",
         "de" to "de",
         "el" to "el",
-        "he" to "he",
+        "he" to "heb",
         "hi" to "hi",
         "hu" to "hu",
         "id" to "id",
@@ -157,8 +173,7 @@ private val BAIDU_LANGUAGE_CODES =
         "sv" to "swe",
         "th" to "th",
         "tr" to "tr",
-        "uk" to "uk",
-        "uz" to "uz",
+        "uk" to "ukr",
         "vi" to "vie",
     )
 
@@ -191,7 +206,8 @@ private val BAIDU_APP_CODES =
                 appCode != "zh-cn" &&
                 appCode != "zh-hans" &&
                 appCode != "zh-tw" &&
-                appCode != "zh-hant"
+                appCode != "zh-hant" &&
+                appCode != "pt-br"
         }.associate { (appCode, baiduCode) -> baiduCode to appCode }
 
 internal fun baiduSign(

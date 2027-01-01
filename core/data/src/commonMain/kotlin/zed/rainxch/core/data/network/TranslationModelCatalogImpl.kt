@@ -19,7 +19,7 @@ class TranslationModelCatalogException(
 ) : RuntimeException(message, cause)
 
 class TranslationModelCatalogImpl(
-    private val client: () -> HttpClient,
+    private val clientFor: suspend (url: String, allowInsecureHttp: Boolean) -> HttpClient,
     private val json: Json = Json { ignoreUnknownKeys = true },
 ) : TranslationModelCatalog {
     override suspend fun listModels(
@@ -37,14 +37,9 @@ class TranslationModelCatalogImpl(
         if (root.isEmpty()) {
             throw TranslationModelCatalogException("OpenAI-compatible base URL is empty")
         }
-        if (root.startsWith("http://", ignoreCase = true) && !allowInsecureHttp) {
-            throw TranslationModelCatalogException(
-                "Insecure HTTP endpoint requires the allow-insecure-HTTP setting",
-            )
-        }
 
         val response =
-            client().get("$root/models") {
+            clientFor(root, allowInsecureHttp).get("$root/models") {
                 apiKey?.takeIf { it.isNotBlank() }?.let {
                     header(HttpHeaders.Authorization, "Bearer $it")
                 }

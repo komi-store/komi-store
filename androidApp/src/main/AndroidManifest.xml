@@ -71,7 +71,7 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.GitHubStore.Splash"
         android:enableOnBackInvokedCallback="true"
-        android:usesCleartextTraffic="true"
+        android:usesCleartextTraffic="false"
         tools:targetApi="33">
 
         <activity

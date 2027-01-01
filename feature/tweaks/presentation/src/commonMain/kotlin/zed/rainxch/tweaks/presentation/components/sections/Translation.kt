@@ -3,6 +3,7 @@ package zed.rainxch.tweaks.presentation.components.sections
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,6 +38,7 @@ import androidx.compose.material.icons.Icons
 import zed.rainxch.core.presentation.icons.filled.ExpandMore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import zed.rainxch.githubstore.core.presentation.res.*
@@ -61,11 +64,12 @@ fun translationSectionContent(
             expanded = state.translationProviderExpanded,
             onToggle = { onAction(TweaksAction.OnTranslationProviderExpandToggle) },
         ) {
-            LazyRow(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                items(TranslationProvider.entries) { entry ->
+                TranslationProvider.entries.forEach { entry ->
                     KomiChip(
                         label = providerLabel(entry),
                         kind = KomiChipKind.Filter,
@@ -236,6 +240,7 @@ private fun OpenAiCompatibleCredentialsForm(
     onAction: (TweaksAction) -> Unit,
 ) {
     val canSave = state.openAiModel.isNotBlank()
+    val isHttpRefused = !state.allowInsecureHttp && state.openAiBaseUrl.trim().startsWith("http://", ignoreCase = true)
     Column(
         modifier = Modifier.padding(top = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -249,11 +254,19 @@ private fun OpenAiCompatibleCredentialsForm(
             value = state.openAiBaseUrl,
             onValueChange = { onAction(TweaksAction.OnOpenAiBaseUrlChanged(it)) },
             label = stringResource(Res.string.translation_openai_compatible_base_url),
+            error = if (isHttpRefused) stringResource(Res.string.translation_insecure_http_off) else null,
             keyboardType = KeyboardType.Uri,
             modifier = Modifier.fillMaxWidth(),
         )
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = state.allowInsecureHttp,
+                        role = Role.Switch,
+                        onValueChange = { onAction(TweaksAction.OnAllowInsecureHttpChanged(it)) },
+                    ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -269,7 +282,7 @@ private fun OpenAiCompatibleCredentialsForm(
             }
             KomiSwitch(
                 checked = state.allowInsecureHttp,
-                onCheckedChange = { onAction(TweaksAction.OnAllowInsecureHttpChanged(it)) },
+                onCheckedChange = null,
             )
         }
         KomiTextField(
@@ -289,7 +302,7 @@ private fun OpenAiCompatibleCredentialsForm(
                 label = stringResource(Res.string.translation_openai_models_refresh),
                 variant = KomiButtonVariant.Text,
                 size = KomiButtonSize.Sm,
-                enabled = !state.openAiModelsLoading,
+                enabled = !state.openAiModelsLoading && !isHttpRefused,
             )
             if (state.openAiModelsLoading) {
                 KomiText(
@@ -363,7 +376,7 @@ private fun BaiduCredentialsForm(
             color = LocalPersonality.current.colors.onSurfaceVariant,
         )
         KomiButton(
-            onClick = { runCatching { uriHandler.openUri("https://fanyi-api.baidu.com/") } },
+            onClick = { val _ = runCatching { uriHandler.openUri("https://fanyi-api.baidu.com/") } },
             label = stringResource(Res.string.translation_baidu_get_key),
             variant = KomiButtonVariant.Text,
             size = KomiButtonSize.Sm,

@@ -3,11 +3,18 @@ package zed.rainxch.core.data.network
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.cio.CIO
 import io.ktor.client.plugins.HttpTimeout
+import io.ktor.http.Url
+import io.ktor.http.toURI
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.withContext
 import zed.rainxch.core.domain.model.settings.ProxyConfig
+import java.net.Proxy
+import java.net.ProxySelector
 
 class InsecureHttpNotAllowedException :
-    RuntimeException("Plain http needs the allow-insecure-HTTP setting and a server on the local network")
+    RuntimeException("Plain http needs the allow-insecure-HTTP setting and a local server reached without a system proxy")
 
 class TranslationClientProvider(
     proxyConfigFlow: StateFlow<ProxyConfig?>,
@@ -32,7 +39,8 @@ class TranslationClientProvider(
     val client: HttpClient get() = boundClient.client
 
     // Android refuses plain http for the whole app. CIO opens its own sockets and skips that check, so its
-    // resolver only ever returns addresses on the user's own network. It connects without the proxy.
+    // resolver only ever returns addresses on the user's own network. With a system proxy CIO skips the resolver
+    // and sends the key and the text to the proxy unencrypted, so those requests are refused.
     suspend fun clientFor(
         url: String,
         allowInsecureHttp: Boolean,
@@ -42,7 +50,7 @@ class TranslationClientProvider(
             url
                 .takeIf { allowInsecureHttp && it.startsWith("http://", ignoreCase = true) }
                 ?.let(LocalNetworkHostResolver::extractHost)
-        if (host == null || LocalNetworkHostResolver.localAddressesOf(host).isEmpty()) {
+        if (host == null || LocalNetworkHostResolver.localAddressesOf(host).isEmpty() || !connectsDirectly(url)) {
             throw InsecureHttpNotAllowedException()
         }
         return localHttpClient.value
@@ -52,6 +60,19 @@ class TranslationClientProvider(
         boundClient.close()
         if (localHttpClient.isInitialized()) localHttpClient.value.close()
     }
+
+    private suspend fun connectsDirectly(
+        url: String,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    ): Boolean =
+        withContext(ioDispatcher) {
+            val uri = runCatching { Url(url).toURI() }.getOrNull() ?: return@withContext false
+            ProxySelector
+                .getDefault()
+                ?.select(uri)
+                .orEmpty()
+                .all { it.type() == Proxy.Type.DIRECT }
+        }
 
     private fun configureClient(baseClient: HttpClient): HttpClient =
         baseClient.config {

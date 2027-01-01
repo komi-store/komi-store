@@ -10,7 +10,7 @@ The Shizuku and Dhizuku AIDL interfaces live in `core/data-aidl`, a plain Androi
 
 ## Local network access
 
-The app targets Android 17, which blocks traffic to LAN addresses (Wi-Fi or Ethernet; private, link-local, CGNAT and multicast ranges) without the `ACCESS_LOCAL_NETWORK` runtime permission. `MainActivity` resolves the hosts of the HTTP/SOCKS proxies, custom forges and the LibreTranslate URL (`LocalNetworkHosts.kt`). When any of them is on the LAN, it asks for the permission at launch, and asks again in the same session only when that set of hosts changes. After two denials Android stops showing the prompt. The address ranges are in `core/domain/.../network/LocalNetworkAddress.kt`. Loopback isn't a local network, so an on-device proxy at 127.0.0.1 needs nothing.
+The app targets Android 17, which blocks traffic to LAN addresses (Wi-Fi or Ethernet; private, link-local, CGNAT and multicast ranges) without the `ACCESS_LOCAL_NETWORK` runtime permission. `MainActivity` resolves the hosts of the HTTP/SOCKS proxies, custom forges and the LibreTranslate or OpenAI-compatible server (`LocalNetworkHosts.kt`). When any of them is on the LAN, it asks for the permission at launch, and asks again in the same session only when that set of hosts changes. After two denials Android stops showing the prompt. The address ranges are in `core/domain/.../network/LocalNetworkAddress.kt`. Loopback isn't a local network, so an on-device proxy at 127.0.0.1 needs nothing.
 
 ## Desktop logs
 

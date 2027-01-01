@@ -18,6 +18,14 @@ class DiagnosticLogRedactorTest {
     }
 
     @Test
+    fun keys_in_a_translation_server_address_are_redacted() {
+        assertEquals(
+            "timeout [url=https://gateway.test/v1?key=[REDACTED]&api-key=[REDACTED]&model=a]",
+            DiagnosticLogRedactor.redact("timeout [url=https://gateway.test/v1?key=abc123&api-key=def456&model=a]"),
+        )
+    }
+
+    @Test
     fun access_token_parameters_keep_the_rest_of_the_query() {
         val input = "GET /repos/komi-store?access_token=abc123&page=2 HTTP/1.1"
         assertEquals(
