@@ -17,7 +17,7 @@ material-icons = "1.7.3"
 
 # AndroidX
 androidx-activity = "1.13.1"
-androidx-collection = "1.6.0"
+androidx-collection = "1.7.0"
 core-splashscreen = "1.2.0"
 core-ktx = "1.20.0"
 androidx-test = "1.7.0"
@@ -63,7 +63,7 @@ detekt = "1.23.8"
 kover = "0.9.11"
 stability-analyzer = "0.16.0"
 konsist = "0.18.1"
-compose-rules = "0.6.10"
+compose-rules = "0.7.0"
 flatpak-gradle-generator = "1.9.0"
 
 projectApplicationId = "zed.rainxch.githubstore"
