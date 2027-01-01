@@ -21,8 +21,6 @@ object DownloadNotificationFactory {
     private const val DELETE_LABEL = "Delete task"
     private const val PROGRESS_MAX = 100
 
-    fun hasNotificationPermission(context: Context): Boolean = context.canPostNotificationsCompat()
-
     fun notificationIdFor(packageName: String): Int = NOTIFICATION_ID_BASE + (packageName.hashCode() and 0x00FFFFFF)
 
     fun buildNotification(
