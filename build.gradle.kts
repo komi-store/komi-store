@@ -36,15 +36,27 @@ spotless {
         )
         ktlint(libs.versions.ktlint.get())
             .setEditorConfigPath("$rootDir/.editorconfig")
-            .customRuleSets(listOf("io.nlopez.compose.rules:ktlint:${libs.versions.compose.rules.get()}"))
-        file("config/ktlint/baseline.txt").readLines().filter { it.isNotBlank() }.forEach { line ->
-            val (rule, filePath) = line.trim().split(" ", limit = 2)
-            suppressLintsFor {
-                step = "ktlint"
-                shortCode = rule
-                path = filePath
+            .customRuleSets(
+                listOf(
+                    libs.compose.rules.ktlint
+                        .get()
+                        .toString(),
+                ),
+            )
+        providers
+            .fileContents(layout.projectDirectory.file("config/ktlint/baseline.txt"))
+            .asText
+            .get()
+            .lineSequence()
+            .filter { it.isNotBlank() }
+            .forEach { line ->
+                val (rule, filePath) = line.trim().split(" ", limit = 2)
+                suppressLintsFor {
+                    step = "ktlint"
+                    shortCode = rule
+                    path = filePath
+                }
             }
-        }
     }
     kotlinGradle {
         target(

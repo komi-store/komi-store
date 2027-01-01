@@ -1,0 +1,4 @@
+<resources>
+    <string name="import_stars_load_more">Carregar mais</string>
+    <string name="import_stars_load_more_failed">Não foi possível carregar mais repositórios com estrela. Tente novamente.</string>
+</resources>

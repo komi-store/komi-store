@@ -1,0 +1,11 @@
+<resources>
+    <string name="apps_remove_from_library_menu">Rimuovi dalla libreria / Smetti di tracciare</string>
+    <string name="apps_remove_from_library_dialog_title">Rimuovere dalla libreria?</string>
+    <string name="apps_remove_from_library_dialog_confirm">Rimuovi dalla libreria</string>
+    <string name="apps_remove_from_library_failure">Impossibile rimuovere %1$s dalla libreria. Riprova.</string>
+    <string name="link_smart_search_waiting_for_network">In attesa della connessione. La tua ricerca è stata conservata. Riprova quando torni online.</string>
+    <string name="external_import_waiting_for_network_title">In attesa della connessione</string>
+    <string name="external_import_waiting_for_network_body">Le app analizzate e le corrispondenze già trovate vengono conservate. Il processo riprenderà automaticamente quando tornerà la connessione, oppure puoi riprovare ora.</string>
+    <string name="external_import_waiting_for_network_retry">Riprova ora</string>
+    <string name="starred_picker_load_more">Carica altro</string>
+</resources>

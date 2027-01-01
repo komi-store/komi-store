@@ -11,6 +11,7 @@ interface Installer {
     suspend fun install(
         filePath: String,
         extOrMime: String,
+        allowUserActionPrompt: Boolean = true,
     ): InstallOutcome
 
     fun uninstall(packageName: String)
@@ -24,8 +25,7 @@ interface Installer {
     fun isObtainiumInstalled(): Boolean
 
     fun openInObtainium(
-        repoOwner: String,
-        repoName: String,
+        repoUrl: String,
         onOpenInstaller: () -> Unit,
     )
 
@@ -41,4 +41,6 @@ interface Installer {
     fun openApp(packageName: String): Boolean
 
     fun openWithExternalInstaller(filePath: String)
+
+    fun hasActiveInstallSession(packageName: String): Boolean = false
 }

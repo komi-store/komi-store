@@ -3,7 +3,7 @@ package zed.rainxch.githubstore.app.components
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.LockOpen
+import zed.rainxch.core.presentation.icons.filled.LockOpen
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource

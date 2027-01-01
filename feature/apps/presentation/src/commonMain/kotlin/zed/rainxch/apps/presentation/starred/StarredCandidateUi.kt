@@ -11,4 +11,5 @@ data class StarredCandidateUi(
     val hasApkRelease: Boolean,
     val isAlreadyTracked: Boolean,
     val latestReleaseTag: String?,
+    val isReleaseChecked: Boolean,
 )

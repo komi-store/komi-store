@@ -1,0 +1,4 @@
+<resources>
+    <string name="import_stars_load_more">Tải thêm</string>
+    <string name="import_stars_load_more_failed">Không tải thêm được các kho đã gắn sao. Hãy thử lại.</string>
+</resources>

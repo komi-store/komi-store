@@ -27,7 +27,6 @@ import zed.rainxch.core.presentation.testing.KomiTestTags
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.rate_limit_close
 import zed.rainxch.githubstore.core.presentation.res.rate_limit_exceeded
-import zed.rainxch.githubstore.core.presentation.res.rate_limit_ok
 import zed.rainxch.githubstore.core.presentation.res.rate_limit_resets_in_minutes
 import zed.rainxch.githubstore.core.presentation.res.rate_limit_sign_in
 import zed.rainxch.githubstore.core.presentation.res.rate_limit_tip_sign_in
@@ -113,13 +112,6 @@ fun RateLimitDialog(
                     variant = KomiButtonVariant.Primary,
                     size = KomiButtonSize.Sm,
                 )
-            } else {
-                KomiButton(
-                    onClick = onDismiss,
-                    label = stringResource(Res.string.rate_limit_ok),
-                    variant = KomiButtonVariant.Primary,
-                    size = KomiButtonSize.Sm,
-                )
             }
         },
         dismissButton = {
@@ -146,10 +138,8 @@ fun RateLimitDialogPreview() {
                     resetTimestamp = 0L,
                 ),
             isAuthenticated = false,
-            onDismiss = {
-            },
-            onSignIn = {
-            },
+            onDismiss = {},
+            onSignIn = {},
         )
     }
 }

@@ -1,7 +1,12 @@
 package zed.rainxch.core.data.mappers
 
 import zed.rainxch.core.data.local.db.entities.InstalledAppEntity
+import zed.rainxch.core.data.update.UpdateCheckMetadataCodec
 import zed.rainxch.core.domain.model.installation.InstalledApp
+import zed.rainxch.core.domain.model.update.UpdateAvailability
+import zed.rainxch.core.domain.model.update.UpdateCheckResult
+import zed.rainxch.core.domain.model.update.UpdateReason
+import zed.rainxch.core.domain.utils.RepoIdCodec
 
 fun InstalledApp.toEntity(): InstalledAppEntity =
     InstalledAppEntity(
@@ -62,10 +67,27 @@ fun InstalledApp.toEntity(): InstalledAppEntity =
         pendingInstallReleasePublishedAt = pendingInstallReleasePublishedAt,
         skippedReleaseTag = skippedReleaseTag,
         sourceHost = sourceHost,
+        boundAt = boundAt,
+        pendingInstallVersionCode = pendingInstallVersionCode,
+        pendingInstallStartedAt = pendingInstallStartedAt,
+        detectAssetRebuildsInRelease = detectAssetRebuildsInRelease,
+        updateCheckMetadataJson =
+            if (isUpdateAvailable && updateReason == UpdateReason.SAME_VERSION_REPUBLISHED) {
+                UpdateCheckMetadataCodec.encode(
+                    UpdateCheckResult(
+                        availability = UpdateAvailability.UpdateAvailable,
+                        reason = UpdateReason.SAME_VERSION_REPUBLISHED,
+                        advisory = advisory,
+                    ),
+                )
+            } else {
+                null
+            },
     )
 
-fun InstalledAppEntity.toDomain(): InstalledApp =
-    InstalledApp(
+fun InstalledAppEntity.toDomain(): InstalledApp {
+    val decodedCheck = updateCheckMetadataJson?.let(UpdateCheckMetadataCodec::decode)
+    return InstalledApp(
         packageName = packageName,
         repoId = repoId,
         repoName = repoName,
@@ -122,5 +144,13 @@ fun InstalledAppEntity.toDomain(): InstalledApp =
         pendingInstallAssetDigest = pendingInstallAssetDigest,
         pendingInstallReleasePublishedAt = pendingInstallReleasePublishedAt,
         skippedReleaseTag = skippedReleaseTag,
-        sourceHost = sourceHost,
+        // Versions 1.8.3 to 1.9.1 stored Codeberg apps without their host.
+        sourceHost = sourceHost ?: RepoIdCodec.sourceHostOf(repoId, repoUrl),
+        boundAt = boundAt,
+        pendingInstallVersionCode = pendingInstallVersionCode,
+        pendingInstallStartedAt = pendingInstallStartedAt,
+        detectAssetRebuildsInRelease = detectAssetRebuildsInRelease,
+        advisory = decodedCheck?.advisory,
+        updateReason = decodedCheck?.reason,
     )
+}

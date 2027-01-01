@@ -1,0 +1,4 @@
+<resources>
+    <string name="import_stars_load_more">Daha fazla göster</string>
+    <string name="import_stars_load_more_failed">Daha fazla yıldızlı repo yüklenemedi. Tekrar deneyin.</string>
+</resources>

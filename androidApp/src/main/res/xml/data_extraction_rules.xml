@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <!-- Only the library and the settings. Everything not listed stays on the device: logs, crash
+         reports and database copies hold private data, sign-ins are locked to the device, and
+         downloads hold install state that must never be restored from another device.
+         The newest writes can still be in the -wal, so it belongs to the database. -->
+    <cloud-backup>
+        <include
+            domain="database"
+            path="github_store.db" />
+        <include
+            domain="database"
+            path="github_store.db-wal" />
+        <include
+            domain="database"
+            path="github_store.db-journal" />
+        <include
+            domain="file"
+            path="github_store.preferences_pb" />
+        <include
+            domain="file"
+            path="datastore/eu_anifantakis_ksafe_datastore_ghs_prefs.preferences_pb" />
+    </cloud-backup>
+    <device-transfer>
+        <include
+            domain="database"
+            path="github_store.db" />
+        <include
+            domain="database"
+            path="github_store.db-wal" />
+        <include
+            domain="database"
+            path="github_store.db-journal" />
+        <include
+            domain="file"
+            path="github_store.preferences_pb" />
+        <include
+            domain="file"
+            path="datastore/eu_anifantakis_ksafe_datastore_ghs_prefs.preferences_pb" />
+    </device-transfer>
+</data-extraction-rules>

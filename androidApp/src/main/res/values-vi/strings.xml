@@ -1,0 +1,7 @@
+<resources>
+    <string name="shortcut_search">Tìm kiếm</string>
+    <string name="shortcut_library">Thư viện</string>
+    <string name="shortcut_favourites">Yêu thích</string>
+    <string name="shortcut_recently_viewed">Đã xem gần đây</string>
+    <string name="shortcut_recent_short">Gần đây</string>
+</resources>

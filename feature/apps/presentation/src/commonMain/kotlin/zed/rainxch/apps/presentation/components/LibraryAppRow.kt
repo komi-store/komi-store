@@ -1,9 +1,7 @@
 package zed.rainxch.apps.presentation.components
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -14,6 +12,7 @@ import zed.rainxch.apps.presentation.AppsAction
 import zed.rainxch.apps.presentation.model.AppItem
 import zed.rainxch.apps.presentation.model.InstalledAppUi
 import zed.rainxch.apps.presentation.model.UpdateState
+import zed.rainxch.apps.presentation.res.apps_remove_from_library_menu
 import zed.rainxch.core.presentation.components.buttons.KomiButton
 import zed.rainxch.core.presentation.components.buttons.KomiButtonSize
 import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
@@ -22,10 +21,16 @@ import zed.rainxch.core.presentation.components.buttons.KomiIconButtonSize
 import zed.rainxch.core.presentation.components.overlays.KomiDropdown
 import zed.rainxch.core.presentation.components.overlays.KomiMenuItem
 import zed.rainxch.core.presentation.components.overlays.KomiMenuTone
+import zed.rainxch.core.presentation.icons.automirrored.rounded.OpenInNew
+import zed.rainxch.core.presentation.icons.rounded.DeleteOutline
+import zed.rainxch.core.presentation.icons.rounded.LinkOff
+import zed.rainxch.core.presentation.utils.downloadFailureResource
+import zed.rainxch.core.presentation.utils.messageResource
 import zed.rainxch.core.presentation.utils.rememberTapCooldown
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.advanced_settings_open
 import zed.rainxch.githubstore.core.presentation.res.apps_compact_more_actions
+import zed.rainxch.githubstore.core.presentation.res.apps_detect_rebuilds_in_release
 import zed.rainxch.githubstore.core.presentation.res.apps_ignore_updates
 import zed.rainxch.githubstore.core.presentation.res.apps_menu_item_active
 import zed.rainxch.githubstore.core.presentation.res.apps_skip_version
@@ -36,6 +41,7 @@ import zed.rainxch.githubstore.core.presentation.res.apps_tag_updates_ignored
 import zed.rainxch.githubstore.core.presentation.res.apps_variant_stale_pick
 import zed.rainxch.githubstore.core.presentation.res.checking
 import zed.rainxch.githubstore.core.presentation.res.delete_task
+import zed.rainxch.githubstore.core.presentation.res.discard_staged_update
 import zed.rainxch.githubstore.core.presentation.res.downloading
 import zed.rainxch.githubstore.core.presentation.res.error_with_message
 import zed.rainxch.githubstore.core.presentation.res.install
@@ -48,6 +54,7 @@ import zed.rainxch.githubstore.core.presentation.res.update
 import zed.rainxch.githubstore.core.presentation.res.variant_label_inline
 import zed.rainxch.githubstore.core.presentation.res.variant_picker_open
 import zed.rainxch.githubstore.core.presentation.res.variant_stale_hint
+import zed.rainxch.apps.presentation.res.Res as AppsRes
 
 // A tracked app in any state but a running download: what it is, where it stands, one action
 // (Install, Update or Open) and a menu with everything else.
@@ -98,7 +105,11 @@ private fun AppItem.status(): Pair<String, LibraryStatusTone> {
     val app = installedApp
     return when {
         updateState is UpdateState.Error -> {
-            stringResource(Res.string.error_with_message, updateState.message) to LibraryStatusTone.Error
+            val message =
+                updateState.installFailureReason?.let { stringResource(it.messageResource) }
+                    ?: updateState.failureCode?.let { stringResource(it.downloadFailureResource()) }
+                    ?: updateState.message
+            stringResource(Res.string.error_with_message, message) to LibraryStatusTone.Error
         }
 
         updateState is UpdateState.CheckingUpdate -> {
@@ -113,7 +124,7 @@ private fun AppItem.status(): Pair<String, LibraryStatusTone> {
             stringResource(Res.string.installing) to LibraryStatusTone.Plain
         }
 
-        app.isParked -> {
+        app.isReadyToInstall -> {
             readyStatus()
         }
 
@@ -121,7 +132,7 @@ private fun AppItem.status(): Pair<String, LibraryStatusTone> {
             staleStatus(app) to LibraryStatusTone.Error
         }
 
-        app.isUpdateAvailable && app.updateCheckEnabled -> {
+        app.hasActualUpdate -> {
             versionLabel to LibraryStatusTone.Accent
         }
 
@@ -134,15 +145,7 @@ private fun AppItem.status(): Pair<String, LibraryStatusTone> {
 // With an update, Update picks the variant again; without one, the row's main action does.
 @Composable
 private fun staleStatus(app: InstalledAppUi): String =
-    stringResource(if (app.hasUpdate) Res.string.variant_stale_hint else Res.string.apps_variant_stale_pick)
-
-private val InstalledAppUi.hasUpdate: Boolean
-    get() = isUpdateAvailable && updateCheckEnabled && !isPendingInstall
-
-// The sync keeps a file whose park was cleared until it can prove the install; that file is not
-// something to offer, so only a live park counts.
-private val InstalledAppUi.isParked: Boolean
-    get() = isPendingInstall && pendingInstallFilePath != null
+    stringResource(if (app.hasActualUpdate) Res.string.variant_stale_hint else Res.string.apps_variant_stale_pick)
 
 @Composable
 private fun AppItem.readyStatus(): Pair<String, LibraryStatusTone> {
@@ -177,7 +180,7 @@ private fun MainAction(
     val app = appItem.installedApp
     val cooldown = rememberTapCooldown()
     when {
-        app.isParked -> {
+        app.isReadyToInstall -> {
             KomiButton(
                 onClick = { cooldown.run { onAction(AppsAction.OnInstallPendingApp(app)) } },
                 label = stringResource(Res.string.install),
@@ -186,7 +189,7 @@ private fun MainAction(
             )
         }
 
-        app.hasUpdate -> {
+        app.hasActualUpdate -> {
             KomiButton(
                 onClick = { cooldown.run { onAction(AppsAction.OnUpdateApp(app)) } },
                 label = stringResource(Res.string.update),
@@ -250,22 +253,50 @@ private fun menuEntries(appItem: AppItem): ImmutableList<KomiMenuItem> {
     val skip = stringResource(Res.string.apps_skip_version)
     val unskip = stringResource(Res.string.apps_skip_version_unskip)
     val deleteTask = stringResource(Res.string.delete_task)
+    val discardStagedUpdate = stringResource(Res.string.discard_staged_update)
     val uninstall = stringResource(Res.string.uninstall)
+    val removeFromLibrary = stringResource(AppsRes.string.apps_remove_from_library_menu)
     val preReleaseOn = stringResource(Res.string.apps_menu_item_active, preRelease)
+    val detectRebuilds = stringResource(Res.string.apps_detect_rebuilds_in_release)
+    val detectRebuildsOn = stringResource(Res.string.apps_menu_item_active, detectRebuilds)
     val ignoreUpdatesOn = stringResource(Res.string.apps_menu_item_active, ignoreUpdates)
     return buildList {
         add(KomiMenuItem(id = MENU_ADVANCED, label = advanced))
         add(KomiMenuItem(id = MENU_VARIANT, label = variant))
         add(KomiMenuItem(id = MENU_PRE_RELEASE, label = if (app.includePreReleases) preReleaseOn else preRelease))
+        if (!app.isMutableRollingSlot) {
+            add(
+                KomiMenuItem(
+                    id = MENU_DETECT_REBUILDS,
+                    label = if (app.detectAssetRebuildsInRelease) detectRebuildsOn else detectRebuilds,
+                ),
+            )
+        }
         add(KomiMenuItem(id = MENU_IGNORE, label = if (app.updateCheckEnabled) ignoreUpdates else ignoreUpdatesOn))
         when {
             app.skippedReleaseTag != null -> add(KomiMenuItem(id = MENU_UNSKIP, label = unskip))
             appItem.canSkipVersion -> add(KomiMenuItem(id = MENU_SKIP, label = skip))
         }
         if (app.isPendingInstall) {
-            add(KomiMenuItem(id = MENU_DISCARD, label = deleteTask, icon = Icons.Rounded.Close, tone = KomiMenuTone.Danger))
+            add(
+                KomiMenuItem(
+                    id = MENU_DISCARD,
+                    label = if (app.isReallyInstalled) discardStagedUpdate else deleteTask,
+                    icon = Icons.Rounded.Close,
+                    tone = KomiMenuTone.Danger,
+                ),
+            )
         } else {
             add(KomiMenuItem(id = MENU_UNINSTALL, label = uninstall, icon = Icons.Rounded.DeleteOutline, tone = KomiMenuTone.Danger))
+        }
+        if (app.isReallyInstalled) {
+            add(
+                KomiMenuItem(
+                    id = MENU_REMOVE_FROM_LIBRARY,
+                    label = removeFromLibrary,
+                    icon = Icons.Rounded.LinkOff,
+                ),
+            )
         }
     }.toImmutableList()
 }
@@ -279,11 +310,13 @@ private fun menuAction(
         MENU_ADVANCED -> AppsAction.OnOpenAdvancedSettings(app)
         MENU_VARIANT -> AppsAction.OnOpenVariantPicker(app = app, resumeUpdateAfterPick = false)
         MENU_PRE_RELEASE -> AppsAction.OnTogglePreReleases(app.packageName, !app.includePreReleases)
+        MENU_DETECT_REBUILDS -> AppsAction.OnToggleDetectRebuilds(app.packageName, !app.detectAssetRebuildsInRelease)
         MENU_IGNORE -> AppsAction.OnToggleUpdateCheck(app.packageName, !app.updateCheckEnabled)
         MENU_SKIP -> app.skipTag()?.let { AppsAction.OnSkipReleaseTag(app.packageName, it) }
         MENU_UNSKIP -> AppsAction.OnUnskipReleaseTag(app.packageName)
         MENU_DISCARD -> AppsAction.OnDiscardPendingInstall(app)
         MENU_UNINSTALL -> AppsAction.OnUninstallApp(app)
+        MENU_REMOVE_FROM_LIBRARY -> AppsAction.OnRemoveFromLibrary(app)
         else -> null
     }
 }
@@ -293,8 +326,10 @@ private fun InstalledAppUi.skipTag(): String? = (latestVersion ?: latestVersionN
 private const val MENU_ADVANCED = "advanced_settings"
 private const val MENU_VARIANT = "variant_picker"
 private const val MENU_PRE_RELEASE = "toggle_pre_releases"
+private const val MENU_DETECT_REBUILDS = "toggle_detect_rebuilds"
 private const val MENU_IGNORE = "toggle_update_check"
 private const val MENU_SKIP = "skip_version"
 private const val MENU_UNSKIP = "unskip_version"
 private const val MENU_DISCARD = "discard_pending"
 private const val MENU_UNINSTALL = "uninstall"
+private const val MENU_REMOVE_FROM_LIBRARY = "remove_from_library"

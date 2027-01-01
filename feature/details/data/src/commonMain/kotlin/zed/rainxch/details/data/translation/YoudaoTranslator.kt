@@ -11,11 +11,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import zed.rainxch.details.domain.model.TranslationResult
 import java.security.MessageDigest
 import kotlin.time.Clock
-import kotlin.time.ExperimentalTime
-import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
 
-@OptIn(ExperimentalTime::class, ExperimentalUuidApi::class)
 internal class YoudaoTranslator(
     private val httpClient: () -> HttpClient,
     private val json: Json,
@@ -109,6 +106,7 @@ internal class YoudaoTranslator(
             "auto", "" -> "auto"
             "zh", "zh-cn", "zh-hans" -> "zh-CHS"
             "zh-tw", "zh-hant" -> "zh-CHT"
+            "pt-br" -> "pt"
             else -> code
         }
 

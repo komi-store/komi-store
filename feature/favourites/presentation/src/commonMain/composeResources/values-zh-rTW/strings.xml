@@ -1,0 +1,4 @@
+<resources>
+    <string name="import_stars_load_more">載入更多</string>
+    <string name="import_stars_load_more_failed">無法載入更多星標倉庫，請重試。</string>
+</resources>

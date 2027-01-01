@@ -1,0 +1,27 @@
+<resources>
+    <string name="tweaks_download_directory_title">ダウンロードフォルダー</string>
+    <string name="tweaks_download_directory_effective">現在: %1$s</string>
+    <string name="tweaks_download_directory_configured">カスタム設定: %1$s</string>
+    <string name="tweaks_download_directory_default">デフォルトのフォルダーを使用中</string>
+    <string name="tweaks_download_directory_custom">カスタムフォルダーを使用中</string>
+    <string name="tweaks_download_directory_internal_fallback">互換用の内部フォルダーを使用中</string>
+    <string name="tweaks_download_directory_fallback_reason">デフォルトのフォルダーに切り替えました。理由: %1$s</string>
+    <string name="tweaks_download_directory_choose">フォルダーを選択</string>
+    <string name="tweaks_download_directory_reset">デフォルトに戻す</string>
+    <string name="tweaks_download_directory_exit_fallback">通常のフォルダーに戻す</string>
+    <string name="tweaks_download_directory_invalid">このフォルダーはダウンロードに使用できません。書き込み可能なローカルフォルダーを選択してください。</string>
+    <string name="tweaks_download_directory_not_writable">フォルダーが存在しないか、書き込みができません。</string>
+    <string name="tweaks_download_directory_save_failed">ダウンロードフォルダーの設定を保存できませんでした。もう一度お試しください。</string>
+    <string name="tweaks_archive_destination_title">ダウンロードをフォルダーにコピー</string>
+    <string name="tweaks_archive_destination_body">フォルダーを選んで「今すぐコピー」をタップしてください。</string>
+    <string name="tweaks_archive_destination_none">フォルダーが選択されていません</string>
+    <string name="tweaks_archive_destination_selected">フォルダー: %1$s</string>
+    <string name="tweaks_archive_destination_choose">フォルダーを選択</string>
+    <string name="tweaks_archive_destination_clear">解除</string>
+    <string name="tweaks_archive_destination_export">今すぐコピー</string>
+    <string name="tweaks_archive_destination_exporting">コピー中…</string>
+    <string name="tweaks_archive_destination_invalid">このフォルダーは使用できません。別のフォルダーを選択してください。</string>
+    <string name="tweaks_archive_destination_export_done">ダウンロードを %1$d 件コピーしました。</string>
+    <string name="tweaks_archive_destination_export_failed">ダウンロードをコピーできませんでした。もう一度お試しください。</string>
+    <string name="tweaks_archive_destination_no_downloads">コピーできる完了済みのダウンロードはありません。</string>
+</resources>

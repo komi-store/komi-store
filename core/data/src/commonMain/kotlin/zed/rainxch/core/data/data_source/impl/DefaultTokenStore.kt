@@ -5,26 +5,21 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import eu.anifantakis.lib.ksafe.KSafe
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.dto.GithubDeviceTokenSuccessDto
-import kotlin.time.Clock
+import zed.rainxch.core.data.secure.KSafeMigrationGate
 import zed.rainxch.core.data.secure.safeDelete
 import zed.rainxch.core.data.secure.safeGet
 import zed.rainxch.core.data.secure.safeGetFlow
 import zed.rainxch.core.data.secure.safePut
+import kotlin.time.Clock
 
 class DefaultTokenStore(
     private val ksafe: KSafe,
@@ -33,46 +28,40 @@ class DefaultTokenStore(
     private val tokenKey = TOKEN_KEY_NAME
     private val legacyKey = stringPreferencesKey("token")
     private val json = Json { ignoreUnknownKeys = true }
-
-    private val migrationLock = Mutex()
-    private val migrationDeferred = CompletableDeferred<Unit>()
-    private val migrationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-
-    init {
-        migrationScope.launch {
-            runCatching { migrateIfNeeded() }
-            migrationDeferred.complete(Unit)
-        }
-    }
+    private val migrationGate = KSafeMigrationGate { migrateIfNeeded() }
 
     override suspend fun save(token: GithubDeviceTokenSuccessDto) {
-        migrationDeferred.await()
-        val stamped = token.copy(
-            savedAtEpochMillis = token.savedAtEpochMillis ?: Clock.System.now().toEpochMilliseconds(),
-        )
+        migrationGate.await()
+        val stamped =
+            token.copy(
+                savedAtEpochMillis = token.savedAtEpochMillis ?: Clock.System.now().toEpochMilliseconds(),
+            )
         ksafe.safePut(tokenKey, stamped)
     }
 
-    override fun tokenFlow(): Flow<GithubDeviceTokenSuccessDto?> = flow {
-        migrationDeferred.await()
-        emitAll(ksafe.safeGetFlow<GithubDeviceTokenSuccessDto?>(tokenKey, null))
-    }
+    override fun tokenFlow(): Flow<GithubDeviceTokenSuccessDto?> =
+        flow {
+            migrationGate.await()
+            emitAll(ksafe.safeGetFlow<GithubDeviceTokenSuccessDto?>(tokenKey, null))
+        }
 
     override suspend fun currentToken(): GithubDeviceTokenSuccessDto? {
-        migrationDeferred.await()
-        return runCatching {
-            ksafe.safeGet<GithubDeviceTokenSuccessDto?>(tokenKey, null)
-        }.getOrNull()
+        migrationGate.await()
+        return ksafe.safeGet<GithubDeviceTokenSuccessDto?>(tokenKey, null)
     }
 
-    override fun blockingCurrentToken(): GithubDeviceTokenSuccessDto? =
-        runBlocking { currentToken() }
+    override fun blockingCurrentToken(): GithubDeviceTokenSuccessDto? = runBlocking { currentToken() }
 
     override suspend fun clear() {
-        migrationDeferred.await()
-
+        migrationGate.await()
         ksafe.safeDelete(tokenKey)
-        runCatching { legacyDataStore.edit { it.remove(legacyKey) } }
+        try {
+            legacyDataStore.edit { it.remove(legacyKey) }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            // Best-effort cleanup of legacy key.
+        }
     }
 
     override suspend fun isTokenExpired(): Boolean {
@@ -83,29 +72,35 @@ class DefaultTokenStore(
         return Clock.System.now().toEpochMilliseconds() > expiresAtMillis
     }
 
-    private suspend fun migrateIfNeeded() = migrationLock.withLock {
-        val existing = runCatching {
-            ksafe.safeGet<GithubDeviceTokenSuccessDto?>(tokenKey, null)
-        }.getOrNull()
-        if (existing != null) return@withLock
+    private suspend fun migrateIfNeeded() {
+        val existing = ksafe.safeGet<GithubDeviceTokenSuccessDto?>(tokenKey, null)
+        val legacyRaw = if (existing == null) readLegacyTokenRaw() else null
+        val parsed =
+            legacyRaw?.let { raw ->
+                runCatching { json.decodeFromString(GithubDeviceTokenSuccessDto.serializer(), raw) }.getOrNull()
+            }
+        if (parsed != null && ksafe.safePut(tokenKey, parsed)) {
+            clearLegacyToken()
+        }
+    }
 
-        val legacyRaw = runCatching {
+    private suspend fun readLegacyTokenRaw(): String? =
+        try {
             legacyDataStore.data.first()[legacyKey]
-        }.getOrNull() ?: return@withLock
-
-        val parsed = runCatching {
-            json.decodeFromString(GithubDeviceTokenSuccessDto.serializer(), legacyRaw)
-        }.getOrNull() ?: run {
-
-            return@withLock
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            null
         }
 
-        val putOk = ksafe.safePut(tokenKey, parsed)
-        if (!putOk) {
-
-            return@withLock
+    private suspend fun clearLegacyToken() {
+        try {
+            legacyDataStore.edit { it.remove(legacyKey) }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Throwable) {
+            // Ignore legacy cleanup failure after successful KSafe write.
         }
-        runCatching { legacyDataStore.edit { it.remove(legacyKey) } }
     }
 
     private companion object {

@@ -4,6 +4,7 @@ import org.jetbrains.compose.resources.StringResource
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
+import zed.rainxch.core.domain.use_cases.RemovedLibraryApp
 import zed.rainxch.details.domain.model.ReleaseCategory
 import zed.rainxch.details.presentation.model.TranslationTarget
 
@@ -23,6 +24,8 @@ sealed interface DetailsAction {
     data object Retry : DetailsAction
 
     data object RetryReleases : DetailsAction
+
+    data object LoadDeferredSections : DetailsAction
 
     data object Refresh : DetailsAction
 
@@ -51,6 +54,10 @@ sealed interface DetailsAction {
     data object OnDismissUnlinkConfirmation : DetailsAction
 
     data object OnConfirmUnlinkExternalApp : DetailsAction
+
+    data class OnUndoRemoveFromLibrary(
+        val removed: RemovedLibraryApp,
+    ) : DetailsAction
 
     data class DownloadAsset(
         val downloadUrl: String,
@@ -151,6 +158,8 @@ sealed interface DetailsAction {
     data object UnpinPreferredVariant : DetailsAction
 
     data object ToggleIncludeBetas : DetailsAction
+
+    data object ToggleDetectAssetRebuilds : DetailsAction
 
     data object SwitchToStable : DetailsAction
 

@@ -1,0 +1,11 @@
+<resources>
+    <string name="apps_remove_from_library_menu">Quitar de la biblioteca / Dejar de rastrear</string>
+    <string name="apps_remove_from_library_dialog_title">¿Quitar de la biblioteca?</string>
+    <string name="apps_remove_from_library_dialog_confirm">Quitar de la biblioteca</string>
+    <string name="apps_remove_from_library_failure">No se pudo quitar %1$s de la biblioteca. Inténtalo de nuevo.</string>
+    <string name="link_smart_search_waiting_for_network">Esperando conexión. Tu búsqueda se conserva. Reinténtalo cuando vuelvas a tener conexión.</string>
+    <string name="external_import_waiting_for_network_title">Esperando conexión</string>
+    <string name="external_import_waiting_for_network_body">Las aplicaciones analizadas y las coincidencias ya encontradas se conservan. El proceso seguirá automáticamente cuando vuelva la conexión, o puedes reintentarlo ahora.</string>
+    <string name="external_import_waiting_for_network_retry">Reintentar ahora</string>
+    <string name="starred_picker_load_more">Cargar más</string>
+</resources>
