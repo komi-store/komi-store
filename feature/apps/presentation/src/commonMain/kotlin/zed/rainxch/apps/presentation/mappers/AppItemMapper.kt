@@ -137,10 +137,10 @@ private suspend fun buildVersionLabel(
         }
 
     val base =
-        if (targetVersion != null) {
-            getString(Res.string.apps_version_update, installedVersion, targetVersion)
-        } else {
-            installedVersion
+        when {
+            targetVersion == null -> installedVersion
+            installedVersion.isBlank() -> targetVersion
+            else -> getString(Res.string.apps_version_update, installedVersion, targetVersion)
         }
 
     return if (displayDate != null) {

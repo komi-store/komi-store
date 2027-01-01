@@ -11,6 +11,7 @@ import zed.rainxch.core.domain.update.UpdateAdvisory
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.apps_recheck_pending
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -105,6 +106,20 @@ class AppItemDowngradeGuardTest {
 
             val label = linked.toAppItem(isRecheckPending = true).idleVersionLabel
             assertTrue("v1.0.0" in label && getString(Res.string.apps_recheck_pending) in label, label)
+        }
+
+    @Test
+    fun a_waiting_first_install_shows_only_its_own_version() =
+        runBlocking {
+            val waiting =
+                sampleUiApp(
+                    installedVersion = "",
+                    latestVersion = "v2.0.0",
+                    isUpdateAvailable = false,
+                    isPendingInstall = true,
+                ).copy(pendingInstallVersion = "v2.0.0")
+
+            assertEquals("v2.0.0", waiting.toAppItem().versionLabel)
         }
 
     @Suppress("LongParameterList")
