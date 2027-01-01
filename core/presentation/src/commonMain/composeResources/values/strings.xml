@@ -902,7 +902,7 @@
 
     <string name="translation_intro">Choose the service used to translate README content.</string>
     <string name="translation_provider_title">Translation Service</string>
-    <string name="translation_provider_description">Google works globally without configuration. Youdao works from mainland China but requires API credentials from Youdao's developer portal.</string>
+    <string name="translation_provider_description">Index-Translate works without a key. Baidu and Youdao are local Chinese services that require developer credentials; Google works globally without configuration.</string>
     <string name="translation_provider_google">Google</string>
     <string name="translation_provider_youdao">Youdao</string>
     <string name="translation_provider_saved">Translation service updated</string>
@@ -930,6 +930,28 @@
     <string name="translation_microsoft_save">Save credentials</string>
     <string name="translation_microsoft_saved">Microsoft Translator credentials saved</string>
     <string name="translation_microsoft_get_free_key">Get a free Azure key →</string>
+    <string name="translation_provider_index">Index-Translate (free)</string>
+    <string name="translation_provider_baidu">Baidu</string>
+    <string name="translation_baidu_help">Create a general text translation app at fanyi-api.baidu.com to get the AppID and key. The free monthly quota is limited.</string>
+    <string name="translation_baidu_get_key">Open Baidu Translate console</string>
+    <string name="translation_baidu_app_id">AppID</string>
+    <string name="translation_baidu_app_secret">App key</string>
+    <string name="translation_baidu_save">Save credentials</string>
+    <string name="translation_provider_openai_compatible">OpenAI-compatible</string>
+    <string name="translation_openai_compatible_help">Works with Zhipu GLM, OpenAI and local OpenAI-compatible servers. The base URL defaults to OpenAI when empty; enter the model and key. Leave the key empty only for a local server that does not require one.</string>
+    <string name="translation_openai_compatible_base_url">API base URL</string>
+    <string name="translation_openai_compatible_model">Model</string>
+    <string name="translation_openai_compatible_api_key">API key (optional)</string>
+    <string name="translation_openai_compatible_save">Save configuration</string>
+    <string name="translation_openai_models_refresh">Fetch models</string>
+    <string name="translation_openai_models_loading">Fetching…</string>
+    <string name="translation_openai_models_failed">Could not fetch the model list. Check the base URL and key, or enter the model manually.</string>
+    <string name="translation_openai_prompt">Prompt template</string>
+    <string name="translation_openai_prompt_help">Use {target}, {source} and {text} as placeholders. If {text} is omitted, the source text is appended.</string>
+    <string name="translation_allow_insecure_http">Allow insecure HTTP</string>
+    <string name="translation_allow_insecure_http_help">For a server on your own network with an http:// address, such as Ollama. Internet addresses always need https://.</string>
+    <string name="translation_insecure_http_off">Turn on Allow insecure HTTP below to use an http:// address.</string>
+    <string name="translation_index_disclosure">Free and keyless. The text you translate, such as READMEs and release notes, is sent to Bilibili's public index-translate endpoint; do not use it for private repositories.</string>
 
     <!-- E1: External import wizard -->
     <string name="external_import_top_bar_title">Import installed apps</string>

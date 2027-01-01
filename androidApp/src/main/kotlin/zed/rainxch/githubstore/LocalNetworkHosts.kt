@@ -49,14 +49,10 @@ internal fun localNetworkHosts(
             val usesSystemProxy = configs.any { it == ProxyConfig.System }
             explicitHosts to usesSystemProxy
         }
-    val translationHost =
-        combine(tweaksRepository.getTranslationProvider(), tweaksRepository.getLibreTranslateBaseUrl()) { provider, url ->
-            url.takeIf { provider == TranslationProvider.LIBRE_TRANSLATE && it.isNotBlank() }
-        }
     val tokenHosts = hostTokenRepository.observeAll().map { tokens -> tokens.map { it.host } }
     val customMirrorTemplate = mirrorRepository.observeCustomTemplate().map { it.takeIf(String::isNotBlank) }
     val auxHosts =
-        combine(tweaksRepository.getCustomForgeHosts(), translationHost, tokenHosts, customMirrorTemplate) {
+        combine(tweaksRepository.getCustomForgeHosts(), translationHost(tweaksRepository), tokenHosts, customMirrorTemplate) {
             forges,
             translation,
             tokens,
@@ -87,6 +83,19 @@ internal fun localNetworkHosts(
     }.distinctUntilChanged()
         .flowOn(Dispatchers.IO)
 }
+
+private fun translationHost(tweaksRepository: TweaksRepository): Flow<String?> =
+    combine(
+        tweaksRepository.getTranslationProvider(),
+        tweaksRepository.getLibreTranslateBaseUrl(),
+        tweaksRepository.getOpenAiBaseUrl(),
+    ) { provider, libreUrl, openAiUrl ->
+        when (provider) {
+            TranslationProvider.LIBRE_TRANSLATE -> libreUrl
+            TranslationProvider.OPENAI_COMPATIBLE -> openAiUrl
+            else -> null
+        }?.takeIf { it.isNotBlank() }
+    }
 
 @SuppressLint("MissingPermission")
 private fun defaultNetworkChanges(connectivityManager: ConnectivityManager?): Flow<Long> =

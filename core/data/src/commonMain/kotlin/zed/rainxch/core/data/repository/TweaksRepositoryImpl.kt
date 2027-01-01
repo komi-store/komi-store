@@ -2,11 +2,6 @@ package zed.rainxch.core.data.repository
 
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.core.longPreferencesKey
-import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.core.stringSetPreferencesKey
 import eu.anifantakis.lib.ksafe.KSafe
 import eu.anifantakis.lib.ksafe.KSafeWriteMode
 import kotlinx.coroutines.flow.Flow
@@ -17,9 +12,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import zed.rainxch.core.data.download.DownloadDirectoryFallbackKeys
 import zed.rainxch.core.data.secure.KSafeMigrationGate
-import zed.rainxch.core.data.secure.MigrationEntry
 import zed.rainxch.core.data.secure.migrateDataStoreToKSafe
 import zed.rainxch.core.data.secure.safeDelete
 import zed.rainxch.core.data.secure.safeGet
@@ -36,6 +29,8 @@ import zed.rainxch.core.domain.model.appearance.MangaPaperId
 import zed.rainxch.core.domain.model.installation.InstallerType
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import zed.rainxch.core.domain.model.settings.AppLanguages
+import zed.rainxch.core.domain.model.settings.OpenAiCompatibleDefaults
+import zed.rainxch.core.domain.model.settings.OpenAiTranslationPrompt
 import zed.rainxch.core.domain.model.settings.TranslationProvider
 import zed.rainxch.core.domain.repository.DEFAULT_MAX_CONCURRENT_REQUESTS
 import zed.rainxch.core.domain.repository.MAX_CONCURRENT_REQUESTS
@@ -309,6 +304,60 @@ class TweaksRepositoryImpl(
         migrationGate.await()
         val trimmed = appSecret.trim()
         if (trimmed.isEmpty()) ksafe.safeDelete(K_YOUDAO_APP_SECRET) else ksafe.safePut(K_YOUDAO_APP_SECRET, trimmed)
+    }
+
+    override fun getBaiduAppId(): Flow<String> = gatedGetFlow(K_BAIDU_APP_ID, "")
+
+    override suspend fun setBaiduAppId(appId: String) {
+        migrationGate.await()
+        val trimmed = appId.trim()
+        if (trimmed.isEmpty()) ksafe.safeDelete(K_BAIDU_APP_ID) else ksafe.safePut(K_BAIDU_APP_ID, trimmed)
+    }
+
+    override fun getBaiduAppSecret(): Flow<String> = gatedGetFlow(K_BAIDU_APP_SECRET, "")
+
+    override suspend fun setBaiduAppSecret(appSecret: String) {
+        migrationGate.await()
+        val trimmed = appSecret.trim()
+        if (trimmed.isEmpty()) ksafe.safeDelete(K_BAIDU_APP_SECRET) else ksafe.safePut(K_BAIDU_APP_SECRET, trimmed)
+    }
+
+    override fun getOpenAiBaseUrl(): Flow<String> = gatedGetFlow(K_OPENAI_BASE_URL, OpenAiCompatibleDefaults.BASE_URL)
+
+    override suspend fun setOpenAiBaseUrl(url: String) {
+        migrationGate.await()
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) ksafe.safeDelete(K_OPENAI_BASE_URL) else ksafe.safePut(K_OPENAI_BASE_URL, trimmed)
+    }
+
+    override fun getOpenAiModel(): Flow<String> = gatedGetFlow(K_OPENAI_MODEL, "")
+
+    override suspend fun setOpenAiModel(model: String) {
+        migrationGate.await()
+        val trimmed = model.trim()
+        if (trimmed.isEmpty()) ksafe.safeDelete(K_OPENAI_MODEL) else ksafe.safePut(K_OPENAI_MODEL, trimmed)
+    }
+
+    override fun getOpenAiApiKey(): Flow<String> = gatedGetFlow(K_OPENAI_API_KEY, "")
+
+    override suspend fun setOpenAiApiKey(apiKey: String) {
+        migrationGate.await()
+        val trimmed = apiKey.trim()
+        if (trimmed.isEmpty()) ksafe.safeDelete(K_OPENAI_API_KEY) else ksafe.safePut(K_OPENAI_API_KEY, trimmed)
+    }
+
+    override fun getOpenAiPrompt(): Flow<String> = gatedGetFlow(K_OPENAI_PROMPT, OpenAiTranslationPrompt.DEFAULT)
+
+    override suspend fun setOpenAiPrompt(prompt: String) {
+        migrationGate.await()
+        if (prompt.isBlank()) ksafe.safeDelete(K_OPENAI_PROMPT) else ksafe.safePut(K_OPENAI_PROMPT, prompt)
+    }
+
+    override fun getAllowInsecureHttp(): Flow<Boolean> = gatedGetFlow(K_ALLOW_INSECURE_HTTP, false)
+
+    override suspend fun setAllowInsecureHttp(enabled: Boolean) {
+        migrationGate.await()
+        ksafe.safePut(K_ALLOW_INSECURE_HTTP, enabled)
     }
 
     override fun getLibreTranslateBaseUrl(): Flow<String> = gatedGetFlow(K_LIBRE_BASE_URL, "")
@@ -632,46 +681,6 @@ class TweaksRepositoryImpl(
         ksafe.safePut(K_MAX_CONCURRENT_REQUESTS, count.coerceIn(MIN_CONCURRENT_REQUESTS, MAX_CONCURRENT_REQUESTS))
     }
 
-    private fun legacyEntries(): List<MigrationEntry> =
-        listOf(
-            MigrationEntry(stringPreferencesKey("app_theme"), K_THEME),
-            MigrationEntry(booleanPreferencesKey("amoled_theme"), K_AMOLED),
-            MigrationEntry(booleanPreferencesKey("is_dark_theme"), K_IS_DARK),
-            MigrationEntry(stringPreferencesKey("font_theme"), K_FONT),
-            MigrationEntry(stringSetPreferencesKey("discovery_platforms"), K_DISCOVERY_PLATFORMS),
-            MigrationEntry(booleanPreferencesKey("auto_detect_clipboard_links"), K_AUTO_DETECT_CLIPBOARD),
-            MigrationEntry(stringPreferencesKey("installer_type"), K_INSTALLER_TYPE),
-            MigrationEntry(stringPreferencesKey("installer_attribution"), K_INSTALLER_ATTRIBUTION),
-            MigrationEntry(booleanPreferencesKey("auto_update_enabled"), K_AUTO_UPDATE),
-            MigrationEntry(booleanPreferencesKey("update_check_enabled"), K_UPDATE_CHECK_ENABLED),
-            MigrationEntry(longPreferencesKey("update_check_interval_hours"), K_UPDATE_CHECK_INTERVAL),
-            MigrationEntry(booleanPreferencesKey("include_pre_releases"), K_INCLUDE_PRE_RELEASES),
-            MigrationEntry(booleanPreferencesKey("hide_seen_enabled"), K_HIDE_SEEN_ENABLED),
-            MigrationEntry(booleanPreferencesKey("scrollbar_enabled"), K_SCROLLBAR_ENABLED),
-            MigrationEntry(stringPreferencesKey("translation_provider"), K_TRANSLATION_PROVIDER),
-            MigrationEntry(stringPreferencesKey("youdao_app_key"), K_YOUDAO_APP_KEY),
-            MigrationEntry(stringPreferencesKey("youdao_app_secret"), K_YOUDAO_APP_SECRET),
-            MigrationEntry(stringPreferencesKey("app_language"), K_APP_LANGUAGE),
-            MigrationEntry(booleanPreferencesKey("auto_translate_enabled"), K_AUTO_TRANSLATE_ENABLED),
-            MigrationEntry(stringPreferencesKey("auto_translate_target_lang"), K_AUTO_TRANSLATE_TARGET),
-            MigrationEntry(booleanPreferencesKey("external_import_enabled"), K_EXTERNAL_IMPORT_ENABLED),
-            MigrationEntry(booleanPreferencesKey("external_match_search_enabled"), K_EXTERNAL_MATCH_SEARCH_ENABLED),
-            MigrationEntry(intPreferencesKey("external_import_banner_dismissed_at"), K_EXTERNAL_IMPORT_BANNER_DISMISSED_AT),
-            MigrationEntry(booleanPreferencesKey("apk_inspect_coachmark_shown"), K_APK_INSPECT_COACHMARK_SHOWN),
-            MigrationEntry(booleanPreferencesKey("channel_chip_coachmark_shown"), K_CHANNEL_CHIP_COACHMARK_SHOWN),
-            MigrationEntry(booleanPreferencesKey("show_all_platforms"), K_SHOW_ALL_PLATFORMS),
-            MigrationEntry(booleanPreferencesKey("battery_opt_prompt_dismissed"), K_BATTERY_OPT_PROMPT_DISMISSED),
-            MigrationEntry(intPreferencesKey("last_seen_whats_new_version_code"), K_LAST_SEEN_WHATS_NEW_VERSION_CODE),
-            MigrationEntry(stringSetPreferencesKey("announcements_dismissed_ids"), K_ANNOUNCEMENTS_DISMISSED_IDS),
-            MigrationEntry(stringSetPreferencesKey("announcements_acknowledged_ids"), K_ANNOUNCEMENTS_ACKNOWLEDGED_IDS),
-            MigrationEntry(stringSetPreferencesKey("announcements_muted_categories"), K_ANNOUNCEMENTS_MUTED_CATEGORIES),
-            MigrationEntry(longPreferencesKey("announcements_last_fetched_at"), K_ANNOUNCEMENTS_LAST_FETCHED_AT),
-            MigrationEntry(stringPreferencesKey("apps_sort_rule"), K_APPS_SORT_RULE),
-            MigrationEntry(stringPreferencesKey("starred_sort_rule"), K_STARRED_SORT_RULE),
-            MigrationEntry(stringPreferencesKey("favourites_sort_rule"), K_FAVOURITES_SORT_RULE),
-            MigrationEntry(stringSetPreferencesKey("custom_forge_hosts"), K_CUSTOM_FORGE_HOSTS),
-        )
-
     override fun getCustomForgeHosts(): Flow<Set<String>> =
         gatedGetFlow<List<String>>(K_CUSTOM_FORGE_HOSTS, emptyList()).map { stored ->
             stored.mapNotNull { it.trim().lowercase().takeIf(String::isNotEmpty) }.toSet()
@@ -724,69 +733,13 @@ class TweaksRepositoryImpl(
         private const val DEFAULT_UPDATE_CHECK_INTERVAL_HOURS = 12L
         internal const val MIGRATION_MARKER = "__migrated_from_datastore_v1__"
 
-        private const val K_DOWNLOAD_DIRECTORY = "custom_download_directory"
-        private const val K_DETAILS_SEED_COLORS = "details_seed_colors"
         internal const val K_THEME = "app_theme"
-        private const val K_AMOLED = "amoled_theme"
-        private const val K_IS_DARK = "is_dark_theme"
-        private const val K_FONT = "font_theme"
         internal const val K_PERSONALITY = "app_personality"
-        private const val K_ACCENT = "app_accent"
-        private const val K_DISCOVERY_PLATFORMS = "discovery_platforms"
-        private const val K_AUTO_DETECT_CLIPBOARD = "auto_detect_clipboard_links"
-        private const val K_INSTALLER_TYPE = "installer_type"
-        private const val K_EXTERNAL_INSTALLER = "external_installer_package"
-        private const val K_INSTALLER_ATTRIBUTION = "installer_attribution"
-        private const val K_AUTO_UPDATE = "auto_update_enabled"
-        private const val K_AUTO_UPDATE_DEFAULT_INSTALLER = "auto_update_default_installer_enabled"
-        private const val K_AUTO_UPDATE_ALLOW_METERED = "auto_update_allow_metered"
-        private const val K_UPDATE_CHECK_ENABLED = "update_check_enabled"
-        private const val K_UPDATE_CHECK_INTERVAL = "update_check_interval_hours"
-        private const val K_INCLUDE_PRE_RELEASES = "include_pre_releases"
-        private const val K_HIDE_SEEN_ENABLED = "hide_seen_enabled"
-        private const val K_SCROLLBAR_ENABLED = "scrollbar_enabled"
-        private const val K_DISPLAY_MODE_ID = "display_mode_id"
-        private const val K_TRANSLATION_PROVIDER = "translation_provider"
-        private const val K_YOUDAO_APP_KEY = "youdao_app_key"
-        private const val K_YOUDAO_APP_SECRET = "youdao_app_secret"
-        private const val K_LIBRE_BASE_URL = "libre_translate_base_url"
-        private const val K_LIBRE_API_KEY = "libre_translate_api_key"
-        private const val K_DEEPL_AUTH_KEY = "deepl_auth_key"
-        private const val K_MS_KEY = "microsoft_translator_key"
-        private const val K_MS_REGION = "microsoft_translator_region"
-        private const val K_APP_LANGUAGE = "app_language"
-        private const val K_AUTO_TRANSLATE_ENABLED = "auto_translate_enabled"
-        private const val K_AUTO_TRANSLATE_TARGET = "auto_translate_target_lang"
-        private const val K_EXTERNAL_IMPORT_ENABLED = "external_import_enabled"
-        private const val K_EXTERNAL_MATCH_SEARCH_ENABLED = "external_match_search_enabled"
-        private const val K_EXTERNAL_IMPORT_BANNER_DISMISSED_AT = "external_import_banner_dismissed_at"
-        private const val K_APK_INSPECT_COACHMARK_SHOWN = "apk_inspect_coachmark_shown"
-        private const val K_CHANNEL_CHIP_COACHMARK_SHOWN = "channel_chip_coachmark_shown"
-        private const val K_SHOW_ALL_PLATFORMS = "show_all_platforms"
-        private const val K_DETAIL_AUTO_LOAD_SECTIONS = "detail_auto_load_sections"
-        private const val K_REPO_GRID_LAYOUT = "repo_grid_layout"
-        private const val K_BATTERY_OPT_PROMPT_DISMISSED = "battery_opt_prompt_dismissed"
         internal const val K_LAST_SEEN_WHATS_NEW_VERSION_CODE = "last_seen_whats_new_version_code"
-        private const val K_MANGA_PAPER = "manga_paper"
-        private const val K_ANNOUNCEMENTS_DISMISSED_IDS = "announcements_dismissed_ids"
-        private const val K_ANNOUNCEMENTS_ACKNOWLEDGED_IDS = "announcements_acknowledged_ids"
-        private const val K_ANNOUNCEMENTS_MUTED_CATEGORIES = "announcements_muted_categories"
-        private const val K_ANNOUNCEMENTS_LAST_FETCHED_AT = "announcements_last_fetched_at"
-        private const val K_DIAG_VISIBLE_LEVELS = "diagnostic_visible_levels"
-        private const val K_DIAG_CAPACITY_MIB = "diagnostic_capacity_mib"
         private const val DIAGNOSTIC_VISIBLE_NONE = "NONE"
         private const val MIN_DIAGNOSTIC_CAPACITY_MIB = 4L
         private const val DEFAULT_DIAGNOSTIC_CAPACITY_MIB = MIN_DIAGNOSTIC_CAPACITY_MIB
         private val DEFAULT_DIAGNOSTIC_VISIBLE_LEVELS = setOf(DiagnosticSeverity.WARN, DiagnosticSeverity.ERROR)
-        private const val K_APPS_SORT_RULE = "apps_sort_rule"
-        private const val K_STARRED_SORT_RULE = "starred_sort_rule"
-        private const val K_FAVOURITES_SORT_RULE = "favourites_sort_rule"
-        private const val K_INTERNAL_DOWNLOAD_FALLBACK =
-            DownloadDirectoryFallbackKeys.INTERNAL_FALLBACK_ACTIVE
-        private const val K_CUSTOM_DOWNLOAD_DIRECTORY = "live_download_directory"
-        private const val K_CONTENT_WIDTH = "content_width"
-        private const val K_CUSTOM_FORGE_HOSTS = "custom_forge_hosts"
         internal const val K_THEME_ONBOARDING_COMPLETED = "theme_onboarding_completed"
-        private const val K_MAX_CONCURRENT_REQUESTS = "max_concurrent_requests"
     }
 }

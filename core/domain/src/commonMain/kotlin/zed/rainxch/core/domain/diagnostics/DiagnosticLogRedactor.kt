@@ -4,7 +4,7 @@ object DiagnosticLogRedactor {
     private const val REDACTED = "[REDACTED]"
 
     private const val SECRET_PARAMETER_NAMES =
-        "access_token|refresh_token|id_token|token|api_key|apikey|client_secret|password"
+        "access_token|refresh_token|id_token|token|api_key|apikey|key|client_secret|password"
 
     private val authorizationHeader =
         Regex("""(?i)\b(authorization\s*[:=]\s*)(bearer|token|basic)\s+([^\s,;\[\])}"']+)""")

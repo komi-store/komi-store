@@ -17,8 +17,10 @@ import zed.rainxch.core.domain.network.DownloadArchiveExporter
 import zed.rainxch.core.domain.network.DownloadDirectoryStatus
 import zed.rainxch.core.domain.network.DownloadTargetResolver
 import zed.rainxch.core.domain.network.DownloadTargetSnapshot
+import zed.rainxch.core.domain.network.LocalNetworkAccessGate
 import zed.rainxch.core.domain.network.ProxyTester
 import zed.rainxch.core.domain.network.TargetDirectoryStatus
+import zed.rainxch.core.domain.network.TranslationModelCatalog
 import zed.rainxch.core.domain.repository.CacheRepository
 import zed.rainxch.core.domain.repository.ExternalInstallerRepository
 import zed.rainxch.core.domain.repository.ProxyRepository
@@ -272,11 +274,13 @@ class TweaksDownloadDirectoryTest {
     ): TweaksViewModel =
         TweaksViewModel(
             tweaksRepository = tweaks,
+            translationModelCatalog = stub(TranslationModelCatalog::class.java),
             externalInstallerRepository = stub(ExternalInstallerRepository::class.java),
             appVersionInfo = stub(AppVersionInfo::class.java),
             installerStatusProvider = stub(InstallerStatusProvider::class.java),
             proxyRepository = stub(ProxyRepository::class.java),
             proxyTester = stub(ProxyTester::class.java),
+            localNetworkAccessGate = stub(LocalNetworkAccessGate::class.java),
             updateScheduleManager = stub(UpdateScheduleManager::class.java),
             seenReposRepository = stub(SeenReposRepository::class.java),
             logger = stub(KomiStoreLogger::class.java),

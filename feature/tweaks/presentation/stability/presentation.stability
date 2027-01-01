@@ -296,6 +296,14 @@ private fun zed.rainxch.tweaks.presentation.components.sections.AutoUpdateSettin
     - onAction: STABLE (function type)
 
 @Composable
+private fun zed.rainxch.tweaks.presentation.components.sections.BaiduCredentialsForm(state: zed.rainxch.tweaks.presentation.TweaksState, onAction: kotlin.Function1<zed.rainxch.tweaks.presentation.TweaksAction, kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - state: UNSTABLE (has mutable properties or unstable members)
+    - onAction: STABLE (function type)
+
+@Composable
 private fun zed.rainxch.tweaks.presentation.components.sections.BatteryOptimizationGroup(onOpenSettings: kotlin.Function0<kotlin.Unit>, onDismiss: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
@@ -422,6 +430,12 @@ private fun zed.rainxch.tweaks.presentation.components.sections.HintRow(text: ko
     - text: STABLE (String is immutable)
 
 @Composable
+private fun zed.rainxch.tweaks.presentation.components.sections.IndexTranslateDisclosure(): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+
+@Composable
 public fun zed.rainxch.tweaks.presentation.components.sections.InstallSectionContent(state: zed.rainxch.tweaks.presentation.TweaksState, onAction: kotlin.Function1<zed.rainxch.tweaks.presentation.TweaksAction, kotlin.Unit>, modifier: androidx.compose.ui.Modifier): kotlin.Unit
   skippable: true
   restartable: true
@@ -487,6 +501,14 @@ public fun zed.rainxch.tweaks.presentation.components.sections.LookAndFeelSectio
 
 @Composable
 private fun zed.rainxch.tweaks.presentation.components.sections.MicrosoftCredentialsForm(state: zed.rainxch.tweaks.presentation.TweaksState, onAction: kotlin.Function1<zed.rainxch.tweaks.presentation.TweaksAction, kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - state: UNSTABLE (has mutable properties or unstable members)
+    - onAction: STABLE (function type)
+
+@Composable
+private fun zed.rainxch.tweaks.presentation.components.sections.OpenAiCompatibleCredentialsForm(state: zed.rainxch.tweaks.presentation.TweaksState, onAction: kotlin.Function1<zed.rainxch.tweaks.presentation.TweaksAction, kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:

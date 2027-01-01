@@ -42,6 +42,7 @@ import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.data.network.ProxyTesterImpl
 import zed.rainxch.core.data.network.StreamDigestVerifier
 import zed.rainxch.core.data.network.TranslationClientProvider
+import zed.rainxch.core.data.network.TranslationModelCatalogImpl
 import zed.rainxch.core.data.repository.AnnouncementsCacheStoreImpl
 import zed.rainxch.core.data.repository.AnnouncementsRepositoryImpl
 import zed.rainxch.core.data.repository.BrowseFilterStoreImpl
@@ -68,6 +69,7 @@ import zed.rainxch.core.domain.model.system.Platform
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.MirrorLatencyProbe
 import zed.rainxch.core.domain.network.ProxyTester
+import zed.rainxch.core.domain.network.TranslationModelCatalog
 import zed.rainxch.core.domain.repository.AnnouncementsCacheStore
 import zed.rainxch.core.domain.repository.AnnouncementsRepository
 import zed.rainxch.core.domain.repository.BrowseFilterStore
@@ -393,6 +395,10 @@ val networkModule =
             TranslationClientProvider(
                 proxyConfigFlow = ProxyManager.configFlow(ProxyScope.TRANSLATION),
             )
+        }
+
+        single<TranslationModelCatalog> {
+            TranslationModelCatalogImpl(clientFor = get<TranslationClientProvider>()::clientFor)
         }
 
         single<TokenStore> {

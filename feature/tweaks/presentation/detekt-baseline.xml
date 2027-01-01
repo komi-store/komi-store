@@ -52,6 +52,7 @@
     <ID>TooGenericExceptionCaught:RestartApp.jvm.kt$t: Throwable</ID>
     <ID>TooGenericExceptionCaught:SkippedUpdatesViewModel.kt$SkippedUpdatesViewModel$e: Exception</ID>
     <ID>TooGenericExceptionCaught:TweaksViewModel.kt$TweaksViewModel$e: Exception</ID>
+    <ID>TooGenericExceptionCaught:TweaksViewModel.kt$TweaksViewModel$t: Exception</ID>
     <ID>TooManyFunctions:Installation.kt$zed.rainxch.tweaks.presentation.components.sections.Installation.kt</ID>
     <ID>TooManyFunctions:TweaksViewModel.kt$TweaksViewModel : ViewModel</ID>
     <ID>UnusedParameter:Installation.kt$type: InstallerType</ID>

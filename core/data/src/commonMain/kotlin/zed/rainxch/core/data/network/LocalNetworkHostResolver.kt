@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import zed.rainxch.core.domain.network.isLocalNetworkAddress
+import java.net.Inet6Address
 import java.net.InetAddress
 
 object LocalNetworkHostResolver {
@@ -45,4 +46,19 @@ object LocalNetworkHostResolver {
             }
         }
     }
+
+    suspend fun localAddressesOf(
+        host: String,
+        ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    ): List<String> =
+        withContext(ioDispatcher) {
+            localAddressesIn(runCatching { InetAddress.getAllByName(host) }.getOrNull().orEmpty().toList())
+        }
+
+    // IPv4 first: the plain-http client only tries the first address.
+    internal fun localAddressesIn(addresses: List<InetAddress>): List<String> =
+        addresses
+            .filter { it.isLoopbackAddress || isLocalNetworkAddress(it.address) }
+            .sortedBy { it is Inet6Address }
+            .mapNotNull { it.hostAddress }
 }

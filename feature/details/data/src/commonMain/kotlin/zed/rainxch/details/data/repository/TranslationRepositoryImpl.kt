@@ -13,15 +13,19 @@ import zed.rainxch.core.data.scheduling.NetworkGateway
 import zed.rainxch.core.data.scheduling.NetworkSource
 import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.data.services.LocalizationManager
+import zed.rainxch.core.domain.model.settings.OpenAiCompatibleDefaults
 import zed.rainxch.core.domain.model.settings.TranslationProvider
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.scheduling.TaskDemand
+import zed.rainxch.details.data.translation.BaiduTranslator
 import zed.rainxch.details.data.translation.DeeplTranslator
 import zed.rainxch.details.data.translation.GoogleTranslator
 import zed.rainxch.details.data.translation.LibreTranslator
 import zed.rainxch.details.data.translation.MicrosoftTranslator
+import zed.rainxch.details.data.translation.OpenAiCompatibleTranslator
 import zed.rainxch.details.data.translation.Translator
 import zed.rainxch.details.data.translation.YoudaoTranslator
+import zed.rainxch.details.data.translation.openAiCompletionsUrl
 import zed.rainxch.details.domain.model.TranslationResult
 import zed.rainxch.details.domain.repository.TranslationRepository
 import kotlin.time.Clock
@@ -44,6 +48,16 @@ class TranslationRepositoryImpl(
     private val googleTranslator: GoogleTranslator =
         GoogleTranslator(httpClient = { httpClient }, json = json)
 
+    private val indexTranslateTranslator: OpenAiCompatibleTranslator =
+        OpenAiCompatibleTranslator(
+            httpClient = { httpClient },
+            json = json,
+            endpoint = "https://index-translate.bilibili.com/v1/chat/completions",
+            model = "Index-Translate-35B-A3B",
+            userAgent = "Index-Translate-Client/1.0",
+            temperature = 0,
+        )
+
     private val cacheMutex = Mutex()
     private val cache = LinkedHashMap<CacheKey, CachedTranslation>(MAX_CACHE_SIZE, 0.75f, true)
 
@@ -52,7 +66,9 @@ class TranslationRepositoryImpl(
         targetLanguage: String,
         sourceLanguage: String,
     ): TranslationResult {
-        val cacheKey = CacheKey(text, targetLanguage, sourceLanguage)
+        val provider = tweaksRepository.getTranslationProvider().first()
+        val providerConfig = providerCacheConfig(provider)
+        val cacheKey = CacheKey(provider, providerConfig, text, targetLanguage, sourceLanguage)
 
         cacheMutex.withLock {
             cache[cacheKey]?.let { cached ->
@@ -63,7 +79,6 @@ class TranslationRepositoryImpl(
 
         val protection = protectFromTranslation(text)
 
-        val provider = tweaksRepository.getTranslationProvider().first()
         val translator = resolveTranslator(provider)
         val providerHost = resolveProviderHost(provider)
         val chunks = chunkText(protection.maskedText, translator.maxChunkSize)
@@ -100,6 +115,20 @@ class TranslationRepositoryImpl(
         }
         return result
     }
+
+    private suspend fun providerCacheConfig(provider: TranslationProvider): String =
+        when (provider) {
+            TranslationProvider.OPENAI_COMPATIBLE -> {
+                val baseUrl = openAiBaseUrl()
+                val model = tweaksRepository.getOpenAiModel().first()
+                val prompt = tweaksRepository.getOpenAiPrompt().first()
+                "$baseUrl|$model|${prompt.hashCode()}"
+            }
+
+            else -> {
+                ""
+            }
+        }
 
     private fun protectFromTranslation(text: String): TranslationProtection {
         val spans = mutableListOf<String>()
@@ -181,11 +210,11 @@ class TranslationRepositoryImpl(
 
     private suspend fun executeTranslatedChunk(
         provider: TranslationProvider,
-        host: String,
+        host: String?,
         chunkIndex: Int,
         block: suspend () -> TranslationResult,
     ): TranslationResult {
-        val executor = gatewayExecutor ?: return block()
+        if (gatewayExecutor == null || host == null) return block()
         val egress =
             NetworkEgress(
                 host = host,
@@ -201,15 +230,36 @@ class TranslationRepositoryImpl(
                 demand = TaskDemand.ForegroundNeeded,
                 userInitiated = true,
             )
-        return when (val exec = executor.execute(egress, context, block = block)) {
+        return when (val exec = gatewayExecutor.execute(egress, context, block = block)) {
             is GatewayHttpExecutor.Execution.Completed -> exec.value
             is GatewayHttpExecutor.Execution.Failed -> throw exec.error
             is GatewayHttpExecutor.Execution.Refused -> error("Translation refused by gateway: ${exec.admission}")
         }
     }
 
-    private suspend fun resolveProviderHost(provider: TranslationProvider): String =
+    private suspend fun openAiBaseUrl(): String =
+        tweaksRepository
+            .getOpenAiBaseUrl()
+            .first()
+            .trim()
+            .ifBlank { OpenAiCompatibleDefaults.BASE_URL }
+
+    private suspend fun resolveProviderHost(provider: TranslationProvider): String? =
         when (provider) {
+            TranslationProvider.INDEX_TRANSLATE -> {
+                "index-translate.bilibili.com"
+            }
+
+            // The gateway suspends a host after three failures and probes it on port 443, which a home
+            // server doesn't answer, so a corrected setting would stay blocked for minutes.
+            TranslationProvider.OPENAI_COMPATIBLE -> {
+                null
+            }
+
+            TranslationProvider.BAIDU -> {
+                "fanyi-api.baidu.com"
+            }
+
             TranslationProvider.GOOGLE -> {
                 "translate.googleapis.com"
             }
@@ -239,6 +289,34 @@ class TranslationRepositoryImpl(
 
     private suspend fun resolveTranslator(provider: TranslationProvider): Translator =
         when (provider) {
+            TranslationProvider.INDEX_TRANSLATE -> {
+                indexTranslateTranslator
+            }
+
+            TranslationProvider.OPENAI_COMPATIBLE -> {
+                val endpoint = openAiCompletionsUrl(openAiBaseUrl())
+                val allowInsecureHttp = tweaksRepository.getAllowInsecureHttp().first()
+                OpenAiCompatibleTranslator(
+                    httpClient = { clientProvider.clientFor(endpoint, allowInsecureHttp) },
+                    json = json,
+                    endpoint = endpoint,
+                    model = tweaksRepository.getOpenAiModel().first(),
+                    apiKey = tweaksRepository.getOpenAiApiKey().first().takeIf { it.isNotBlank() },
+                    promptTemplate = tweaksRepository.getOpenAiPrompt().first(),
+                )
+            }
+
+            TranslationProvider.BAIDU -> {
+                val appId = tweaksRepository.getBaiduAppId().first()
+                val appSecret = tweaksRepository.getBaiduAppSecret().first()
+                BaiduTranslator(
+                    httpClient = { httpClient },
+                    json = json,
+                    appId = appId,
+                    appSecret = appSecret,
+                )
+            }
+
             TranslationProvider.GOOGLE -> {
                 googleTranslator
             }
@@ -302,6 +380,8 @@ class TranslationRepositoryImpl(
     }
 
     private data class CacheKey(
+        val provider: TranslationProvider,
+        val providerConfig: String,
         val text: String,
         val targetLanguage: String,
         val sourceLanguage: String,
