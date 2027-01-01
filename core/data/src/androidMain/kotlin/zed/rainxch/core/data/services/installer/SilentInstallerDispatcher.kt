@@ -1,6 +1,8 @@
 package zed.rainxch.core.data.services.installer
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.os.ParcelFileDescriptor
 import androidx.core.content.pm.PackageInfoCompat
 import co.touchlab.kermit.Logger
@@ -289,6 +291,11 @@ class SilentInstallerDispatcher(
         packageName: String,
         backend: Backend,
     ) {
+        // pm uninstall --user removes an app that came with the phone; the system dialog only removes its update.
+        if (backend != Backend.DHIZUKU && isSystemApp(packageName)) {
+            androidInstaller.uninstall(packageName)
+            return
+        }
         try {
             val result =
                 when (backend) {
@@ -319,6 +326,14 @@ class SilentInstallerDispatcher(
             androidInstaller.uninstall(packageName)
         }
     }
+
+    private fun isSystemApp(packageName: String): Boolean =
+        try {
+            val flags = androidContext.packageManager.getApplicationInfo(packageName, 0).flags
+            flags and ApplicationInfo.FLAG_SYSTEM != 0
+        } catch (_: PackageManager.NameNotFoundException) {
+            false
+        }
 
     private suspend fun resolveActiveBackend(): Backend =
         when (cachedInstallerType) {
