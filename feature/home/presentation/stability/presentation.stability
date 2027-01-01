@@ -5,7 +5,7 @@
 //   ./gradlew :presentation:stabilityDump
 
 @Composable
-public fun zed.rainxch.home.presentation.HomeRoot(onNavigateToSearch: kotlin.Function0<kotlin.Unit>, onNavigateToDetails: kotlin.Function1<@[ParameterName(name = \, onNavigateToAuthentication: kotlin.Function0<kotlin.Unit>?, onOpenRoutingSettings: kotlin.Function0<kotlin.Unit>?, viewModel: zed.rainxch.home.presentation.HomeViewModel): kotlin.Unit
+public fun zed.rainxch.home.presentation.HomeRoot(onNavigateToSearch: kotlin.Function0<kotlin.Unit>, onNavigateToDetails: kotlin.Function3<@[ParameterName(name = \, onNavigateToAuthentication: kotlin.Function0<kotlin.Unit>?, onOpenRoutingSettings: kotlin.Function0<kotlin.Unit>?, viewModel: zed.rainxch.home.presentation.HomeViewModel): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -28,7 +28,7 @@ private fun zed.rainxch.home.presentation.HomeScreen(state: zed.rainxch.home.pre
     - onAction: STABLE (function type)
 
 @Composable
-public fun zed.rainxch.home.presentation.categorylist.CategoryListRoot(category: zed.rainxch.home.domain.model.HomeCategory, onNavigateBack: kotlin.Function0<kotlin.Unit>, onNavigateToDetails: kotlin.Function1<kotlin.Long, kotlin.Unit>, viewModel: zed.rainxch.home.presentation.categorylist.CategoryListViewModel): kotlin.Unit
+public fun zed.rainxch.home.presentation.categorylist.CategoryListRoot(category: zed.rainxch.home.domain.model.HomeCategory, onNavigateBack: kotlin.Function0<kotlin.Unit>, onNavigateToDetails: kotlin.Function3<@[ParameterName(name = \, viewModel: zed.rainxch.home.presentation.categorylist.CategoryListViewModel): kotlin.Unit
   skippable: true
   restartable: true
   params:

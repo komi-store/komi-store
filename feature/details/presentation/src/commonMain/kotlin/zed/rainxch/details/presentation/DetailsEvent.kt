@@ -5,7 +5,8 @@ import zed.rainxch.core.domain.use_cases.RemovedLibraryApp
 
 sealed interface DetailsEvent {
     data class OnOpenRepositoryInApp(
-        val repositoryId: Long,
+        val owner: String,
+        val repo: String,
     ) : DetailsEvent
 
     data class OnMessage(

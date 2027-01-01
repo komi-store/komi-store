@@ -53,7 +53,7 @@ import zed.rainxch.home.presentation.model.toDiscoveryUi
 @Composable
 fun HomeRoot(
     onNavigateToSearch: () -> Unit,
-    onNavigateToDetails: (repoId: Long) -> Unit,
+    onNavigateToDetails: (repoId: Long, owner: String, repo: String) -> Unit,
     onNavigateToAuthentication: (() -> Unit)? = null,
     onOpenRoutingSettings: (() -> Unit)? = null,
     viewModel: HomeViewModel = koinViewModel(),
@@ -92,7 +92,7 @@ fun HomeRoot(
             onAction = { action ->
                 when (action) {
                     HomeAction.OnSearchClick -> onNavigateToSearch()
-                    is HomeAction.OnRepoClick -> onNavigateToDetails(action.repo.id)
+                    is HomeAction.OnRepoClick -> onNavigateToDetails(action.repo.id, action.repo.owner.login, action.repo.name)
                     else -> viewModel.onAction(action)
                 }
             },

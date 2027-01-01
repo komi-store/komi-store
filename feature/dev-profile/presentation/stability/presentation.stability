@@ -13,7 +13,7 @@ public fun zed.rainxch.devprofile.presentation.DevProfileTopbar(state: zed.rainx
     - onAction: STABLE (function type)
 
 @Composable
-public fun zed.rainxch.devprofile.presentation.DeveloperProfileRoot(onNavigateBack: kotlin.Function0<kotlin.Unit>, onNavigateToDetails: kotlin.Function1<@[ParameterName(name = \, onNavigateToUser: kotlin.Function1<@[ParameterName(name = \, onNavigateToAuthentication: kotlin.Function0<kotlin.Unit>?, onOpenRoutingSettings: kotlin.Function0<kotlin.Unit>?, viewModel: zed.rainxch.devprofile.presentation.DeveloperProfileViewModel): kotlin.Unit
+public fun zed.rainxch.devprofile.presentation.DeveloperProfileRoot(onNavigateBack: kotlin.Function0<kotlin.Unit>, onNavigateToDetails: kotlin.Function3<@[ParameterName(name = \, onNavigateToUser: kotlin.Function1<@[ParameterName(name = \, onNavigateToAuthentication: kotlin.Function0<kotlin.Unit>?, onOpenRoutingSettings: kotlin.Function0<kotlin.Unit>?, viewModel: zed.rainxch.devprofile.presentation.DeveloperProfileViewModel): kotlin.Unit
   skippable: true
   restartable: true
   params:

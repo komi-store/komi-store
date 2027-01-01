@@ -28,7 +28,7 @@ private fun zed.rainxch.starred.presentation.NotInstallableHint(count: kotlin.In
     - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
-public fun zed.rainxch.starred.presentation.StarredReposRoot(onNavigateBack: kotlin.Function0<kotlin.Unit>, onNavigateToDetails: kotlin.Function1<@[ParameterName(name = \, onNavigateToDeveloperProfile: kotlin.Function1<@[ParameterName(name = \, onNavigateToAuthentication: kotlin.Function0<kotlin.Unit>, viewModel: zed.rainxch.starred.presentation.StarredReposViewModel): kotlin.Unit
+public fun zed.rainxch.starred.presentation.StarredReposRoot(onNavigateBack: kotlin.Function0<kotlin.Unit>, onNavigateToDetails: kotlin.Function3<@[ParameterName(name = \, onNavigateToDeveloperProfile: kotlin.Function1<@[ParameterName(name = \, onNavigateToAuthentication: kotlin.Function0<kotlin.Unit>, viewModel: zed.rainxch.starred.presentation.StarredReposViewModel): kotlin.Unit
   skippable: true
   restartable: true
   params:

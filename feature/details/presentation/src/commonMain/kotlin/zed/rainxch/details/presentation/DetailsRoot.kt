@@ -126,7 +126,7 @@ import kotlin.time.Duration.Companion.milliseconds
 fun DetailsRoot(
     onNavigateBack: () -> Unit,
     onNavigateToDeveloperProfile: (username: String) -> Unit,
-    onOpenRepositoryInApp: (repoId: Long) -> Unit,
+    onOpenRepositoryInApp: (owner: String, repo: String) -> Unit,
     onNavigateToAbout: (repoId: Long, owner: String, repo: String, sourceHost: String?, translateTo: String?) -> Unit,
     onNavigateToWhatsNew: (repoId: Long, owner: String, repo: String, sourceHost: String?) -> Unit,
     onNavigateToIssues: (owner: String, repo: String) -> Unit,
@@ -154,7 +154,7 @@ fun DetailsRoot(
     ObserveAsEvents(viewModel.events) { event ->
         when (event) {
             is DetailsEvent.OnOpenRepositoryInApp -> {
-                onOpenRepositoryInApp(event.repositoryId)
+                onOpenRepositoryInApp(event.owner, event.repo)
             }
 
             is DetailsEvent.OnMessage -> {

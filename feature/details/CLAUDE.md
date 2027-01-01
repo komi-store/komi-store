@@ -17,7 +17,7 @@ feature/details/
 
 ## Navigation
 
-`GithubStoreGraph.DetailsScreen(repositoryId, owner, repo, isComingFromUpdate, sourceHost, packageName)`. Loads by owner+name when both are set (deep links), else by `repositoryId`. Sub-routes: `DetailsAboutScreen`, `DetailsWhatsNewScreen`, `MarkdownViewerScreen(url)`; Details also opens `RepoIssuesScreen` / `RepoSecurityScreen` (feature/repo-pages) from the Issues and Security stat tiles (`sections/Stats.kt`; GitHub repos only, so Forgejo repos have no Security tile; a repo with issues turned off, `GithubRepoSummary.hasIssues`, shows 0 and can't be tapped, but the backend doesn't send that flag yet, so it is only known for a repo read from GitHub itself), and `ReviewsScreen` (feature/reviews) from the Ratings & reviews section.
+`GithubStoreGraph.DetailsScreen(repositoryId, owner, repo, isComingFromUpdate, sourceHost, packageName)`. Loads by owner+name when both are set, else by `repositoryId`. Only owner+name works signed out: it asks our backend, while an id goes to GitHub directly, which needs a sign-in. So a screen that opens Details passes owner and name. Sub-routes: `DetailsAboutScreen`, `DetailsWhatsNewScreen`, `MarkdownViewerScreen(url)`; Details also opens `RepoIssuesScreen` / `RepoSecurityScreen` (feature/repo-pages) from the Issues and Security stat tiles (`sections/Stats.kt`; GitHub repos only, so Forgejo repos have no Security tile; a repo with issues turned off, `GithubRepoSummary.hasIssues`, shows 0 and can't be tapped, but the backend doesn't send that flag yet, so it is only known for a repo read from GitHub itself), and `ReviewsScreen` (feature/reviews) from the Ratings & reviews section.
 
 ## Notes
 
