@@ -1374,6 +1374,10 @@
     <string name="profile_section_account">Hesap</string>
     <string name="appearance_section_mode">Mod</string>
     <string name="appearance_section_display">Görüntü</string>
+    <string name="tweaks_personality_label">Stil</string>
+    <string name="tweaks_personality_manga_caption">Mürekkeple çizilmiş manga kareleri</string>
+    <string name="tweaks_personality_classic_caption">Sade Material 3</string>
+    <string name="tweaks_accent_label">Vurgu rengi</string>
     <string name="tweaks_accent_crimson">Kızıl</string>
     <string name="tweaks_accent_cobalt">Kobalt</string>
     <string name="tweaks_accent_sun">Güneş</string>
@@ -1397,6 +1401,9 @@
     <string name="interval_monthly">30 günde bir</string>
 
     <!-- Onboarding -->
+    <string name="onboarding_theme_title">Görünümünüzü seçin</string>
+    <string name="onboarding_theme_subtitle">Başlamak için bir arayüz stili seçin. Canlı önizleme için bir karta dokunun.</string>
+    <string name="onboarding_theme_hint">Stili ve vurgu rengini daha sonra İnce Ayarlar'dan değiştirebilirsiniz.</string>
     <string name="onboarding_palette_title">Paletinizi seçin</string>
     <string name="onboarding_palette_subtitle">Dört palet × Aydınlık, Karanlık, AMOLED, Sistem.</string>
     <string name="onboarding_signin_subtitle">Yıldızlar, profil ve daha geniş hız sınırı. İsteğe bağlı — anonim gezinmek için atlayın.</string>

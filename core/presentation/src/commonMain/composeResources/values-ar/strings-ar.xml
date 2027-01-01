@@ -1409,6 +1409,10 @@
     <string name="profile_section_account">الحساب</string>
     <string name="appearance_section_mode">الوضع</string>
     <string name="appearance_section_display">العرض</string>
+    <string name="tweaks_personality_label">النمط</string>
+    <string name="tweaks_personality_manga_caption">إطارات قصص مصوّرة بالحبر</string>
+    <string name="tweaks_personality_classic_caption">Material 3 بسيط وواضح</string>
+    <string name="tweaks_accent_label">لون التمييز</string>
     <string name="tweaks_accent_crimson">قرمزي</string>
     <string name="tweaks_accent_cobalt">كوبالت</string>
     <string name="tweaks_accent_sun">شمس</string>
@@ -1432,6 +1436,9 @@
     <string name="interval_monthly">كل 30 يومًا</string>
 
     <!-- Onboarding -->
+    <string name="onboarding_theme_title">اختر مظهرك</string>
+    <string name="onboarding_theme_subtitle">اختر نمط الواجهة الذي تبدأ به. اضغط على بطاقة لمعاينته مباشرةً.</string>
+    <string name="onboarding_theme_hint">يمكنك تغيير النمط ولون التمييز لاحقاً من التعديلات.</string>
     <string name="onboarding_palette_title">اختر لوحة ألوانك</string>
     <string name="onboarding_palette_subtitle">أربع لوحات ألوان × فاتح، داكن، AMOLED، النظام.</string>
     <string name="onboarding_signin_subtitle">نجومك وملفك الشخصي ومتّسع أكبر في حد الطلبات. اختياري — تخطَّ لتتصفّح كمجهول.</string>

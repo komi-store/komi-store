@@ -1374,6 +1374,10 @@
     <string name="profile_section_account">Account</string>
     <string name="appearance_section_mode">Modalità</string>
     <string name="appearance_section_display">Visualizzazione</string>
+    <string name="tweaks_personality_label">Stile</string>
+    <string name="tweaks_personality_manga_caption">Vignette a fumetti inchiostrate</string>
+    <string name="tweaks_personality_classic_caption">Material 3 essenziale</string>
+    <string name="tweaks_accent_label">Colore d'accento</string>
     <string name="tweaks_accent_crimson">Cremisi</string>
     <string name="tweaks_accent_cobalt">Cobalto</string>
     <string name="tweaks_accent_sun">Sole</string>
@@ -1397,6 +1401,9 @@
     <string name="interval_monthly">Ogni 30 giorni</string>
 
     <!-- Onboarding -->
+    <string name="onboarding_theme_title">Scegli il tuo stile</string>
+    <string name="onboarding_theme_subtitle">Scegli uno stile di interfaccia per iniziare. Tocca una scheda per vederlo subito in anteprima.</string>
+    <string name="onboarding_theme_hint">Puoi cambiare stile e colore d'accento in seguito da Modifiche.</string>
     <string name="onboarding_palette_title">Scegli la tua palette</string>
     <string name="onboarding_palette_subtitle">Quattro palette × Chiaro, Scuro, AMOLED, Sistema.</string>
     <string name="onboarding_signin_subtitle">Stelle, profilo e più margine sul limite di richieste. Facoltativo — salta per navigare in anonimo.</string>

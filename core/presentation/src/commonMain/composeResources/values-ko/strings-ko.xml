@@ -1357,6 +1357,10 @@
     <string name="profile_section_account">계정</string>
     <string name="appearance_section_mode">모드</string>
     <string name="appearance_section_display">디스플레이</string>
+    <string name="tweaks_personality_label">스타일</string>
+    <string name="tweaks_personality_manga_caption">잉크로 그린 만화 컷</string>
+    <string name="tweaks_personality_classic_caption">깔끔한 Material 3</string>
+    <string name="tweaks_accent_label">강조 색상</string>
     <string name="tweaks_accent_crimson">크림슨</string>
     <string name="tweaks_accent_cobalt">코발트</string>
     <string name="tweaks_accent_sun">선</string>
@@ -1380,6 +1384,9 @@
     <string name="interval_monthly">30일마다</string>
 
     <!-- Onboarding -->
+    <string name="onboarding_theme_title">앱 스타일을 선택하세요</string>
+    <string name="onboarding_theme_subtitle">처음 사용할 UI 스타일을 고르세요. 카드를 탭하면 바로 미리 볼 수 있습니다.</string>
+    <string name="onboarding_theme_hint">스타일과 강조 색상은 나중에 조정에서 변경할 수 있습니다.</string>
     <string name="onboarding_palette_title">팔레트를 선택하세요</string>
     <string name="onboarding_palette_subtitle">4가지 팔레트 × 라이트, 다크, AMOLED, 시스템.</string>
     <string name="onboarding_signin_subtitle">별표, 프로필, 그리고 넉넉한 요청 한도. 선택 사항이며 — 건너뛰면 익명으로 둘러볼 수 있습니다.</string>

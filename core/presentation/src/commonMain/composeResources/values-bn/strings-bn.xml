@@ -1361,6 +1361,10 @@
     <string name="profile_section_account">অ্যাকাউন্ট</string>
     <string name="appearance_section_mode">মোড</string>
     <string name="appearance_section_display">ডিসপ্লে</string>
+    <string name="tweaks_personality_label">স্টাইল</string>
+    <string name="tweaks_personality_manga_caption">কালিতে আঁকা কমিক প্যানেল</string>
+    <string name="tweaks_personality_classic_caption">পরিচ্ছন্ন Material 3</string>
+    <string name="tweaks_accent_label">অ্যাকসেন্ট রং</string>
     <string name="tweaks_accent_crimson">গাঢ় লাল</string>
     <string name="tweaks_accent_cobalt">কোবাল্ট</string>
     <string name="tweaks_accent_sun">সূর্য</string>
@@ -1384,6 +1388,9 @@
     <string name="interval_monthly">প্রতি 30 দিনে</string>
 
     <!-- Onboarding -->
+    <string name="onboarding_theme_title">আপনার লুক বেছে নিন</string>
+    <string name="onboarding_theme_subtitle">শুরু করার জন্য একটি UI স্টাইল বেছে নিন। সরাসরি প্রিভিউ দেখতে একটি কার্ডে ট্যাপ করুন।</string>
+    <string name="onboarding_theme_hint">স্টাইল ও অ্যাকসেন্ট রং পরে টুইকস থেকে বদলাতে পারবেন।</string>
     <string name="onboarding_palette_title">আপনার প্যালেট বেছে নিন</string>
     <string name="onboarding_palette_subtitle">চারটি প্যালেট × উজ্জ্বল, অন্ধকার, AMOLED, সিস্টেম।</string>
     <string name="onboarding_signin_subtitle">স্টার, প্রোফাইল এবং বাড়তি রেট লিমিট। ঐচ্ছিক — বাদ দিয়ে বেনামে ব্রাউজ করুন।</string>

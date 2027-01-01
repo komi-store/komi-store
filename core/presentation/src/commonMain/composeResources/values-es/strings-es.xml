@@ -1340,6 +1340,10 @@
     <string name="profile_section_account">Cuenta</string>
     <string name="appearance_section_mode">Modo</string>
     <string name="appearance_section_display">Pantalla</string>
+    <string name="tweaks_personality_label">Estilo</string>
+    <string name="tweaks_personality_manga_caption">Viñetas de cómic a tinta</string>
+    <string name="tweaks_personality_classic_caption">Material 3 limpio</string>
+    <string name="tweaks_accent_label">Color de acento</string>
     <string name="tweaks_accent_crimson">Carmesí</string>
     <string name="tweaks_accent_cobalt">Cobalto</string>
     <string name="tweaks_accent_sun">Sol</string>
@@ -1363,6 +1367,9 @@
     <string name="interval_monthly">Cada 30 días</string>
 
     <!-- Onboarding -->
+    <string name="onboarding_theme_title">Elige tu estilo</string>
+    <string name="onboarding_theme_subtitle">Elige un estilo de interfaz para empezar. Toca una tarjeta para verlo al instante.</string>
+    <string name="onboarding_theme_hint">Puedes cambiar el estilo y el color de acento más tarde en Ajustes.</string>
     <string name="onboarding_palette_title">Elige tu paleta</string>
     <string name="onboarding_palette_subtitle">Cuatro paletas × Claro, Oscuro, AMOLED, Sistema.</string>
     <string name="onboarding_signin_subtitle">Estrellas, perfil y un margen extra en el límite de solicitudes. Opcional — omítelo para navegar de forma anónima.</string>

@@ -1088,6 +1088,10 @@
     <string name="paper_night">Đêm</string>
     <string name="paper_nord">Nord</string>
     <string name="appearance_section_display">Hiển thị</string>
+    <string name="tweaks_personality_label">Phong cách</string>
+    <string name="tweaks_personality_manga_caption">Khung truyện tranh vẽ mực</string>
+    <string name="tweaks_personality_classic_caption">Material 3 gọn gàng</string>
+    <string name="tweaks_accent_label">Màu nhấn</string>
     <string name="tweaks_accent_crimson">Đỏ thẫm</string>
     <string name="tweaks_accent_cobalt">Xanh cô-ban</string>
     <string name="tweaks_accent_sun">Vàng nắng</string>
@@ -1349,6 +1353,9 @@
     <string name="tweaks_licenses_intro_title">Komi Store được xây dựng trên các thư viện này.</string>
     <string name="tweaks_licenses_intro_body">Chạm vào bất kỳ mục nào để mở trang dự án của nó.</string>
 
+    <string name="onboarding_theme_title">Chọn giao diện của bạn</string>
+    <string name="onboarding_theme_subtitle">Chọn một phong cách giao diện để bắt đầu. Chạm vào thẻ để xem trước ngay.</string>
+    <string name="onboarding_theme_hint">Bạn có thể đổi phong cách và màu nhấn sau trong Tinh chỉnh.</string>
     <string name="onboarding_palette_title">Chọn bảng màu của bạn</string>
     <string name="onboarding_palette_subtitle">Bốn bảng màu × Sáng, Tối, AMOLED, Hệ thống.</string>
     <string name="onboarding_signin_subtitle">Sao, hồ sơ và thêm hạn mức yêu cầu. Tùy chọn — bỏ qua để duyệt ẩn danh.</string>

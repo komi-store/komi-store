@@ -3,7 +3,6 @@ package zed.rainxch.tweaks.presentation.components.appearance
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -14,6 +13,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -27,8 +27,11 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.core.domain.model.appearance.AppPersonality
 import zed.rainxch.core.presentation.components.icon.KomiIcon
 import zed.rainxch.core.presentation.components.text.KomiText
@@ -37,6 +40,9 @@ import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.personality.MangaPersonality
 import zed.rainxch.core.presentation.personality.manga.decoration.gridPaper
 import zed.rainxch.core.presentation.personality.manga.decoration.hardShadow
+import zed.rainxch.githubstore.core.presentation.res.Res
+import zed.rainxch.githubstore.core.presentation.res.tweaks_personality_classic_caption
+import zed.rainxch.githubstore.core.presentation.res.tweaks_personality_manga_caption
 
 private val ClassicBg = Color(0xFFEEF1F6)
 private val ClassicCard = Color(0xFFFFFFFF)
@@ -84,7 +90,7 @@ fun PersonalityTile(
                 ).clip(tileShape)
                 .background(surfaceColor)
                 .border(if (isActiveManga) 3.dp else 1.5.dp, borderColor, tileShape)
-                .clickable(onClick = onClick),
+                .selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
     ) {
         Box(
             modifier =
@@ -111,7 +117,8 @@ fun PersonalityTile(
                         Modifier
                             .align(Alignment.TopEnd)
                             .padding(top = 6.dp, end = 8.dp)
-                            .rotate(-6f),
+                            .rotate(-6f)
+                            .clearAndSetSemantics {},
                 )
             }
             if (selected) {
@@ -143,7 +150,10 @@ fun PersonalityTile(
                 color = colors.onSurface,
             )
             KomiText(
-                text = if (isManga) "Inked comic panels" else "Clean Material 3",
+                text =
+                    stringResource(
+                        if (isManga) Res.string.tweaks_personality_manga_caption else Res.string.tweaks_personality_classic_caption,
+                    ),
                 role = KomiTextRole.LabelSmall,
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.padding(top = 1.dp),
