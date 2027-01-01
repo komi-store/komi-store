@@ -1,10 +1,13 @@
 package zed.rainxch.search.data.utils
 
+import io.ktor.http.HttpStatusCode
 import zed.rainxch.core.data.dto.GithubRepoNetworkModel
+import zed.rainxch.core.data.network.HttpStatusException
 import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
 import zed.rainxch.core.domain.model.repository.PaginatedDiscoveryRepositories
 
-private const val MAX_AUTO_SKIP_PAGES = 3
+// With the first step, that is one whole GitHub page of 100 results.
+private const val MAX_AUTO_SKIP_PAGES = 4
 private val WORD_SEPARATORS = Regex("""[\s/_.\-"]+""")
 
 internal inline fun firstInstallablePage(
@@ -18,6 +21,12 @@ internal inline fun firstInstallablePage(
     }
     return result
 }
+
+internal fun <T> Result<T>.getOrNullIfNotFound(): T? =
+    getOrElse { cause ->
+        if ((cause as? HttpStatusException)?.statusCode != HttpStatusCode.NotFound.value) throw cause
+        null
+    }
 
 internal fun PaginatedDiscoveryRepositories.needsGithubHits(
     query: String,

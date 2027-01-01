@@ -9,6 +9,7 @@ interface InstallerStatusProvider {
     val shizukuAvailability: StateFlow<ShizukuAvailability>
     val dhizukuAvailability: StateFlow<DhizukuAvailability>
     val rootAvailability: StateFlow<RootAvailability>
+    val supportsUnattendedDefaultUpdates: Boolean get() = false
 
     fun requestShizukuPermission()
 

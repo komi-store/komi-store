@@ -18,28 +18,28 @@ import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.appearance.AccentId
 import zed.rainxch.core.domain.model.appearance.AppPersonality
 import zed.rainxch.core.domain.model.appearance.MangaPaperId
-import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.RateLimitRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
-import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.system.DatabaseRecoverySource
 import zed.rainxch.githubstore.utils.STARTUP_PREFERENCE_TIMEOUT_MS
 import kotlin.time.Duration.Companion.milliseconds
 
 class MainViewModel(
     private val tweaksRepository: TweaksRepository,
-    private val installedAppsRepository: InstalledAppsRepository,
     private val userSessionRepository: UserSessionRepository,
     private val rateLimitRepository: RateLimitRepository,
-    private val syncUseCase: SyncInstalledAppsUseCase,
     private val logger: KomiStoreLogger,
     private val localizationManager: LocalizationManager,
+    private val databaseRecoverySource: DatabaseRecoverySource,
 ) : ViewModel() {
     private val _state = MutableStateFlow(MainState())
     val state = _state.asStateFlow()
 
     init {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(Dispatchers.IO + RequestResidencyElement(RequestResidency.BackgroundResident)) {
             try {
                 userSessionRepository.primeSession()
             } catch (e: CancellationException) {
@@ -54,7 +54,7 @@ class MainViewModel(
             }
         }
 
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch(Dispatchers.IO + RequestResidencyElement(RequestResidency.BackgroundResident)) {
             userSessionRepository
                 .isUserLoggedIn()
                 .collect { isLoggedIn ->
@@ -166,9 +166,9 @@ class MainViewModel(
             }
         }
 
-        viewModelScope.launch(Dispatchers.IO) {
-            syncUseCase().onSuccess {
-                installedAppsRepository.checkAllForUpdates()
+        viewModelScope.launch {
+            databaseRecoverySource.recoveryNotice.collect { notice ->
+                _state.update { it.copy(databaseNotice = notice) }
             }
         }
     }
@@ -219,6 +219,10 @@ class MainViewModel(
                 viewModelScope.launch {
                     tweaksRepository.setThemeOnboardingCompleted(true)
                 }
+            }
+
+            MainAction.DismissDatabaseNotice -> {
+                val _ = databaseRecoverySource.consumeRecoveryNotice()
             }
         }
     }

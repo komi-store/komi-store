@@ -27,11 +27,21 @@ private val PROXY_LOAD_TIMEOUT = 5.seconds
 internal suspend fun StateFlow<ProxyConfig?>.awaitLoaded(): ProxyConfig =
     withTimeoutOrNull(PROXY_LOAD_TIMEOUT) { filterNotNull().first() } ?: ProxyConfig.System
 
-fun createPlatformHttpClient(proxyConfigFlow: StateFlow<ProxyConfig?>): HttpClient {
+fun createPlatformHttpClient(
+    proxyConfigFlow: StateFlow<ProxyConfig?>,
+    maxRequests: Int? = null,
+    maxRequestsPerHost: Int? = null,
+): HttpClient {
     val loaded = proxyConfigFlow.value
-    if (loaded != null) return createPlatformHttpClient(loaded)
+    if (loaded != null) {
+        return createPlatformHttpClient(
+            proxyConfig = loaded,
+            maxRequests = maxRequests,
+            maxRequestsPerHost = maxRequestsPerHost,
+        )
+    }
 
-    val engine = ProxyLoadingEngine(proxyConfigFlow)
+    val engine = ProxyLoadingEngine(proxyConfigFlow, maxRequests, maxRequestsPerHost)
     return HttpClient(engine) { install(waitForProxy(engine)) }
 }
 
@@ -57,6 +67,8 @@ private fun waitForProxy(engine: ProxyLoadingEngine) =
 // timeout: the others queue behind it and share the engine it builds.
 private class ProxyLoadingEngine(
     private val proxyConfigFlow: StateFlow<ProxyConfig?>,
+    private val maxRequests: Int?,
+    private val maxRequestsPerHost: Int?,
 ) : HttpClientEngineBase("proxy-loading") {
     override val config = HttpClientEngineConfig()
     override val supportedCapabilities = setOf(HttpTimeoutCapability)
@@ -70,6 +82,10 @@ private class ProxyLoadingEngine(
     suspend fun awaitLoaded(): HttpClientEngine =
         mutex.withLock {
             loadedEngine
-                ?: createPlatformHttpClient(proxyConfigFlow.awaitLoaded()).engine.also { loadedEngine = it }
+                ?: createPlatformHttpClient(
+                    proxyConfig = proxyConfigFlow.awaitLoaded(),
+                    maxRequests = maxRequests,
+                    maxRequestsPerHost = maxRequestsPerHost,
+                ).engine.also { loadedEngine = it }
         }
 }

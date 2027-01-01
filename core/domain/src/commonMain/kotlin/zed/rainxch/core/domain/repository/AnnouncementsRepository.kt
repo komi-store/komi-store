@@ -9,6 +9,11 @@ interface AnnouncementsRepository {
 
     suspend fun refresh(): Result<Unit>
 
+    suspend fun refresh(userInitiated: Boolean): Result<Unit> = refresh()
+
+    // Explicit user refresh entry point; existing single-flight callers keep using refresh().
+    suspend fun refreshAnnouncements(userInitiated: Boolean = false): Result<Unit> = refresh(userInitiated)
+
     suspend fun dismiss(id: String)
 
     suspend fun acknowledge(id: String)

@@ -1,0 +1,11 @@
+<resources>
+    <string name="apps_remove_from_library_menu">Usuń z biblioteki / Nie śledź</string>
+    <string name="apps_remove_from_library_dialog_title">Usunąć z biblioteki?</string>
+    <string name="apps_remove_from_library_dialog_confirm">Usuń z biblioteki</string>
+    <string name="apps_remove_from_library_failure">Nie udało się usunąć %1$s z biblioteki. Spróbuj ponownie.</string>
+    <string name="link_smart_search_waiting_for_network">Oczekiwanie na sieć. Wyniki skanowania zostały zachowane. Spróbuj ponownie, gdy znów będziesz online.</string>
+    <string name="external_import_waiting_for_network_title">Oczekiwanie na sieć</string>
+    <string name="external_import_waiting_for_network_body">Przeskanowane aplikacje i znalezione dopasowania zostały zachowane. Wyszukiwanie będzie kontynuowane automatycznie, gdy sieć wróci. Możesz też ponowić je teraz.</string>
+    <string name="external_import_waiting_for_network_retry">Ponów teraz</string>
+    <string name="starred_picker_load_more">Załaduj więcej</string>
+</resources>

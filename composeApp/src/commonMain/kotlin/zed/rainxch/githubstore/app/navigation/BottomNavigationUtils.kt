@@ -1,8 +1,17 @@
 package zed.rainxch.githubstore.app.navigation
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Search
+import zed.rainxch.core.presentation.icons.filled.Apps
+import zed.rainxch.core.presentation.icons.filled.Explore
+import zed.rainxch.core.presentation.icons.filled.Leaderboard
+import zed.rainxch.core.presentation.icons.filled.Person2
+import zed.rainxch.core.presentation.icons.outlined.Apps
+import zed.rainxch.core.presentation.icons.outlined.Explore
+import zed.rainxch.core.presentation.icons.outlined.Leaderboard
+import zed.rainxch.core.presentation.icons.outlined.Person2
+import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.githubstore.core.presentation.res.*
 
 object BottomNavigationUtils {

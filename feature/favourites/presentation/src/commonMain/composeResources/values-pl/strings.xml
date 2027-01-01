@@ -1,0 +1,4 @@
+<resources>
+    <string name="import_stars_load_more">Załaduj więcej</string>
+    <string name="import_stars_load_more_failed">Nie udało się załadować kolejnych repozytoriów z gwiazdką. Spróbuj ponownie.</string>
+</resources>

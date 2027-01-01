@@ -1,0 +1,4 @@
+<resources>
+    <string name="starred_load_more">Charger plus</string>
+    <string name="starred_load_more_failed">Impossible de charger d'autres dépôts étoilés. Réessayez.</string>
+</resources>

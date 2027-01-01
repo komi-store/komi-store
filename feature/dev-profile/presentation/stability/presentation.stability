@@ -13,22 +13,26 @@ public fun zed.rainxch.devprofile.presentation.DevProfileTopbar(state: zed.rainx
     - onAction: STABLE (function type)
 
 @Composable
-public fun zed.rainxch.devprofile.presentation.DeveloperProfileRoot(onNavigateBack: kotlin.Function0<kotlin.Unit>, onNavigateToDetails: kotlin.Function1<@[ParameterName(name = \, onNavigateToUser: kotlin.Function1<@[ParameterName(name = \, viewModel: zed.rainxch.devprofile.presentation.DeveloperProfileViewModel): kotlin.Unit
+public fun zed.rainxch.devprofile.presentation.DeveloperProfileRoot(onNavigateBack: kotlin.Function0<kotlin.Unit>, onNavigateToDetails: kotlin.Function1<@[ParameterName(name = \, onNavigateToUser: kotlin.Function1<@[ParameterName(name = \, onNavigateToAuthentication: kotlin.Function0<kotlin.Unit>?, onOpenRoutingSettings: kotlin.Function0<kotlin.Unit>?, viewModel: zed.rainxch.devprofile.presentation.DeveloperProfileViewModel): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - onNavigateBack: STABLE (function type)
     - onNavigateToDetails: STABLE (function type)
     - onNavigateToUser: STABLE (function type)
+    - onNavigateToAuthentication: STABLE (function type)
+    - onOpenRoutingSettings: STABLE (function type)
     - viewModel: UNSTABLE (has mutable properties or unstable members)
 
 @Composable
-public fun zed.rainxch.devprofile.presentation.DeveloperProfileScreen(state: zed.rainxch.devprofile.presentation.DeveloperProfileState, onAction: kotlin.Function1<zed.rainxch.devprofile.presentation.DeveloperProfileAction, kotlin.Unit>): kotlin.Unit
+public fun zed.rainxch.devprofile.presentation.DeveloperProfileScreen(state: zed.rainxch.devprofile.presentation.DeveloperProfileState, onAction: kotlin.Function1<zed.rainxch.devprofile.presentation.DeveloperProfileAction, kotlin.Unit>, onNavigateToAuthentication: kotlin.Function0<kotlin.Unit>?, onOpenRoutingSettings: kotlin.Function0<kotlin.Unit>?): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - state: UNSTABLE (has mutable properties or unstable members)
     - onAction: STABLE (function type)
+    - onNavigateToAuthentication: STABLE (function type)
+    - onOpenRoutingSettings: STABLE (function type)
 
 @Composable
 private fun zed.rainxch.devprofile.presentation.EmptyReposContent(filter: zed.rainxch.devprofile.domain.model.RepoFilterType, modifier: androidx.compose.ui.Modifier): kotlin.Unit

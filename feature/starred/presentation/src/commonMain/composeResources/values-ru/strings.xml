@@ -1,0 +1,4 @@
+<resources>
+    <string name="starred_load_more">Загрузить ещё</string>
+    <string name="starred_load_more_failed">Не удалось загрузить другие избранные репозитории. Попробуй снова.</string>
+</resources>

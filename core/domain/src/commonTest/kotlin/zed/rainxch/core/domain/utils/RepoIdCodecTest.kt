@@ -21,4 +21,11 @@ class RepoIdCodecTest {
         val id = RepoIdCodec.encode("codefloe.com", 7L)
         assertEquals("codefloe.com", RepoIdCodec.sourceHostOf(id, "https://CodeFloe.com/owner/app"))
     }
+
+    @Test
+    fun only_a_forge_owner_has_a_page_outside_the_app() {
+        val id = RepoIdCodec.encode("codeberg.org", 42L)
+        assertEquals("https://codeberg.org/raincord", RepoIdCodec.forgeOwnerUrlOf(id, "https://codeberg.org/raincord/rainManager"))
+        assertNull(RepoIdCodec.forgeOwnerUrlOf(123L, "https://github.com/ente/ente"))
+    }
 }

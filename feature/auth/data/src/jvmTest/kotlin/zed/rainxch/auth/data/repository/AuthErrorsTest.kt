@@ -1,7 +1,12 @@
 package zed.rainxch.auth.data.repository
 
 import zed.rainxch.auth.data.network.BackendHttpException
+import zed.rainxch.auth.data.network.OAuthProtocolException
+import zed.rainxch.auth.data.network.PatValidation
 import zed.rainxch.auth.domain.repository.AuthException
+import zed.rainxch.auth.domain.repository.RejectedKind
+import zed.rainxch.core.data.scheduling.AdapterSignal
+import zed.rainxch.core.data.scheduling.AuthControlSignalClassifier
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import kotlin.test.Test
@@ -49,5 +54,54 @@ class AuthErrorsTest {
         val denied = AuthException.Denied()
 
         assertSame(denied, denied.toAuthException())
+    }
+
+    @Test
+    fun oauth_protocol_errors_keep_their_specific_auth_business_type() {
+        assertIs<AuthException.Denied>(OAuthProtocolException("access_denied").toAuthException())
+        assertIs<AuthException.CodeExpired>(OAuthProtocolException("expired_token").toAuthException())
+        assertIs<AuthException.RateLimited>(OAuthProtocolException("slow_down").toAuthException())
+        assertIs<AuthException.Denied>(OAuthProtocolException("invalid_grant").toAuthException())
+        assertIs<AuthException.Failed>(OAuthProtocolException("authorization_pending").toAuthException())
+    }
+
+    @Test
+    fun classified_http_failures_map_to_existing_ui_auth_types() {
+        val denied =
+            BackendHttpException(
+                statusCode = 401,
+                message = "unauthorized",
+                signal = AuthControlSignalClassifier.classifyHttpStatus(401),
+            )
+        assertIs<AuthException.Denied>(denied.toAuthException())
+
+        val limited =
+            BackendHttpException(
+                statusCode = 429,
+                message = "rate limited",
+                signal = AuthControlSignalClassifier.classifyHttpStatus(429),
+            )
+        assertIs<AuthException.RateLimited>(limited.toAuthException())
+
+        val server =
+            BackendHttpException(
+                statusCode = 503,
+                message = "unavailable",
+                signal = AuthControlSignalClassifier.classifyHttpStatus(503),
+            )
+        assertIs<AuthException.Unreachable>(server.toAuthException())
+    }
+
+    @Test
+    fun pat_validation_carries_classifier_signals_without_losing_existing_variants() {
+        val rejected = PatValidation.Rejected(RejectedKind.BadCredentials)
+        assertIs<AdapterSignal.TargetTerminal>(rejected.signal)
+
+        val limited =
+            PatValidation.Unreachable(
+                reason = "HTTP 429",
+                signal = AuthControlSignalClassifier.classifyHttpStatus(429),
+            )
+        assertIs<AdapterSignal.RateLimited>(limited.signal)
     }
 }

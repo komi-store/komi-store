@@ -18,21 +18,40 @@ import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.cancel
 import zed.rainxch.githubstore.core.presentation.res.confirm_discard_pending_message
 import zed.rainxch.githubstore.core.presentation.res.confirm_discard_pending_title
+import zed.rainxch.githubstore.core.presentation.res.confirm_discard_staged_update_message
+import zed.rainxch.githubstore.core.presentation.res.confirm_discard_staged_update_title
 import zed.rainxch.githubstore.core.presentation.res.discard_pending_install
+import zed.rainxch.githubstore.core.presentation.res.discard_staged_update
 
 @Composable
 fun PendingDiscardSheet(
     app: InstalledAppUi,
     onAction: (AppsAction) -> Unit,
 ) {
-    val confirmLabel = stringResource(Res.string.discard_pending_install)
+    val stagedUpdate = app.isReallyInstalled
+    val confirmLabel =
+        stringResource(if (stagedUpdate) Res.string.discard_staged_update else Res.string.discard_pending_install)
+    val title =
+        stringResource(
+            if (stagedUpdate) {
+                Res.string.confirm_discard_staged_update_title
+            } else {
+                Res.string.confirm_discard_pending_title
+            },
+        )
+    val message =
+        if (stagedUpdate) {
+            stringResource(Res.string.confirm_discard_staged_update_message, app.appName)
+        } else {
+            stringResource(Res.string.confirm_discard_pending_message, app.appName)
+        }
     val cancelLabel = stringResource(Res.string.cancel)
     KomiSheet(
         onDismiss = {
             onAction(AppsAction.OnDismissDiscardPendingDialog)
         },
         placement = KomiSheetPlacement.Center,
-        title = stringResource(Res.string.confirm_discard_pending_title),
+        title = title,
         footer = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 KomiButton(
@@ -53,7 +72,7 @@ fun PendingDiscardSheet(
         },
     ) {
         KomiText(
-            text = stringResource(Res.string.confirm_discard_pending_message, app.appName),
+            text = message,
             role = KomiTextRole.Body,
         )
     }

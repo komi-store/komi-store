@@ -22,4 +22,6 @@ sealed interface MainAction {
     ) : MainAction
 
     data object SkipThemeOnboarding : MainAction
+
+    data object DismissDatabaseNotice : MainAction
 }
