@@ -1,56 +1,50 @@
 package zed.rainxch.core.data.network
 
-import io.ktor.http.URLProtocol
-import io.ktor.http.Url
-import io.ktor.http.authority
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import zed.rainxch.core.data.data_source.TokenStore
-import zed.rainxch.core.domain.model.account.HostNames
 import zed.rainxch.core.domain.repository.HostTokenRepository
 
-object AssetDownloadAuth {
+// Addresses are read with OkHttp's own parser, so the host checked here is the host the request goes to.
+internal object AssetDownloadAuth {
+    private const val GITHUB = "https://github.com"
+    private const val GITHUB_API = "https://api.github.com"
+
     suspend fun authorizationFor(
         url: String,
         tokenStore: TokenStore,
         hostTokenRepository: HostTokenRepository?,
     ): String? {
-        val parsed = runCatching { Url(url) }.getOrNull()
-        return if (parsed == null || parsed.protocol != URLProtocol.HTTPS) {
-            null
-        } else {
-            resolveAuthorizationHeader(url, parsed, tokenStore, hostTokenRepository)
-        }
+        val target = url.toHttpUrlOrNull()?.takeIf { it.isHttps }?.toString() ?: return null
+        val accountToken =
+            if (GithubAssetAuth.isGithubHost(target)) readToken { tokenStore.currentToken()?.accessToken } else null
+        return accountToken?.let { "Bearer $it" }
+            ?: readToken { hostTokenRepository?.savedTokenFor(target) }?.let { "token $it" }
     }
 
-    private suspend fun resolveAuthorizationHeader(
-        url: String,
-        parsed: Url,
-        tokenStore: TokenStore,
-        hostTokenRepository: HostTokenRepository?,
-    ): String? {
-        val githubOAuthToken =
-            if (GithubAssetAuth.isGithubHost(url)) {
-                tokenStore
-                    .currentToken()
-                    ?.accessToken
-                    ?.trim()
-                    ?.takeIf { it.isNotEmpty() }
-            } else {
-                null
-            }
-        if (githubOAuthToken != null) {
-            return "Bearer $githubOAuthToken"
-        }
-        val tokenHost = HostNames.apiHostToTokenHost(parsed.authority)
-        val hostPat =
-            if (tokenHost.isNotBlank()) {
-                hostTokenRepository
-                    ?.get(tokenHost)
-                    ?.token
-                    ?.trim()
-                    ?.takeIf { it.isNotEmpty() }
-            } else {
-                null
-            }
-        return hostPat?.let { "token $it" }
+    fun isSameOrigin(
+        first: String,
+        second: String,
+    ): Boolean {
+        val origin = originOf(first)
+        return origin != null && origin == originOf(second)
     }
+
+    private fun originOf(url: String): Triple<String, String, Int>? = url.toHttpUrlOrNull()?.let { Triple(it.scheme, it.host, it.port) }
+
+    // Not HostTokenRepository.get(): it drops "www." and "api." from the host it is asked for, and those are other hosts.
+    private suspend fun HostTokenRepository.savedTokenFor(url: String): String? {
+        val tokenUrl = if (isSameOrigin(url, GITHUB_API)) GITHUB else url
+        return observeAll().first().firstOrNull { isSameOrigin("https://${it.host}", tokenUrl) }?.token
+    }
+
+    private suspend fun readToken(read: suspend () -> String?): String? =
+        try {
+            read()?.trim()?.takeIf { it.isNotEmpty() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
 }
