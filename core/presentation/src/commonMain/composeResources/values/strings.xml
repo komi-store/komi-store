@@ -1544,6 +1544,8 @@
     <string name="star_added">Starred</string>
     <string name="star_removed">Star removed</string>
     <string name="star_sign_in_required">Sign in to star repositories.</string>
+    <string name="star_not_allowed">GitHub didn't accept this change. Sign in again, or use a token that is allowed to star repositories.</string>
+    <string name="star_update_failed">Couldn't update the star. Try again later.</string>
 
     <!-- Repo interactions: comments -->
     <string name="repo_pages_comment_hint">Add a comment…</string>

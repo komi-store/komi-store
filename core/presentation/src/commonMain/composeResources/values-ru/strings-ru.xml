@@ -1477,6 +1477,8 @@
     <string name="star_added">Помечено звездой</string>
     <string name="star_removed">Звезда убрана</string>
     <string name="star_sign_in_required">Войди, чтобы отмечать репозитории звездой.</string>
+    <string name="star_not_allowed">GitHub не принял это изменение. Войди снова или используй токен, которому разрешено отмечать репозитории звездой.</string>
+    <string name="star_update_failed">Не удалось обновить звезду. Попробуй ещё раз позже.</string>
 
     <!-- Repo interactions: comments -->
     <string name="repo_pages_comment_hint">Добавь комментарий…</string>

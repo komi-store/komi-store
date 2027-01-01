@@ -1419,6 +1419,8 @@
     <string name="star_added">Đã gắn sao</string>
     <string name="star_removed">Đã bỏ sao</string>
     <string name="star_sign_in_required">Đăng nhập để gắn sao kho lưu trữ.</string>
+    <string name="star_not_allowed">GitHub không chấp nhận thay đổi này. Hãy đăng nhập lại hoặc dùng token có quyền gắn sao kho lưu trữ.</string>
+    <string name="star_update_failed">Không cập nhật được sao. Hãy thử lại sau.</string>
 
     <string name="repo_pages_comment_hint">Thêm bình luận…</string>
     <string name="repo_pages_comment_send">Gửi</string>

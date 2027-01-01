@@ -1541,6 +1541,8 @@
     <string name="star_added">Estrela adicionada</string>
     <string name="star_removed">Estrela removida</string>
     <string name="star_sign_in_required">Faça login para dar estrela a repositórios.</string>
+    <string name="star_not_allowed">O GitHub não aceitou essa alteração. Entre novamente ou use um token com permissão para dar estrela a repositórios.</string>
+    <string name="star_update_failed">Não foi possível atualizar a estrela. Tente novamente mais tarde.</string>
 
     <!-- Repo interactions: comments -->
     <string name="repo_pages_comment_hint">Adicione um comentário…</string>

@@ -1478,6 +1478,8 @@
     <string name="star_added">स्टार किया गया</string>
     <string name="star_removed">स्टार हटाया गया</string>
     <string name="star_sign_in_required">रिपॉजिटरी को स्टार करने के लिए साइन इन करें।</string>
+    <string name="star_not_allowed">GitHub ने यह बदलाव स्वीकार नहीं किया। फिर से साइन इन करें, या ऐसा टोकन उपयोग करें जिसे रिपॉजिटरी को स्टार करने की अनुमति हो।</string>
+    <string name="star_update_failed">स्टार अपडेट नहीं हो सका। बाद में पुनः प्रयास करें।</string>
 
     <!-- Repo interactions: comments -->
     <string name="repo_pages_comment_hint">टिप्पणी जोड़ें…</string>

@@ -1476,6 +1476,8 @@
     <string name="star_added">Stella aggiunta</string>
     <string name="star_removed">Stella rimossa</string>
     <string name="star_sign_in_required">Accedi per aggiungere una stella ai repository.</string>
+    <string name="star_not_allowed">GitHub non ha accettato questa modifica. Accedi di nuovo o usa un token autorizzato ad aggiungere stelle ai repository.</string>
+    <string name="star_update_failed">Impossibile aggiornare la stella. Riprova più tardi.</string>
 
     <!-- Repo interactions: comments -->
     <string name="repo_pages_comment_hint">Aggiungi un commento…</string>

@@ -1459,6 +1459,8 @@
     <string name="star_added">별표함</string>
     <string name="star_removed">별표 제거됨</string>
     <string name="star_sign_in_required">로그인하면 저장소에 별표할 수 있습니다.</string>
+    <string name="star_not_allowed">GitHub에서 이 변경을 받아들이지 않았습니다. 다시 로그인하거나 저장소에 별표할 수 있는 권한이 있는 토큰을 사용하세요.</string>
+    <string name="star_update_failed">별표를 업데이트할 수 없습니다. 나중에 다시 시도하세요.</string>
 
     <!-- Repo interactions: comments -->
     <string name="repo_pages_comment_hint">댓글 추가…</string>

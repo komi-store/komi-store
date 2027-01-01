@@ -1511,6 +1511,8 @@
     <string name="star_added">تم التمييز بنجمة</string>
     <string name="star_removed">تمت إزالة النجمة</string>
     <string name="star_sign_in_required">سجّل الدخول لتمييز المستودعات بنجمة.</string>
+    <string name="star_not_allowed">لم يقبل GitHub هذا التغيير. سجّل الدخول مرة أخرى، أو استخدم رمزًا مسموحًا له بتمييز المستودعات بنجمة.</string>
+    <string name="star_update_failed">تعذّر تحديث النجمة. حاول مرة أخرى لاحقًا.</string>
 
     <!-- Repo interactions: comments -->
     <string name="repo_pages_comment_hint">أضف تعليقاً…</string>

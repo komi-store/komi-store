@@ -1463,6 +1463,8 @@
     <string name="star_added">স্টার করা হয়েছে</string>
     <string name="star_removed">স্টার সরানো হয়েছে</string>
     <string name="star_sign_in_required">রিপোজিটরি স্টার করতে সাইন ইন করুন।</string>
+    <string name="star_not_allowed">GitHub এই পরিবর্তনটি গ্রহণ করেনি। আবার সাইন ইন করুন, অথবা এমন একটি টোকেন ব্যবহার করুন যার রিপোজিটরি স্টার করার অনুমতি আছে।</string>
+    <string name="star_update_failed">স্টার আপডেট করা যায়নি। পরে আবার চেষ্টা করুন।</string>
 
     <!-- Repo interactions: comments -->
     <string name="repo_pages_comment_hint">একটি মন্তব্য যোগ করুন…</string>

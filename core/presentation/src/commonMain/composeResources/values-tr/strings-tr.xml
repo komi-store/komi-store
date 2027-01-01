@@ -1476,6 +1476,8 @@
     <string name="star_added">Yıldızlandı</string>
     <string name="star_removed">Yıldız kaldırıldı</string>
     <string name="star_sign_in_required">Repoları yıldızlamak için giriş yapın.</string>
+    <string name="star_not_allowed">GitHub bu değişikliği kabul etmedi. Tekrar giriş yapın veya repoları yıldızlama izni olan bir token kullanın.</string>
+    <string name="star_update_failed">Yıldız güncellenemedi. Daha sonra tekrar deneyin.</string>
 
     <!-- Repo interactions: comments -->
     <string name="repo_pages_comment_hint">Yorum ekle…</string>

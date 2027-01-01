@@ -1444,6 +1444,8 @@
     <string name="star_added">Étoilé</string>
     <string name="star_removed">Étoile retirée</string>
     <string name="star_sign_in_required">Connectez-vous pour étoiler des dépôts.</string>
+    <string name="star_not_allowed">GitHub n'a pas accepté cette modification. Reconnectez-vous ou utilisez un token autorisé à étoiler des dépôts.</string>
+    <string name="star_update_failed">Impossible de mettre à jour l'étoile. Réessayez plus tard.</string>
 
     <!-- Repo interactions: comments -->
     <string name="repo_pages_comment_hint">Ajouter un commentaire…</string>
