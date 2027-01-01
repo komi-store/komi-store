@@ -1,0 +1,32 @@
+<resources>
+    <string name="tweaks_download_directory_title">下载文件夹</string>
+    <string name="tweaks_download_directory_effective">当前：%1$s</string>
+    <string name="tweaks_download_directory_configured">自定义设置：%1$s</string>
+    <string name="tweaks_download_directory_default">使用默认文件夹</string>
+    <string name="tweaks_download_directory_custom">使用你的自定义文件夹</string>
+    <string name="tweaks_download_directory_internal_fallback">使用内部兼容文件夹</string>
+    <string name="tweaks_download_directory_fallback_reason">已回退到默认目录：%1$s</string>
+    <string name="tweaks_download_directory_choose">选择文件夹</string>
+    <string name="tweaks_download_directory_reset">恢复默认</string>
+    <string name="tweaks_download_directory_exit_fallback">退出内部回退</string>
+    <string name="tweaks_download_directory_invalid">该文件夹无法用于下载。请选择可写的本地文件夹。</string>
+    <string name="tweaks_download_directory_not_writable">该文件夹不存在或不可写。</string>
+    <string name="tweaks_download_directory_save_failed">无法保存下载文件夹，请重试。</string>
+    <string name="tweaks_download_directory_android_note">下载仅暂存于应用可控文件夹。请在下方选择一个应用文件夹；系统文件夹访问仅用于归档导出。</string>
+    <string name="tweaks_download_directory_android_external">应用下载文件夹（自定义）</string>
+    <string name="tweaks_download_directory_android_internal">内部应用文件夹（自定义）</string>
+    <string name="tweaks_download_directory_picker_title">选择应用可控文件夹</string>
+    <string name="tweaks_download_directory_picker_cancel">取消</string>
+    <string name="tweaks_archive_destination_title">将下载复制到文件夹</string>
+    <string name="tweaks_archive_destination_body">选择文件夹，然后点击“立即复制”。</string>
+    <string name="tweaks_archive_destination_none">未选择文件夹</string>
+    <string name="tweaks_archive_destination_selected">文件夹：%1$s</string>
+    <string name="tweaks_archive_destination_choose">选择文件夹</string>
+    <string name="tweaks_archive_destination_clear">清除</string>
+    <string name="tweaks_archive_destination_export">立即复制</string>
+    <string name="tweaks_archive_destination_exporting">正在复制…</string>
+    <string name="tweaks_archive_destination_invalid">无法使用此文件夹，请另选一个。</string>
+    <string name="tweaks_archive_destination_export_done">已复制 %1$d 个下载。</string>
+    <string name="tweaks_archive_destination_export_failed">无法复制下载，请重试。</string>
+    <string name="tweaks_archive_destination_no_downloads">没有可复制的已完成下载。</string>
+</resources>

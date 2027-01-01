@@ -2,7 +2,6 @@ package zed.rainxch.core.presentation.layout
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -31,12 +30,7 @@ fun formFactorFor(width: Dp): FormFactor =
 
 @Composable
 @ReadOnlyComposable
-fun currentWindowSize(): DpSize {
-    val info = LocalWindowInfo.current
-    return with(LocalDensity.current) {
-        DpSize(info.containerSize.width.toDp(), info.containerSize.height.toDp())
-    }
-}
+fun currentWindowSize(): DpSize = LocalWindowInfo.current.containerDpSize
 
 @Composable
 @ReadOnlyComposable

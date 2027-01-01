@@ -6,6 +6,7 @@ import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,8 +37,20 @@ import zed.rainxch.core.domain.repository.SeenReposRepository
 import zed.rainxch.core.domain.repository.StarredRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
+import zed.rainxch.core.domain.scheduling.GatewayStatusObserver
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneCancelRegistration
+import zed.rainxch.core.domain.scheduling.SceneRegistry
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.domain.scheduling.shouldAutoClearOn
+import zed.rainxch.core.domain.scheduling.userRetryIf
 import zed.rainxch.core.domain.use_cases.SyncInstalledAppsUseCase
 import zed.rainxch.core.presentation.model.DiscoveryRepositoryUi
+import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.core.presentation.utils.toUi
 import zed.rainxch.domain.repository.SearchHistoryRepository
 import zed.rainxch.domain.repository.SearchRepository
@@ -73,15 +86,31 @@ class SearchViewModel(
     private val hiddenReposRepository: HiddenReposRepository,
     private val browseFilterStore: BrowseFilterStore,
     private val initialPlatform: DiscoveryPlatform? = null,
+    private val gatewayStatusObserver: GatewayStatusObserver? = null,
+    private val sceneRegistry: SceneRegistry? = null,
 ) : ViewModel() {
     private var hasLoadedInitialData = false
     private var currentSearchJob: Job? = null
+    private var exploreJob: Job? = null
+    val sceneTicket = SceneTicket(SceneSlot.SearchTab, "search")
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
+    private var sceneRegistration: SceneCancelRegistration? = null
+    private var isSceneVisible = true
+    private var pendingPlatformDirty = false
+
+    @Volatile
+    private var initialSearchInFlight = false
+
+    @Volatile
+    private var interruptedInitialSearch = false
     private var currentPage = 1
     private var explorePage = 1
     private var lastExploreQuery = ""
 
     @Volatile
     private var currentUserLogin: String? = null
+    private var accessNoticeCreatedGen: Long = 0L
 
     private val exploreLog = logger.withTag("SearchExplore")
 
@@ -112,6 +141,7 @@ class SearchViewModel(
                     observeClipboardSetting()
                     observeSearchHistory()
                     checkClipboardForLinks()
+                    observeGatewayStatus()
                     if (isDesktop()) observeBrowseFilter()
 
                     hasLoadedInitialData = true
@@ -148,15 +178,22 @@ class SearchViewModel(
     }
 
     private fun observeBrowseFilter() {
-        viewModelScope.launch {
+        sceneScope.launch {
             browseFilterStore.platform.collect { p ->
-                onAction(SearchAction.OnPlatformTypeSelected(p))
+                if (p == _state.value.selectedSearchPlatform) return@collect
+                if (isSceneVisible) {
+                    onAction(SearchAction.OnPlatformTypeSelected(p))
+                } else {
+                    _state.update { it.copy(selectedSearchPlatform = p) }
+                    pendingPlatformDirty = true
+                    sceneRegistry?.markDirty(SceneSlot.SearchTab)
+                }
             }
         }
     }
 
     private fun observeSeenRepos() {
-        viewModelScope.launch {
+        sceneScope.launch {
             seenReposRepository.getAllSeenRepoIds().collect { ids ->
                 _state.update { current ->
                     current.copy(
@@ -173,7 +210,7 @@ class SearchViewModel(
     }
 
     private fun observeRepoGridLayout() {
-        viewModelScope.launch {
+        sceneScope.launch {
             tweaksRepository.getRepoGridLayout().collect { grid ->
                 _state.update { it.copy(isGridLayout = grid) }
             }
@@ -181,7 +218,7 @@ class SearchViewModel(
     }
 
     private fun observeHideSeenEnabled() {
-        viewModelScope.launch {
+        sceneScope.launch {
             tweaksRepository.getHideSeenEnabled().collect { enabled ->
                 _state.update { it.copy(isHideSeenEnabled = enabled) }
             }
@@ -189,7 +226,7 @@ class SearchViewModel(
     }
 
     private fun observeCustomForgeHosts() {
-        viewModelScope.launch {
+        sceneScope.launch {
             tweaksRepository.getCustomForgeHosts().collect { hosts ->
                 val base = listOf(SearchSourceUi.GitHub, SearchSourceUi.Codeberg)
                 val extra =
@@ -210,7 +247,7 @@ class SearchViewModel(
     }
 
     private fun observeHiddenRepos() {
-        viewModelScope.launch {
+        sceneScope.launch {
             hiddenReposRepository.getAllHiddenRepoIds().collect { ids ->
                 _state.update { it.copy(hiddenRepoIds = ids) }
             }
@@ -218,7 +255,7 @@ class SearchViewModel(
     }
 
     private fun observeCurrentUser() {
-        viewModelScope.launch {
+        sceneScope.launch {
             userSessionRepository.getUser().collect { user ->
                 currentUserLogin = user?.username
                 val login = user?.username
@@ -246,7 +283,7 @@ class SearchViewModel(
     val events = _events.receiveAsFlow()
 
     private fun syncSystemState() {
-        viewModelScope.launch {
+        sceneScope.launch {
             try {
                 val result = syncInstalledAppsUseCase()
                 if (result.isFailure) {
@@ -261,7 +298,7 @@ class SearchViewModel(
     }
 
     private fun observeClipboardSetting() {
-        viewModelScope.launch {
+        sceneScope.launch {
             tweaksRepository.getAutoDetectClipboardLinks().collect { enabled ->
                 _state.update { current ->
                     current.copy(
@@ -276,7 +313,7 @@ class SearchViewModel(
     }
 
     private fun checkClipboardForLinks() {
-        viewModelScope.launch {
+        sceneScope.launch {
             val enabled = tweaksRepository.getAutoDetectClipboardLinks().first()
             if (!enabled) return@launch
 
@@ -300,7 +337,7 @@ class SearchViewModel(
     }
 
     private fun observeSearchHistory() {
-        viewModelScope.launch {
+        sceneScope.launch {
             searchHistoryRepository.getRecentSearches().collect { searches ->
                 _state.update {
                     it.copy(recentSearches = searches.toImmutableList())
@@ -312,13 +349,13 @@ class SearchViewModel(
     private fun saveSearchToHistory(query: String) {
         val trimmed = query.trim()
         if (trimmed.length < MIN_QUERY_LENGTH) return
-        viewModelScope.launch {
+        sceneScope.launch {
             searchHistoryRepository.addSearch(trimmed)
         }
     }
 
     private fun observeInstalledApps() {
-        viewModelScope.launch {
+        sceneScope.launch {
             installedAppsRepository
                 .getAllInstalledApps()
                 .collect { installedApps ->
@@ -341,7 +378,7 @@ class SearchViewModel(
     }
 
     private fun observeFavouriteApps() {
-        viewModelScope.launch {
+        sceneScope.launch {
             favouritesRepository.getAllFavorites().collect { favoriteRepos ->
                 val installedMap = favoriteRepos.associateBy { it.repoId }
                 _state.update { current ->
@@ -361,7 +398,7 @@ class SearchViewModel(
     }
 
     private fun observeStarredRepos() {
-        viewModelScope.launch {
+        sceneScope.launch {
             starredRepository.getAllStarred().collect { starredRepos ->
                 val installedMap = starredRepos.associateBy { it.repoId }
                 _state.update { current ->
@@ -378,7 +415,10 @@ class SearchViewModel(
         }
     }
 
-    private fun performSearch(isInitial: Boolean = false) {
+    private fun performSearch(
+        isInitial: Boolean = false,
+        isRetry: Boolean = false,
+    ) {
         val query = _state.value.query.trim()
         if (query.isBlank() || query.length < MIN_QUERY_LENGTH) {
             if (query.isBlank()) {
@@ -397,6 +437,9 @@ class SearchViewModel(
 
         if (isInitial) {
             currentSearchJob?.cancel()
+            exploreJob?.cancel()
+            initialSearchInFlight = true
+            interruptedInitialSearch = false
             currentPage = 1
             explorePage = 1
             lastExploreQuery = query
@@ -404,17 +447,19 @@ class SearchViewModel(
                 it.copy(
                     exploreStatus = SearchState.ExploreStatus.IDLE,
                     passthroughAttempted = null,
+                    accessNotice = null,
                 )
             }
         }
 
         currentSearchJob =
-            viewModelScope.launch {
+            sceneScope.launch(userRetryIf(isRetry)) {
                 _state.update {
                     it.copy(
                         isLoading = isInitial,
                         isLoadingMore = !isInitial,
                         errorMessage = null,
+                        accessNotice = if (isInitial) null else it.accessNotice,
                         repositories =
                             if (isInitial) {
                                 persistentListOf()
@@ -508,16 +553,35 @@ class SearchViewModel(
 
                                 currentState.copy(
                                     repositories = allRepos,
+                                    isLoading = allRepos.isEmpty(),
+                                    isLoadingMore = allRepos.isNotEmpty(),
                                     hasMorePages = paginatedRepos.hasMore,
-                                    totalCount = allRepos.size,
+                                    totalCount = allRepos.size.takeIf { it > 0 },
                                     errorMessage = null,
+                                    accessNotice = null,
                                     passthroughAttempted = paginatedRepos.passthroughAttempted,
                                 )
                             }
                         }
 
                     _state.update {
-                        it.copy(isLoading = false, isLoadingMore = false)
+                        it.copy(
+                            isLoading = false,
+                            isLoadingMore = false,
+                            totalCount = it.repositories.size,
+                        )
+                    }
+                } catch (e: GatewayAccessDeniedException) {
+                    logger.warn("Search blocked by gateway: ${e.failureCode.wireName}")
+                    accessNoticeCreatedGen = gatewayStatusObserver?.statusFlow?.value?.networkGeneration ?: 0L
+                    _state.update {
+                        it.copy(
+                            isLoading = false,
+                            isLoadingMore = false,
+                            hasMorePages = true,
+                            errorMessage = null,
+                            accessNotice = e.notice,
+                        )
                     }
                 } catch (e: RateLimitException) {
                     logger.debug("Rate limit exceeded: ${e.message}")
@@ -532,22 +596,45 @@ class SearchViewModel(
                         it.copy(
                             isLoading = false,
                             isLoadingMore = false,
+                            hasMorePages = true,
                             errorMessage = message,
                         )
                     }
                 } catch (e: CancellationException) {
                     logger.debug("Search cancelled (expected): ${e.message}")
+                    throw e
                 } catch (e: Exception) {
-                    logger.error("Search failed: ${e.message}")
+                    logger.error("Search failed", e)
                     _state.update {
                         it.copy(
                             isLoading = false,
                             isLoadingMore = false,
-                            errorMessage = e.message ?: getString(Res.string.search_failed),
+                            // The page is still to come; the message keeps the list from asking for it again by itself.
+                            hasMorePages = true,
+                            errorMessage = e.toLoadErrorMessage(Res.string.search_failed),
                         )
                     }
                 }
+                if (isInitial) initialSearchInFlight = false
             }
+    }
+
+    private fun cancelSearchAndClearResults() {
+        currentSearchJob?.cancel()
+        exploreJob?.cancel()
+        initialSearchInFlight = false
+        interruptedInitialSearch = false
+        _state.update {
+            it.copy(
+                repositories = persistentListOf(),
+                isLoading = false,
+                isLoadingMore = false,
+                errorMessage = null,
+                accessNotice = null,
+                exploreStatus = SearchState.ExploreStatus.IDLE,
+                totalCount = null,
+            )
+        }
     }
 
     fun onAction(action: SearchAction) {
@@ -591,28 +678,8 @@ class SearchViewModel(
                     )
                 }
 
-                if (action.query.isBlank()) {
-                    currentSearchJob?.cancel()
-                    _state.update {
-                        it.copy(
-                            repositories = persistentListOf(),
-                            isLoading = false,
-                            isLoadingMore = false,
-                            errorMessage = null,
-                            totalCount = null,
-                        )
-                    }
-                } else if (isEntirelyGithubUrls(action.query)) {
-                    currentSearchJob?.cancel()
-                    _state.update {
-                        it.copy(
-                            isLoading = false,
-                            isLoadingMore = false,
-                            errorMessage = null,
-                            repositories = persistentListOf(),
-                            totalCount = null,
-                        )
-                    }
+                if (action.query.isBlank() || isEntirelyGithubUrls(action.query)) {
+                    cancelSearchAndClearResults()
                 }
             }
 
@@ -631,7 +698,7 @@ class SearchViewModel(
             SearchAction.OnSearchImeClick -> {
                 if (_state.value.detectedLinks.isNotEmpty() && isEntirelyGithubUrls(_state.value.query)) {
                     val link = _state.value.detectedLinks.first()
-                    viewModelScope.launch {
+                    sceneScope.launch {
                         _events.send(SearchEvent.NavigateToRepo(link.owner, link.repo))
                     }
                     return
@@ -643,9 +710,12 @@ class SearchViewModel(
             }
 
             is SearchAction.OnShareClick -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     runCatching {
-                        shareManager.shareText("https://github-store.org/app?repo=${action.repo.fullName}")
+                        // The website only opens GitHub repos.
+                        val repo = action.repo
+                        val link = if (repo.sourceHost == null) "https://github-store.org/app?repo=${repo.fullName}" else repo.htmlUrl
+                        shareManager.shareText(link)
                     }.onFailure { t ->
                         if (t is CancellationException) throw t
                         logger.error("Failed to share link: ${t.message}")
@@ -691,38 +761,35 @@ class SearchViewModel(
 
             SearchAction.LoadMore -> {
                 if (!_state.value.isLoadingMore && !_state.value.isLoading && _state.value.hasMorePages) {
-                    performSearch(isInitial = false)
+                    // The list never loads by itself while one of these shows, so this is a tap on Retry.
+                    performSearch(isRetry = _state.value.errorMessage != null || _state.value.accessNotice != null)
                 }
             }
 
             SearchAction.Retry -> {
                 currentPage = 1
 
-                performSearch(isInitial = true)
+                performSearch(isInitial = true, isRetry = true)
             }
 
             SearchAction.OnClearClick -> {
+                cancelSearchAndClearResults()
                 _state.update {
                     it.copy(
                         query = "",
-                        repositories = persistentListOf(),
-                        isLoading = false,
-                        isLoadingMore = false,
-                        errorMessage = null,
-                        totalCount = null,
                         detectedLinks = persistentListOf(),
                     )
                 }
             }
 
             is SearchAction.OpenGithubLink -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     _events.send(SearchEvent.NavigateToRepo(action.owner, action.repo))
                 }
             }
 
             SearchAction.OnFabClick -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     try {
                         val clipText = clipboardHelper.getText()
                         if (clipText.isNullOrBlank()) {
@@ -742,15 +809,11 @@ class SearchViewModel(
                                 ),
                             )
                         } else {
+                            cancelSearchAndClearResults()
                             _state.update {
                                 it.copy(
                                     query = clipText,
                                     detectedLinks = links,
-                                    repositories = persistentListOf(),
-                                    totalCount = null,
-                                    isLoading = false,
-                                    isLoadingMore = false,
-                                    errorMessage = null,
                                 )
                             }
                         }
@@ -789,13 +852,13 @@ class SearchViewModel(
             }
 
             is SearchAction.OnRemoveHistoryItem -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     searchHistoryRepository.removeSearch(action.query)
                 }
             }
 
             SearchAction.OnClearAllHistory -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     searchHistoryRepository.clearAll()
                 }
             }
@@ -805,14 +868,14 @@ class SearchViewModel(
             }
 
             SearchAction.OnDisableHideSeenForResults -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     tweaksRepository.setHideSeenEnabled(false)
                 }
             }
 
             is SearchAction.OnHideRepository -> {
                 val repo = action.repo
-                viewModelScope.launch {
+                sceneScope.launch {
                     try {
                         hiddenReposRepository.hide(
                             repoId = repo.id,
@@ -829,7 +892,7 @@ class SearchViewModel(
             }
 
             is SearchAction.OnUndoHideRepository -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     try {
                         hiddenReposRepository.unhide(action.repoId)
                     } catch (e: CancellationException) {
@@ -842,7 +905,7 @@ class SearchViewModel(
 
             is SearchAction.OnMarkAsSeen -> {
                 val repo = action.repo
-                viewModelScope.launch {
+                sceneScope.launch {
                     try {
                         seenReposRepository.markAsSeen(
                             repoId = repo.id,
@@ -862,7 +925,7 @@ class SearchViewModel(
             }
 
             is SearchAction.OnMarkAsUnseen -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     try {
                         seenReposRepository.removeFromHistory(action.repoId)
                     } catch (e: CancellationException) {
@@ -885,68 +948,82 @@ class SearchViewModel(
                 "page=$explorePage lastQuery='$lastExploreQuery' status=$prevStatus",
         )
 
-        if (query.isBlank()) {
-            exploreLog.debug("skipped: query is blank")
-            return
-        }
-        if (prevStatus == SearchState.ExploreStatus.LOADING) {
-            exploreLog.debug("skipped: already LOADING")
+        val queryChanged = query != lastExploreQuery
+        val alreadyRunningSameQuery = !queryChanged && exploreJob?.isActive == true
+        if (query.isBlank() || prevStatus == SearchState.ExploreStatus.LOADING || alreadyRunningSameQuery) {
+            exploreLog.debug("skipped: blank=${query.isBlank()} status=$prevStatus active=${exploreJob?.isActive}")
             return
         }
 
-        if (query != lastExploreQuery) {
+        if (queryChanged) {
             exploreLog.debug(
                 "query changed ('$lastExploreQuery' -> '$query'); resetting page to 1",
             )
+            exploreJob?.cancel()
             explorePage = 1
             lastExploreQuery = query
         }
 
-        viewModelScope.launch {
-            _state.update { it.copy(exploreStatus = SearchState.ExploreStatus.LOADING) }
-
-            try {
-                val exploreResult =
-                    searchRepository.exploreFromGithub(
-                        query = query,
-                        platform = platformUi,
-                        page = explorePage,
+        exploreJob =
+            sceneScope.launch {
+                _state.update {
+                    it.copy(
+                        exploreStatus = SearchState.ExploreStatus.LOADING,
+                        accessNotice = null,
                     )
-                val existingCount = _state.value.repositories.size
-                exploreLog.debug(
-                    "response: items=${exploreResult.repos.size} " +
-                        "returnedPage=${exploreResult.page} hasMore=${exploreResult.hasMore} " +
-                        "existingVisible=$existingCount",
-                )
-
-                val before = _state.value.repositories.size
-                if (exploreResult.repos.isNotEmpty()) {
-                    appendExploreResults(exploreResult.repos)
                 }
-                val added = _state.value.repositories.size - before
-                val dupes = exploreResult.repos.size - added
 
-                if (exploreResult.hasMore) {
-                    explorePage++
+                try {
+                    val exploreResult =
+                        searchRepository.exploreFromGithub(
+                            query = query,
+                            platform = platformUi,
+                            page = explorePage,
+                        )
+                    val existingCount = _state.value.repositories.size
                     exploreLog.debug(
-                        "-> IDLE: appended=$added dupes=$dupes nextPage=$explorePage",
+                        "response: items=${exploreResult.repos.size} " +
+                            "returnedPage=${exploreResult.page} hasMore=${exploreResult.hasMore} " +
+                            "existingVisible=$existingCount",
                     )
+
+                    val before = _state.value.repositories.size
+                    if (exploreResult.repos.isNotEmpty()) {
+                        appendExploreResults(exploreResult.repos)
+                    }
+                    val added = _state.value.repositories.size - before
+                    val dupes = exploreResult.repos.size - added
+
+                    if (exploreResult.hasMore) {
+                        explorePage++
+                        exploreLog.debug(
+                            "-> IDLE: appended=$added dupes=$dupes nextPage=$explorePage",
+                        )
+                        _state.update { it.copy(exploreStatus = SearchState.ExploreStatus.IDLE) }
+                    } else {
+                        exploreLog.debug(
+                            "-> EXHAUSTED: appended=$added dupes=$dupes " +
+                                "rawItems=${exploreResult.repos.size}",
+                        )
+                        _state.update { it.copy(exploreStatus = SearchState.ExploreStatus.EXHAUSTED) }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: GatewayAccessDeniedException) {
+                    exploreLog.warn("blocked by gateway: ${e.failureCode.wireName}")
+                    accessNoticeCreatedGen = gatewayStatusObserver?.statusFlow?.value?.networkGeneration ?: 0L
+                    _state.update {
+                        it.copy(
+                            exploreStatus = SearchState.ExploreStatus.IDLE,
+                            accessNotice = e.notice,
+                        )
+                    }
+                } catch (e: Exception) {
+                    exploreLog.error("failed: ${e::class.simpleName}: ${e.message}", e)
                     _state.update { it.copy(exploreStatus = SearchState.ExploreStatus.IDLE) }
-                } else {
-                    exploreLog.debug(
-                        "-> EXHAUSTED: appended=$added dupes=$dupes " +
-                            "rawItems=${exploreResult.repos.size}",
-                    )
-                    _state.update { it.copy(exploreStatus = SearchState.ExploreStatus.EXHAUSTED) }
+                    _events.send(SearchEvent.OnMessage(getString(Res.string.explore_error)))
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                exploreLog.error("failed: ${e::class.simpleName}: ${e.message}", e)
-                _state.update { it.copy(exploreStatus = SearchState.ExploreStatus.IDLE) }
-                _events.send(SearchEvent.OnMessage(getString(Res.string.explore_error)))
             }
-        }
     }
 
     private suspend fun appendExploreResults(newRepos: List<GithubRepoSummary>) {
@@ -989,8 +1066,98 @@ class SearchViewModel(
         }
     }
 
+    private fun observeGatewayStatus() {
+        sceneScope.launch {
+            userSessionRepository.isUserLoggedIn().collect { loggedIn ->
+                if (loggedIn && _state.value.accessNotice == GatewayAccessNotice.AuthRequired) {
+                    clearNoticeAndSearchAgain(GatewayAccessNotice.AuthRequired)
+                }
+            }
+        }
+        val observer = gatewayStatusObserver ?: return
+        sceneScope.launch {
+            observer.statusFlow.collect { status ->
+                val currentNotice = _state.value.accessNotice ?: return@collect
+                if (!currentNotice.shouldAutoClearOn(status, accessNoticeCreatedGen)) return@collect
+                clearNoticeAndSearchAgain(currentNotice)
+            }
+        }
+    }
+
+    private fun clearNoticeAndSearchAgain(notice: GatewayAccessNotice) {
+        _state.update { current ->
+            if (current.accessNotice == notice) current.copy(accessNotice = null) else current
+        }
+        val hasQuery =
+            _state.value.query
+                .trim()
+                .length >= MIN_QUERY_LENGTH
+        if (_state.value.repositories.isNotEmpty() || !hasQuery) return
+        if (isSceneVisible) {
+            performSearch(isInitial = true)
+        } else {
+            // Behind the sign-in screen the gateway refuses Search's requests, so it waits until it is visible again.
+            interruptedInitialSearch = true
+        }
+    }
+
+    fun onSceneVisible() {
+        isSceneVisible = true
+        sceneRegistry?.enterVisible(sceneTicket)
+        sceneRegistration?.unregister()
+        sceneRegistration =
+            sceneRegistry?.registerCancellation(sceneTicket) {
+                cancelPendingReads()
+            }
+        val consumedDirty = (sceneRegistry?.consumeDirty(SceneSlot.SearchTab) == true) || pendingPlatformDirty
+        pendingPlatformDirty = false
+        val resumeInterrupted = interruptedInitialSearch
+        interruptedInitialSearch = false
+        if ((consumedDirty || resumeInterrupted) &&
+            _state.value.query
+                .trim()
+                .length >= MIN_QUERY_LENGTH
+        ) {
+            performSearch(isInitial = true)
+        }
+    }
+
+    fun onSceneInvisible() {
+        isSceneVisible = false
+        sceneRegistration?.unregister()
+        sceneRegistration = null
+        sceneRegistry?.markInvisibleBackable(sceneTicket)
+        cancelPendingReads()
+    }
+
+    private fun cancelPendingReads() {
+        if (initialSearchInFlight) {
+            initialSearchInFlight = false
+            interruptedInitialSearch = true
+        }
+        currentSearchJob?.cancel()
+        currentSearchJob = null
+        exploreJob?.cancel()
+        exploreJob = null
+        _state.update { current ->
+            current.copy(
+                isLoading = false,
+                isLoadingMore = false,
+                exploreStatus =
+                    if (current.exploreStatus == SearchState.ExploreStatus.LOADING) {
+                        SearchState.ExploreStatus.IDLE
+                    } else {
+                        current.exploreStatus
+                    },
+            )
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
-        currentSearchJob?.cancel()
+        sceneRegistration?.unregister()
+        sceneRegistration = null
+        sceneRegistry?.close(sceneTicket)
+        cancelPendingReads()
     }
 }

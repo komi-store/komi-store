@@ -3,6 +3,8 @@ package zed.rainxch.core.domain.utils
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.installation.InstalledApp
+import zed.rainxch.core.domain.model.installation.hasActualUpdate
+import zed.rainxch.core.domain.model.installation.isReallyInstalled
 
 object AssetOwnership {
     // Each tag is the release its name came from; with it the comparison also holds when the
@@ -48,9 +50,20 @@ object AssetOwnership {
         apps: List<InstalledApp>,
     ): VariantStatus? {
         val app = installedVariantOf(assetName, releaseTag, apps) ?: return null
+        val isActiveUpdateTarget =
+            app.hasActualUpdate() &&
+                (
+                    VersionMath.isExactSameVersion(app.latestVersion, releaseTag) ||
+                        VersionMath.isSameVersion(app.latestVersion, releaseTag)
+                )
         return when {
-            VersionMath.isExactSameVersion(app.installedVersion, releaseTag) -> VariantStatus.INSTALLED
+            isActiveUpdateTarget -> VariantStatus.UPDATE
+
+            VersionMath.isExactSameVersion(app.installedVersion, releaseTag) ||
+                VersionMath.isSameVersion(app.installedVersion, releaseTag) -> VariantStatus.INSTALLED
+
             VersionMath.isVersionNewer(releaseTag, app.installedVersion) -> VariantStatus.UPDATE
+
             else -> VariantStatus.OTHER_VERSION
         }
     }
@@ -72,10 +85,17 @@ object AssetOwnership {
     }
 
     private fun InstalledApp.installedGlobs(): Set<String> =
-        installedAssetName
-            ?.let { AssetVariant.familyGlobs(it, installedVersion) }
+        ownAssetName
+            ?.let { AssetVariant.familyGlobs(it, ownTag) }
             ?.takeIf { it.isNotEmpty() }
             ?: setOfNotNull(assetGlobPattern)
+
+    // Before its first install nothing but the waiting file tells which app of the repository a row is.
+    private val InstalledApp.ownAssetName: String?
+        get() = if (isReallyInstalled()) installedAssetName else pendingInstallAssetName
+
+    private val InstalledApp.ownTag: String?
+        get() = if (isReallyInstalled()) installedVersion else pendingInstallVersion
 
     fun ownerOf(
         assetName: String,
@@ -102,19 +122,19 @@ object AssetOwnership {
 
         val byStem =
             candidates.filter { app ->
-                app.installedAssetName?.let { isSameApp(it, assetName, app.installedVersion, releaseTag) } == true
+                app.ownAssetName?.let { isSameApp(it, assetName, app.ownTag, releaseTag) } == true
             }
         if (byStem.isNotEmpty()) return byStem.closestVersionLine(assetName)
 
         val missing =
             apps.filter { app ->
                 canOwn(app, assetName) &&
-                    app.installedAssetName?.let { own ->
-                        releaseAssets.none { isSameApp(it.name, own, releaseTag, app.installedVersion) }
+                    app.ownAssetName?.let { own ->
+                        releaseAssets.none { isSameApp(it.name, own, releaseTag, app.ownTag) }
                     } != false
             }
         val renamed = missing.singleOrNull() ?: return null
-        val renamedFrom = renamed.installedAssetName ?: return renamed.takeIf { apps.size == 1 }
+        val renamedFrom = renamed.ownAssetName ?: return renamed.takeIf { apps.size == 1 }
         return renamed.takeIf { isRename(renamedFrom, assetName, releaseHistory) }
     }
 

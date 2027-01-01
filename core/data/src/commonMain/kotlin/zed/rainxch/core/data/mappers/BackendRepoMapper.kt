@@ -7,7 +7,6 @@ import zed.rainxch.core.domain.model.account.github.GithubUser
 import zed.rainxch.core.domain.model.repository.DiscoveryPlatform
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
-import kotlin.time.ExperimentalTime
 
 fun BackendRepoResponse.toSummary(platform: DiscoveryPlatform = DiscoveryPlatform.All): GithubRepoSummary =
     GithubRepoSummary(
@@ -48,7 +47,6 @@ fun BackendRepoResponse.releaseDateFor(platform: DiscoveryPlatform): String? =
         ?: latestReleaseDate?.takeIf { it.isNotBlank() }
         ?: releaseRecency?.takeIf { it >= 0 }?.let { releaseDateFromRecencyDays(it) }
 
-@OptIn(ExperimentalTime::class)
 fun releaseDateFromRecencyDays(days: Int): String = (Clock.System.now() - days.days).toString()
 
 private fun BackendRepoResponse.buildAvailablePlatforms(): List<DiscoveryPlatform> =

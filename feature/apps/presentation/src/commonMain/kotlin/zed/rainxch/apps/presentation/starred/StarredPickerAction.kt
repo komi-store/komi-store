@@ -7,6 +7,8 @@ sealed interface StarredPickerAction {
 
     data object OnResume : StarredPickerAction
 
+    data object OnLoadMore : StarredPickerAction
+
     data class OnSearchChange(
         val query: String,
     ) : StarredPickerAction

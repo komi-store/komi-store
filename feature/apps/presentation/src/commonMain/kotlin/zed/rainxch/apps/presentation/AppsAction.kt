@@ -5,6 +5,7 @@ import zed.rainxch.apps.presentation.model.DeviceAppUi
 import zed.rainxch.apps.presentation.model.GithubAssetUi
 import zed.rainxch.apps.presentation.model.ImportSummaryBucket
 import zed.rainxch.apps.presentation.model.InstalledAppUi
+import zed.rainxch.core.domain.use_cases.RemovedLibraryApp
 
 sealed interface AppsAction {
     data object OnNavigateBackClick : AppsAction
@@ -132,6 +133,11 @@ sealed interface AppsAction {
         val enabled: Boolean,
     ) : AppsAction
 
+    data class OnToggleDetectRebuilds(
+        val packageName: String,
+        val enabled: Boolean,
+    ) : AppsAction
+
     data class OnToggleUpdateCheck(
         val packageName: String,
         val enabled: Boolean,
@@ -204,6 +210,26 @@ sealed interface AppsAction {
     ) : AppsAction
 
     data object OnDismissDiscardPendingDialog : AppsAction
+
+    data class OnRemoveFromLibrary(
+        val app: InstalledAppUi,
+    ) : AppsAction
+
+    data class OnConfirmRemoveFromLibrary(
+        val app: InstalledAppUi,
+    ) : AppsAction
+
+    data object OnDismissRemoveFromLibraryDialog : AppsAction
+
+    data class OnUndoRemoveFromLibrary(
+        val removed: RemovedLibraryApp,
+    ) : AppsAction
+
+    data class OnShowAheadWarning(
+        val app: InstalledAppUi,
+    ) : AppsAction
+
+    data object OnDismissAheadWarning : AppsAction
 
     data object OnImportProposalReview : AppsAction
 

@@ -14,8 +14,8 @@ data class ReleaseNetwork(
     @SerialName("published_at") val publishedAt: String? = null,
     @SerialName("created_at") val createdAt: String? = null,
     @SerialName("body") val body: String? = null,
-    @SerialName("tarball_url") val tarballUrl: String,
-    @SerialName("zipball_url") val zipballUrl: String,
+    @SerialName("tarball_url") val tarballUrl: String? = null,
+    @SerialName("zipball_url") val zipballUrl: String? = null,
     @SerialName("html_url") val htmlUrl: String,
     @SerialName("assets") val assets: List<AssetNetwork>,
 )

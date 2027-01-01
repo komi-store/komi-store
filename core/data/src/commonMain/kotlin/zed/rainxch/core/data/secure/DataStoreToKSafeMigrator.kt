@@ -40,7 +40,7 @@ suspend fun migrateDataStoreToKSafe(
     }
 
     if (!anyFailure) {
-        runCatching { ksafe.put(markerKey, true) }
+        val _ = runCatching { ksafe.put(markerKey, true) }
     }
 }
 

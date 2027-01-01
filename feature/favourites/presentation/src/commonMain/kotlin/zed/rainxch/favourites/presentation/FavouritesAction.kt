@@ -15,7 +15,7 @@ sealed interface FavouritesAction {
     ) : FavouritesAction
 
     data class OnDeveloperProfileClick(
-        val username: String,
+        val favouriteRepository: FavouriteRepository,
     ) : FavouritesAction
 
     data class OnSearchChange(

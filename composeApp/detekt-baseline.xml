@@ -10,7 +10,6 @@
     <ID>CyclomaticComplexMethod:DesktopSidebar.kt$@Composable fun DesktopSidebar( currentScreen: GithubStoreGraph?, onNavigate: (GithubStoreGraph) -&gt; Unit, rail: Boolean, unreadAnnouncementsCount: Int, modifier: Modifier = Modifier, )</ID>
     <ID>CyclomaticComplexMethod:HandleDesktopToolbarDeeplinks.kt$@Composable fun HandleDesktopToolbarDeeplinks( deepLinkUris: ReceiveChannel&lt;String&gt;, onDeepLinkConsumed: () -&gt; Unit, navController: NavHostController, )</ID>
     <ID>CyclomaticComplexMethod:Main.kt$@Composable fun App( deepLinkUri: String? = null, onDeepLinkConsumed: () -&gt; Unit = {}, onResolvedDarkTheme: (Boolean) -&gt; Unit = {}, onContentPainted: () -&gt; Unit = {}, )</ID>
-    <ID>CyclomaticComplexMethod:NavigationUtils.kt$fun NavBackStackEntry?.getCurrentScreen(): GithubStoreGraph?</ID>
     <ID>FunctionNaming:WindowsDarkTitleBar.kt$DwmApi$fun DwmSetWindowAttribute( hwnd: WinDef.HWND, attribute: Int, value: IntByReference, size: Int, ): Int</ID>
     <ID>FunctionNaming:WindowsDarkTitleBar.kt$DwmApi$fun DwmSetWindowAttribute( hwnd: WinDef.HWND, attribute: Int, value: WinDef.BOOLByReference, size: Int, ): Int</ID>
     <ID>LongMethod:DeepLinkParser.kt$DeepLinkParser$fun parse(uri: String): DeepLinkDestination</ID>
@@ -33,7 +32,6 @@
     <ID>ReturnCount:DesktopApp.kt$private fun selectLinuxRenderBackendIfRequested()</ID>
     <ID>ReturnCount:DesktopDeepLink.kt$DesktopDeepLink$private fun registerWindows()</ID>
     <ID>ReturnCount:DesktopDeepLink.kt$DesktopDeepLink$private fun windowsRegistrationIsValid(expectedCommandValue: String): Boolean</ID>
-    <ID>ReturnCount:NavigationUtils.kt$fun NavBackStackEntry?.getCurrentScreen(): GithubStoreGraph?</ID>
     <ID>ReturnCount:WindowStateStore.kt$WindowStateStore$private fun isTitleBarVisible( x: Float, y: Float, width: Float, height: Float, ): Boolean</ID>
     <ID>ReturnCount:WindowsDarkTitleBar.kt$fun applyWindowsImmersiveDarkMode( window: Window, isDark: Boolean, )</ID>
     <ID>TooGenericExceptionCaught:A11yCrashGuard.kt$A11yCrashGuard.FilteringEventQueue$ex: RuntimeException</ID>

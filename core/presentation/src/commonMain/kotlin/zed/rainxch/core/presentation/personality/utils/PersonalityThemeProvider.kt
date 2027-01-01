@@ -10,9 +10,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.intl.Locale
 import androidx.compose.ui.unit.em
 import zed.rainxch.core.presentation.locals.LocalAppLanguageTag
 import zed.rainxch.core.presentation.locals.LocalPersonality
@@ -33,7 +33,7 @@ fun PersonalityTheme(
     languageTag: String? = LocalAppLanguageTag.current,
     content: @Composable () -> Unit,
 ) {
-    val resolvedTag = languageTag ?: Locale.current.toLanguageTag()
+    val resolvedTag = languageTag ?: LocalLocale.current.toLanguageTag()
     val script = komiScriptForLanguageTag(resolvedTag)
     val resolved =
         when (personality) {

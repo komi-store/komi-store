@@ -18,6 +18,8 @@ class DesktopInstallerStatusProvider : InstallerStatusProvider {
     override val rootAvailability: StateFlow<RootAvailability> =
         MutableStateFlow(RootAvailability.UNAVAILABLE).asStateFlow()
 
+    override val supportsUnattendedDefaultUpdates: Boolean = false
+
     override fun requestShizukuPermission() = Unit
 
     override fun requestDhizukuPermission() = Unit

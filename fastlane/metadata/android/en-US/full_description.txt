@@ -17,7 +17,7 @@ FEATURES
 - Material 3 design with Material You dynamic colors on Android 12+, light / dark / AMOLED themes.
 - Obtainium import/export, starred-repo picker, and "Scan GitHub Apps" to attach repos to apps already on your device.
 - AES-256-GCM encrypted credentials and preferences via KSafe (hardware-backed Keystore on Android).
-- 14 languages — English, Spanish, French, Italian, Polish, Russian, Turkish, Arabic, Hindi, Bengali, Japanese, Korean, Simplified Chinese, Traditional Chinese.
+- 16 languages — English, Spanish, French, Italian, Polish, Brazilian Portuguese, Russian, Turkish, Vietnamese, Arabic, Hindi, Bengali, Japanese, Korean, Simplified Chinese, Traditional Chinese.
 
 Also available on Desktop (Windows, macOS, Linux) with tablet two-pane layout, fluid content width, persistent window state, and a native dark title bar on Windows 11 and macOS.
 

@@ -32,6 +32,7 @@ import zed.rainxch.core.domain.model.reviews.ModerationDecision
 import zed.rainxch.core.domain.model.reviews.ModerationStatus
 import zed.rainxch.core.domain.model.reviews.ReportReason
 import zed.rainxch.core.domain.model.reviews.ReviewTarget
+import zed.rainxch.core.presentation.components.ObserveLazyLoadMore
 import zed.rainxch.core.presentation.components.bars.KomiTopBar
 import zed.rainxch.core.presentation.components.bars.KomiTopBarSize
 import zed.rainxch.core.presentation.components.buttons.KomiButton
@@ -199,21 +200,15 @@ private fun Queue(
     onAction: (ModerationAction) -> Unit,
 ) {
     val listState = rememberLazyListState()
-    val nearEnd by remember {
-        derivedStateOf {
-            val last =
-                listState.layoutInfo.visibleItemsInfo
-                    .lastOrNull()
-                    ?.index ?: 0
-            last >= listState.layoutInfo.totalItemsCount - LOAD_MORE_THRESHOLD
-        }
-    }
-    val currentOnAction by rememberUpdatedState(onAction)
-    // isLoadingMore is a key so a page that added nothing new asks for the next one; after a failure the
-    // retry item asks instead, or this would retry forever.
-    LaunchedEffect(nearEnd, state.items.size, state.isLoadingMore, state.loadMoreFailed) {
-        if (nearEnd && !state.loadMoreFailed) currentOnAction(ModerationAction.OnLoadMore)
-    }
+    // isLoadingMore/items.size are passed as refreshKey so a page that added nothing new asks for the next one;
+    // after a failure the retry item asks instead, or this would retry forever.
+    ObserveLazyLoadMore(
+        listState = listState,
+        enabled = !state.endReached && !state.isLoadingMore && !state.isLoading && !state.loadMoreFailed && state.errorMessage == null,
+        onLoadMore = { onAction(ModerationAction.OnLoadMore) },
+        prefetchCount = LOAD_MORE_THRESHOLD,
+        refreshKey = state.items.size to state.isLoadingMore,
+    )
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),

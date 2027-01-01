@@ -20,14 +20,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Apartment
-import androidx.compose.material.icons.filled.Apps
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Fingerprint
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.PrivacyTip
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
@@ -36,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -44,11 +35,11 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.koinInject
+import zed.rainxch.core.domain.helpers.ClipboardHelper
 import zed.rainxch.core.domain.model.apk.ApkInspection
 import zed.rainxch.core.domain.model.apk.ApkPermission
 import zed.rainxch.core.domain.model.apk.ProtectionLevel
@@ -60,6 +51,14 @@ import zed.rainxch.core.presentation.components.surfaces.KomiSurface
 import zed.rainxch.core.presentation.components.surfaces.KomiSurfaceElevation
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
+import zed.rainxch.core.presentation.icons.filled.Apartment
+import zed.rainxch.core.presentation.icons.filled.Apps
+import zed.rainxch.core.presentation.icons.filled.ExpandLess
+import zed.rainxch.core.presentation.icons.filled.ExpandMore
+import zed.rainxch.core.presentation.icons.filled.Fingerprint
+import zed.rainxch.core.presentation.icons.filled.Folder
+import zed.rainxch.core.presentation.icons.filled.PrivacyTip
+import zed.rainxch.core.presentation.icons.filled.Tune
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.locals.LocalStatusColors
 import zed.rainxch.core.presentation.utils.formatFileSize
@@ -652,13 +651,12 @@ private fun protectionStyle(level: ProtectionLevel): Pair<Color, String> {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Modifier.copyableOnLongPress(value: String): Modifier {
-    @Suppress("DEPRECATION")
-    val clipboard = LocalClipboardManager.current
+    val clipboardHelper = koinInject<ClipboardHelper>()
     val haptic = LocalHapticFeedback.current
     return this.combinedClickable(
         onClick = {},
         onLongClick = {
-            clipboard.setText(AnnotatedString(value))
+            clipboardHelper.copy(label = "apk_inspect", text = value)
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         },
     )

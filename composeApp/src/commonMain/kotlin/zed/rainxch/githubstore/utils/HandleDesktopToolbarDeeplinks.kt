@@ -4,13 +4,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.navigation.NavHostController
 import kotlinx.coroutines.channels.ReceiveChannel
+import kotlinx.coroutines.flow.first
 import org.koin.compose.koinInject
 import zed.rainxch.auth.presentation.AuthDeepLinkBus
 import zed.rainxch.auth.presentation.AuthDeepLinkEvent
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
+import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.githubstore.app.deeplink.DeepLinkDestination
 import zed.rainxch.githubstore.app.deeplink.DeepLinkParser
-import zed.rainxch.githubstore.app.navigation.GithubStoreGraph
 import zed.rainxch.githubstore.app.navigation.getCurrentScreen
 import zed.rainxch.tweaks.presentation.utils.TweaksDeepLinkBus
 
@@ -23,6 +24,8 @@ fun HandleDesktopToolbarDeeplinks(
     val installedAppsRepository = koinInject<InstalledAppsRepository>()
 
     LaunchedEffect(deepLinkUris) {
+        // NavHost is composed during layout, so this effect can run before the graph is set.
+        navController.currentBackStackEntryFlow.first()
         for (uri in deepLinkUris) {
             val currentScreen = navController.currentBackStackEntry.getCurrentScreen()
             when (val destination = DeepLinkParser.parse(uri)) {

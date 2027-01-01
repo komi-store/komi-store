@@ -1,12 +1,24 @@
 package zed.rainxch.tweaks.presentation.mirror
 
-import zed.rainxch.core.domain.model.mirror.MirrorConfig
+import zed.rainxch.core.domain.model.mirror.MirrorRemoved
 
 sealed interface MirrorPickerAction {
     data object OnNavigateBack : MirrorPickerAction
 
-    data class OnSelectMirror(
-        val mirror: MirrorConfig,
+    data class OnSelectMode(
+        val mode: MirrorRoutingMode,
+    ) : MirrorPickerAction
+
+    data class OnTogglePoolMirror(
+        val mirrorId: String,
+    ) : MirrorPickerAction
+
+    data class OnPinMirror(
+        val mirrorId: String,
+    ) : MirrorPickerAction
+
+    data class OnSetPinnedOnlyThisMirror(
+        val onlyThisMirror: Boolean,
     ) : MirrorPickerAction
 
     data object OnCustomMirrorClicked : MirrorPickerAction
@@ -17,15 +29,21 @@ sealed interface MirrorPickerAction {
 
     data object OnCustomMirrorConfirm : MirrorPickerAction
 
+    data object OnCustomMirrorClear : MirrorPickerAction
+
     data object OnCustomMirrorDismiss : MirrorPickerAction
 
     data object OnMeasureLatencies : MirrorPickerAction
 
-    data object OnAutoPickFastest : MirrorPickerAction
+    data object OnPickFastest : MirrorPickerAction
 
     data object OnTestConnection : MirrorPickerAction
 
     data object OnRefreshCatalog : MirrorPickerAction
 
     data object OnDeployYourOwnClicked : MirrorPickerAction
+
+    data class OnRemovedNoticeShown(
+        val notice: MirrorRemoved,
+    ) : MirrorPickerAction
 }
