@@ -106,6 +106,17 @@
                     android:scheme="githubstore" />
             </intent-filter>
 
+            <!-- Store links (market://details?id=...). Not BROWSABLE, so only launchers and apps can send them, not web pages. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data
+                    android:host="details"
+                    android:scheme="market" />
+            </intent-filter>
+
             <!-- Pending-install notification deep link -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

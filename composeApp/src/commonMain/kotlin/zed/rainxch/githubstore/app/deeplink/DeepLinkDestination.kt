@@ -34,5 +34,9 @@ sealed interface DeepLinkDestination {
 
     data object RecentlyViewed : DeepLinkDestination
 
+    data class MarketDetails(
+        val packageName: String,
+    ) : DeepLinkDestination
+
     data object None : DeepLinkDestination
 }

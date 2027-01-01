@@ -13,6 +13,7 @@ sealed interface GithubStoreGraph {
     @Serializable
     data class SearchScreen(
         val initialPlatform: String? = null,
+        val initialQuery: String? = null,
     ) : GithubStoreGraph
 
     @Serializable

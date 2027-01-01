@@ -86,13 +86,14 @@ class SearchViewModel(
     private val hiddenReposRepository: HiddenReposRepository,
     private val browseFilterStore: BrowseFilterStore,
     private val initialPlatform: DiscoveryPlatform? = null,
+    private val initialQuery: String? = null,
     private val gatewayStatusObserver: GatewayStatusObserver? = null,
     private val sceneRegistry: SceneRegistry? = null,
 ) : ViewModel() {
     private var hasLoadedInitialData = false
     private var currentSearchJob: Job? = null
     private var exploreJob: Job? = null
-    val sceneTicket = SceneTicket(SceneSlot.SearchTab, "search")
+    val sceneTicket = SceneTicket(SceneSlot.SearchTab, "search:${hashCode()}")
     private val sceneScope: CoroutineScope
         get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
     private var sceneRegistration: SceneCancelRegistration? = null
@@ -118,7 +119,7 @@ class SearchViewModel(
         private const val MIN_QUERY_LENGTH = 2
     }
 
-    private val _state = MutableStateFlow(SearchState())
+    private val _state = MutableStateFlow(SearchState(query = initialQuery.orEmpty()))
     val state =
         _state
             .onStart {
@@ -143,6 +144,7 @@ class SearchViewModel(
                     checkClipboardForLinks()
                     observeGatewayStatus()
                     if (isDesktop()) observeBrowseFilter()
+                    if (initialQuery != null) performSearch(isInitial = true)
 
                     hasLoadedInitialData = true
                 }
@@ -154,7 +156,7 @@ class SearchViewModel(
             }.stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5_000L),
-                initialValue = SearchState(),
+                initialValue = _state.value,
             )
 
     private fun computeVisibleRepos(state: SearchState): ImmutableList<DiscoveryRepositoryUi> {
