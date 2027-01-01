@@ -2724,10 +2724,7 @@ class DetailsViewModel(
                             attestationStatus = AttestationStatus.UNCHECKED,
                         )
 
-                    observeOrchestratorEntry(
-                        packageKey = packageKey,
-                        payload = payload,
-                    )
+                    observeOrchestratorEntry(packageKey = packageKey, payload = payload)
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (t: Throwable) {
