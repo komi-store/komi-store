@@ -14,7 +14,7 @@ private fun zed.rainxch.feed.presentation.FeedEmpty(category: zed.rainxch.core.d
     - onReset: STABLE (function type)
 
 @Composable
-public fun zed.rainxch.feed.presentation.FeedRoot(onNavigateToDetails: kotlin.Function1<@[ParameterName(name = \, onNavigateToSearch: kotlin.Function0<kotlin.Unit>, onNavigateToProfile: kotlin.Function0<kotlin.Unit>, onNavigateToAuthentication: kotlin.Function0<kotlin.Unit>?, onOpenRoutingSettings: kotlin.Function0<kotlin.Unit>?, viewModel: zed.rainxch.feed.presentation.FeedViewModel): kotlin.Unit
+public fun zed.rainxch.feed.presentation.FeedRoot(onNavigateToDetails: kotlin.Function3<@[ParameterName(name = \, onNavigateToSearch: kotlin.Function0<kotlin.Unit>, onNavigateToProfile: kotlin.Function0<kotlin.Unit>, onNavigateToAuthentication: kotlin.Function0<kotlin.Unit>?, onOpenRoutingSettings: kotlin.Function0<kotlin.Unit>?, viewModel: zed.rainxch.feed.presentation.FeedViewModel): kotlin.Unit
   skippable: true
   restartable: true
   params:

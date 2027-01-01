@@ -256,8 +256,14 @@ fun AppNavigation(
                                         onDetailFullScreenChange = { fullScreenDetailTabs[tabKey] = it },
                                         list = { paneActions ->
                                             FeedRoot(
-                                                onNavigateToDetails = { repoId ->
-                                                    paneActions.selectDetail(AdaptiveDetailArgs(repositoryId = repoId))
+                                                onNavigateToDetails = { repoId, owner, repo ->
+                                                    paneActions.selectDetail(
+                                                        AdaptiveDetailArgs(
+                                                            repositoryId = repoId,
+                                                            owner = owner,
+                                                            repo = repo,
+                                                        ),
+                                                    )
                                                 },
                                                 onNavigateToSearch = {
                                                     navController.navigate(GithubStoreGraph.SearchScreen())
@@ -307,8 +313,14 @@ fun AppNavigation(
                                                 onNavigateToSearch = {
                                                     navController.navigate(GithubStoreGraph.SearchScreen())
                                                 },
-                                                onNavigateToDetails = { repoId ->
-                                                    paneActions.selectDetail(AdaptiveDetailArgs(repositoryId = repoId))
+                                                onNavigateToDetails = { repoId, owner, repo ->
+                                                    paneActions.selectDetail(
+                                                        AdaptiveDetailArgs(
+                                                            repositoryId = repoId,
+                                                            owner = owner,
+                                                            repo = repo,
+                                                        ),
+                                                    )
                                                 },
                                                 onNavigateToAuthentication = {
                                                     navController.navigate(
@@ -353,9 +365,13 @@ fun AppNavigation(
                                     CategoryListRoot(
                                         category = category,
                                         onNavigateBack = { navController.navigateUp() },
-                                        onNavigateToDetails = { repoId ->
+                                        onNavigateToDetails = { repoId, owner, repo ->
                                             navController.navigate(
-                                                GithubStoreGraph.DetailsScreen(repositoryId = repoId),
+                                                GithubStoreGraph.DetailsScreen(
+                                                    repositoryId = repoId,
+                                                    owner = owner,
+                                                    repo = repo,
+                                                ),
                                             )
                                         },
                                         viewModel = categoryViewModel,
@@ -470,10 +486,11 @@ fun AppNavigation(
                                             onNavigateBack = {
                                                 navController.navigateUp()
                                             },
-                                            onOpenRepositoryInApp = { repoId ->
+                                            onOpenRepositoryInApp = { owner, repo ->
                                                 navController.navigate(
                                                     GithubStoreGraph.DetailsScreen(
-                                                        repositoryId = repoId,
+                                                        owner = owner,
+                                                        repo = repo,
                                                     ),
                                                 )
                                             },
@@ -823,10 +840,12 @@ fun AppNavigation(
                                     onNavigateBack = {
                                         navController.navigateUp()
                                     },
-                                    onNavigateToDetails = { repoId ->
+                                    onNavigateToDetails = { repoId, owner, repo ->
                                         navController.navigate(
                                             GithubStoreGraph.DetailsScreen(
                                                 repositoryId = repoId,
+                                                owner = owner,
+                                                repo = repo,
                                             ),
                                         )
                                     },
@@ -914,10 +933,12 @@ fun AppNavigation(
                                         onNavigateBack = {
                                             navController.navigateUp()
                                         },
-                                        onNavigateToDetails = { repoId ->
+                                        onNavigateToDetails = { repoId, owner, repo ->
                                             navController.navigate(
                                                 GithubStoreGraph.DetailsScreen(
                                                     repositoryId = repoId,
+                                                    owner = owner,
+                                                    repo = repo,
                                                 ),
                                             )
                                         },

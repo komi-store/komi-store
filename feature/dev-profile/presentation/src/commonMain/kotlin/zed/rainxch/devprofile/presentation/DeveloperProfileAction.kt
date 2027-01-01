@@ -8,7 +8,7 @@ sealed interface DeveloperProfileAction {
     data object OnNavigateBackClick : DeveloperProfileAction
 
     data class OnRepositoryClick(
-        val repoId: Long,
+        val repository: DeveloperRepository,
     ) : DeveloperProfileAction
 
     data class OnFilterChange(

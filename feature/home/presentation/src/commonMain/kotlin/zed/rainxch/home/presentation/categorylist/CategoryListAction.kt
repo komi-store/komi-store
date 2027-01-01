@@ -9,5 +9,7 @@ sealed interface CategoryListAction {
 
     data class OnRepoClick(
         val repoId: Long,
+        val owner: String,
+        val repo: String,
     ) : CategoryListAction
 }
