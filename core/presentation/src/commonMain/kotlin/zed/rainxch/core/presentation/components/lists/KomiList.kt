@@ -191,29 +191,24 @@ fun KomiListRow(
         }
     val subtitleColor =
         if (selected && !isManga) colors.onPrimaryContainer else colors.onSurfaceVariant
-    val clickModifier =
-        rowClickModifier(
-            onClick = onClick,
-            onLongClick = onLongClick,
-            enabled = enabled,
-            isManga = isManga,
-            interaction = interaction,
-        )
-    val rowDecoration =
-        personality.rowDecorModifier(
-            selected = selected,
-            hovered = hovered,
-            focused = focused,
-            showDivider = showDivider,
-            hasLeading = icon != null,
-        )
     Row(
         modifier =
             modifier
                 .fillMaxWidth()
-                .then(rowDecoration)
-                .then(clickModifier)
-                .padding(
+                .rowFocusRing(isManga = isManga, focused = focused, color = colors.primary)
+                .rowDecorModifier(
+                    personality = personality,
+                    selected = selected,
+                    hovered = hovered,
+                    showDivider = showDivider,
+                    hasLeading = icon != null,
+                ).rowClickModifier(
+                    onClick = onClick,
+                    onLongClick = onLongClick,
+                    enabled = enabled,
+                    isManga = isManga,
+                    interaction = interaction,
+                ).padding(
                     horizontal = if (isManga) 14.dp else 12.dp,
                     vertical = if (isManga) 12.dp else 10.dp,
                 ).alpha(if (enabled) 1f else DISABLED_ALPHA),
@@ -255,25 +250,30 @@ fun KomiListRow(
     }
 }
 
-private fun Personality.rowDecorModifier(
+private fun Modifier.rowFocusRing(
+    isManga: Boolean,
+    focused: Boolean,
+    color: androidx.compose.ui.graphics.Color,
+): Modifier = if (isManga) inkFocusRing(focused = { focused }, color = color) else this
+
+private fun Modifier.rowDecorModifier(
+    personality: Personality,
     selected: Boolean,
     hovered: Boolean,
-    focused: Boolean,
     showDivider: Boolean,
     hasLeading: Boolean,
 ): Modifier {
-    val isManga = this is MangaPersonality
-    return Modifier
-        .then(if (isManga) Modifier.inkFocusRing(focused = { focused }, color = colors.primary) else Modifier)
-        .then(if (!isManga) Modifier.clip(RoundedCornerShape(shape.cornerSmall)) else Modifier)
-        .then(rowFill(selected, hovered, isManga, colors.surfaceVariant, colors.primaryContainer))
-        .then(rowDivider(showDivider, isManga, hasLeading, colors.outline, colors.outlineVariant))
-        .then(selectionBar(selected && isManga, colors.primary))
+    val isManga = personality is MangaPersonality
+    val colors = personality.colors
+    return this
+        .then(if (!isManga) Modifier.clip(RoundedCornerShape(personality.shape.cornerSmall)) else Modifier)
+        .rowFill(selected, hovered, isManga, colors.surfaceVariant, colors.primaryContainer)
+        .rowDivider(showDivider, isManga, hasLeading, colors.outline, colors.outlineVariant)
+        .selectionBar(selected && isManga, colors.primary)
 }
 
 @OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun rowClickModifier(
+private fun Modifier.rowClickModifier(
     onClick: (() -> Unit)?,
     onLongClick: (() -> Unit)?,
     enabled: Boolean,
@@ -282,11 +282,11 @@ private fun rowClickModifier(
 ): Modifier =
     when {
         onClick == null && onLongClick == null -> {
-            Modifier
+            this
         }
 
         isManga -> {
-            Modifier.combinedClickable(
+            combinedClickable(
                 interactionSource = interaction,
                 indication = null,
                 enabled = enabled,
@@ -296,7 +296,7 @@ private fun rowClickModifier(
         }
 
         else -> {
-            Modifier.combinedClickable(enabled = enabled, onLongClick = onLongClick, onClick = onClick ?: {})
+            combinedClickable(enabled = enabled, onLongClick = onLongClick, onClick = onClick ?: {})
         }
     }
 
@@ -349,7 +349,7 @@ private fun RowLeadingIcon(
     }
 }
 
-private fun rowFill(
+private fun Modifier.rowFill(
     selected: Boolean,
     hovered: Boolean,
     isManga: Boolean,
@@ -357,12 +357,12 @@ private fun rowFill(
     classicFill: androidx.compose.ui.graphics.Color,
 ): Modifier =
     when {
-        selected -> Modifier.background(if (isManga) mangaFill else classicFill)
-        hovered && isManga -> Modifier.background(mangaFill)
-        else -> Modifier
+        selected -> background(if (isManga) mangaFill else classicFill)
+        hovered && isManga -> background(mangaFill)
+        else -> this
     }
 
-private fun rowDivider(
+private fun Modifier.rowDivider(
     show: Boolean,
     isManga: Boolean,
     hasLeading: Boolean,
@@ -370,9 +370,9 @@ private fun rowDivider(
     classicColor: androidx.compose.ui.graphics.Color,
 ): Modifier =
     if (!show) {
-        Modifier
+        this
     } else {
-        Modifier.drawBehind {
+        drawBehind {
             val stroke = (if (isManga) 2.dp else 1.dp).toPx()
             val startX = if (!isManga && hasLeading) ClassicDividerInset.toPx() else 0f
             val y = size.height - stroke / 2f
@@ -385,14 +385,14 @@ private fun rowDivider(
         }
     }
 
-private fun selectionBar(
+private fun Modifier.selectionBar(
     show: Boolean,
     color: androidx.compose.ui.graphics.Color,
 ): Modifier =
     if (!show) {
-        Modifier
+        this
     } else {
-        Modifier.drawBehind {
+        drawBehind {
             drawRect(color = color, size = Size(SelectionBarWidth.toPx(), size.height))
         }
     }

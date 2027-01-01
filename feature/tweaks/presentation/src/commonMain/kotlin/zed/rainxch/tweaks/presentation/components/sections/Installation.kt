@@ -29,10 +29,10 @@ import zed.rainxch.core.presentation.components.buttons.KomiButton
 import zed.rainxch.core.presentation.components.buttons.KomiButtonSize
 import zed.rainxch.core.presentation.components.buttons.KomiButtonVariant
 import zed.rainxch.core.presentation.components.inputs.KomiRadioButton
-import zed.rainxch.core.presentation.components.overlays.KomiSheet
 import zed.rainxch.core.presentation.components.inputs.KomiSlider
 import zed.rainxch.core.presentation.components.inputs.KomiSwitch
 import zed.rainxch.core.presentation.components.inputs.KomiTextField
+import zed.rainxch.core.presentation.components.overlays.KomiSheet
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
 import zed.rainxch.core.presentation.locals.LocalPersonality
@@ -45,7 +45,7 @@ import zed.rainxch.tweaks.presentation.components.shell.SettingsGroup
 import zed.rainxch.tweaks.presentation.components.shell.SettingsRow
 
 @Composable
-fun installSectionContent(
+fun InstallSectionContent(
     state: TweaksState,
     onAction: (TweaksAction) -> Unit,
     modifier: Modifier = Modifier,
@@ -246,11 +246,11 @@ private fun ExternalInstallerPickerSheet(
 }
 
 @Composable
-fun updatesSectionContent(
+fun UpdatesSectionContent(
     state: TweaksState,
     onAction: (TweaksAction) -> Unit,
-    modifier: Modifier = Modifier,
     onNavigateToSkippedUpdates: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     if (isDesktop()) return
 
@@ -278,7 +278,7 @@ fun updatesSectionContent(
             IntervalBlock(
                 selectedIntervalHours = state.updateCheckIntervalHours,
                 enabled = state.updateCheckEnabled,
-                onIntervalSelected = { onAction(TweaksAction.OnUpdateCheckIntervalChanged(it)) },
+                onIntervalSelect = { onAction(TweaksAction.OnUpdateCheckIntervalChanged(it)) },
             )
             SettingsRow(
                 title = stringResource(Res.string.include_pre_releases_title),
@@ -402,39 +402,72 @@ private fun AttributionRadioRow(
 }
 
 @Composable
-private fun ShizukuActions(availability: ShizukuAvailability, onRequest: () -> Unit) {
+private fun ShizukuActions(
+    availability: ShizukuAvailability,
+    onRequest: () -> Unit,
+) {
     when (availability) {
-        ShizukuAvailability.PERMISSION_NEEDED ->
+        ShizukuAvailability.PERMISSION_NEEDED -> {
             ActionButton(stringResource(Res.string.shizuku_grant_permission), onRequest)
-        ShizukuAvailability.UNAVAILABLE -> HintRow(stringResource(Res.string.shizuku_install_hint))
-        ShizukuAvailability.NOT_RUNNING -> HintRow(stringResource(Res.string.shizuku_start_hint))
-        ShizukuAvailability.READY -> Unit
+        }
+
+        ShizukuAvailability.UNAVAILABLE -> {
+            HintRow(stringResource(Res.string.shizuku_install_hint))
+        }
+
+        ShizukuAvailability.NOT_RUNNING -> {
+            HintRow(stringResource(Res.string.shizuku_start_hint))
+        }
+
+        ShizukuAvailability.READY -> {}
     }
 }
 
 @Composable
-private fun DhizukuActions(availability: DhizukuAvailability, onRequest: () -> Unit) {
+private fun DhizukuActions(
+    availability: DhizukuAvailability,
+    onRequest: () -> Unit,
+) {
     when (availability) {
-        DhizukuAvailability.PERMISSION_NEEDED ->
+        DhizukuAvailability.PERMISSION_NEEDED -> {
             ActionButton(stringResource(Res.string.dhizuku_grant_permission), onRequest)
-        DhizukuAvailability.UNAVAILABLE -> HintRow(stringResource(Res.string.dhizuku_install_hint))
-        DhizukuAvailability.NOT_RUNNING -> HintRow(stringResource(Res.string.dhizuku_start_hint))
-        DhizukuAvailability.READY -> Unit
+        }
+
+        DhizukuAvailability.UNAVAILABLE -> {
+            HintRow(stringResource(Res.string.dhizuku_install_hint))
+        }
+
+        DhizukuAvailability.NOT_RUNNING -> {
+            HintRow(stringResource(Res.string.dhizuku_start_hint))
+        }
+
+        DhizukuAvailability.READY -> {}
     }
 }
 
 @Composable
-private fun RootActions(availability: RootAvailability, onRequest: () -> Unit) {
+private fun RootActions(
+    availability: RootAvailability,
+    onRequest: () -> Unit,
+) {
     when (availability) {
-        RootAvailability.PERMISSION_NEEDED ->
+        RootAvailability.PERMISSION_NEEDED -> {
             ActionButton(stringResource(Res.string.root_grant_permission), onRequest)
-        RootAvailability.UNAVAILABLE -> HintRow(stringResource(Res.string.root_unavailable_hint))
-        RootAvailability.READY -> Unit
+        }
+
+        RootAvailability.UNAVAILABLE -> {
+            HintRow(stringResource(Res.string.root_unavailable_hint))
+        }
+
+        RootAvailability.READY -> {}
     }
 }
 
 @Composable
-private fun ActionButton(label: String, onClick: () -> Unit) {
+private fun ActionButton(
+    label: String,
+    onClick: () -> Unit,
+) {
     Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 8.dp)) {
         KomiButton(
             onClick = onClick,
@@ -460,10 +493,24 @@ private fun HintRow(text: String) {
 private fun ShizukuStatusBadge(availability: ShizukuAvailability) {
     val (color, label) =
         when (availability) {
-            ShizukuAvailability.READY -> LocalStatusColors.current.statusReady to stringResource(Res.string.shizuku_status_ready)
-            ShizukuAvailability.PERMISSION_NEEDED -> LocalStatusColors.current.statusWarning to stringResource(Res.string.shizuku_status_permission_needed)
-            ShizukuAvailability.NOT_RUNNING -> LocalStatusColors.current.statusError to stringResource(Res.string.shizuku_status_not_running)
-            ShizukuAvailability.UNAVAILABLE -> LocalPersonality.current.colors.outline to stringResource(Res.string.shizuku_status_not_installed)
+            ShizukuAvailability.READY -> {
+                LocalStatusColors.current.statusReady to stringResource(Res.string.shizuku_status_ready)
+            }
+
+            ShizukuAvailability.PERMISSION_NEEDED -> {
+                LocalStatusColors.current.statusWarning to
+                    stringResource(Res.string.shizuku_status_permission_needed)
+            }
+
+            ShizukuAvailability.NOT_RUNNING -> {
+                LocalStatusColors.current.statusError to
+                    stringResource(Res.string.shizuku_status_not_running)
+            }
+
+            ShizukuAvailability.UNAVAILABLE -> {
+                LocalPersonality.current.colors.outline to
+                    stringResource(Res.string.shizuku_status_not_installed)
+            }
         }
     StatusDot(color, label)
 }
@@ -472,10 +519,24 @@ private fun ShizukuStatusBadge(availability: ShizukuAvailability) {
 private fun DhizukuStatusBadge(availability: DhizukuAvailability) {
     val (color, label) =
         when (availability) {
-            DhizukuAvailability.READY -> LocalStatusColors.current.statusReady to stringResource(Res.string.dhizuku_status_ready)
-            DhizukuAvailability.PERMISSION_NEEDED -> LocalStatusColors.current.statusWarning to stringResource(Res.string.dhizuku_status_permission_needed)
-            DhizukuAvailability.NOT_RUNNING -> LocalStatusColors.current.statusError to stringResource(Res.string.dhizuku_status_not_running)
-            DhizukuAvailability.UNAVAILABLE -> LocalPersonality.current.colors.outline to stringResource(Res.string.dhizuku_status_not_installed)
+            DhizukuAvailability.READY -> {
+                LocalStatusColors.current.statusReady to stringResource(Res.string.dhizuku_status_ready)
+            }
+
+            DhizukuAvailability.PERMISSION_NEEDED -> {
+                LocalStatusColors.current.statusWarning to
+                    stringResource(Res.string.dhizuku_status_permission_needed)
+            }
+
+            DhizukuAvailability.NOT_RUNNING -> {
+                LocalStatusColors.current.statusError to
+                    stringResource(Res.string.dhizuku_status_not_running)
+            }
+
+            DhizukuAvailability.UNAVAILABLE -> {
+                LocalPersonality.current.colors.outline to
+                    stringResource(Res.string.dhizuku_status_not_installed)
+            }
         }
     StatusDot(color, label)
 }
@@ -484,15 +545,27 @@ private fun DhizukuStatusBadge(availability: DhizukuAvailability) {
 private fun RootStatusBadge(availability: RootAvailability) {
     val (color, label) =
         when (availability) {
-            RootAvailability.READY -> LocalStatusColors.current.statusReady to stringResource(Res.string.root_status_ready)
-            RootAvailability.PERMISSION_NEEDED -> LocalStatusColors.current.statusWarning to stringResource(Res.string.root_status_permission_needed)
-            RootAvailability.UNAVAILABLE -> LocalPersonality.current.colors.outline to stringResource(Res.string.root_status_unavailable)
+            RootAvailability.READY -> {
+                LocalStatusColors.current.statusReady to stringResource(Res.string.root_status_ready)
+            }
+
+            RootAvailability.PERMISSION_NEEDED -> {
+                LocalStatusColors.current.statusWarning to
+                    stringResource(Res.string.root_status_permission_needed)
+            }
+
+            RootAvailability.UNAVAILABLE -> {
+                LocalPersonality.current.colors.outline to stringResource(Res.string.root_status_unavailable)
+            }
         }
     StatusDot(color, label)
 }
 
 @Composable
-private fun StatusDot(color: Color, label: String) {
+private fun StatusDot(
+    color: Color,
+    label: String,
+) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(modifier = Modifier.size(8.dp).clip(RoundedCornerShape(LocalPersonality.current.shape.cornerSmall)).background(color))
         KomiText(
@@ -522,12 +595,20 @@ private fun formatIntervalLabel(hours: Long): String {
 private fun IntervalBlock(
     selectedIntervalHours: Long,
     enabled: Boolean,
-    onIntervalSelected: (Long) -> Unit,
+    onIntervalSelect: (Long) -> Unit,
 ) {
     val currentIndex =
-        IntervalStops.indexOf(selectedIntervalHours)
-            .let { if (it == -1) IntervalStops.indexOf(IntervalStops.minByOrNull { stop -> kotlin.math.abs(stop - selectedIntervalHours) }) else it }
-            .coerceAtLeast(0)
+        IntervalStops
+            .indexOf(selectedIntervalHours)
+            .let {
+                if (it ==
+                    -1
+                ) {
+                    IntervalStops.indexOf(IntervalStops.minByOrNull { stop -> kotlin.math.abs(stop - selectedIntervalHours) })
+                } else {
+                    it
+                }
+            }.coerceAtLeast(0)
     val maxIndex = IntervalStops.lastIndex
     val colors = LocalPersonality.current.colors
     Column(modifier = Modifier.padding(start = 15.dp, end = 15.dp, top = 4.dp, bottom = 12.dp)) {
@@ -545,7 +626,7 @@ private fun IntervalBlock(
         Spacer(Modifier.height(6.dp))
         KomiSlider(
             value = currentIndex.toFloat(),
-            onValueChange = { v -> onIntervalSelected(IntervalStops[v.toInt().coerceIn(0, maxIndex)]) },
+            onValueChange = { v -> onIntervalSelect(IntervalStops[v.toInt().coerceIn(0, maxIndex)]) },
             steps = maxIndex - 1,
             valueRange = 0f..maxIndex.toFloat(),
             enabled = enabled,

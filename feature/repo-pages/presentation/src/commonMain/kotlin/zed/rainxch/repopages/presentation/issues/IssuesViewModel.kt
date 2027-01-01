@@ -43,6 +43,7 @@ class IssuesViewModel(
     private val userSessionRepository: UserSessionRepository,
     private val writeSubmissionRunner: WriteSubmissionRunner? = null,
 ) : ViewModel() {
+    @Suppress("VisibleForTests")
     internal constructor(
         owner: String,
         repo: String,
@@ -50,7 +51,11 @@ class IssuesViewModel(
         userSessionRepository: UserSessionRepository,
         writeSubmissionRunner: WriteSubmissionRunner? = null,
     ) : this(
-        savedStateHandle = SavedStateHandle(mapOf("owner" to owner, "repo" to repo)),
+        savedStateHandle =
+            SavedStateHandle().apply {
+                set("owner", owner)
+                set("repo", repo)
+            },
         repository = repository,
         userSessionRepository = userSessionRepository,
         writeSubmissionRunner = writeSubmissionRunner,
@@ -281,7 +286,6 @@ class IssuesViewModel(
         }
 
     override fun onCleared() {
-        super.onCleared()
         loadJob?.cancel()
         loadMoreJob?.cancel()
     }

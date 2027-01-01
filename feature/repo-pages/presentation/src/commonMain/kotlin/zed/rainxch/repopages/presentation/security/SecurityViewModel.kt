@@ -30,12 +30,17 @@ class SecurityViewModel(
     private val repository: RepoPagesRepository,
     private val userSessionRepository: UserSessionRepository? = null,
 ) : ViewModel() {
+    @Suppress("VisibleForTests")
     internal constructor(
         owner: String,
         repo: String,
         repository: RepoPagesRepository,
     ) : this(
-        savedStateHandle = SavedStateHandle(mapOf("owner" to owner, "repo" to repo)),
+        savedStateHandle =
+            SavedStateHandle().apply {
+                set("owner", owner)
+                set("repo", repo)
+            },
         repository = repository,
     )
 

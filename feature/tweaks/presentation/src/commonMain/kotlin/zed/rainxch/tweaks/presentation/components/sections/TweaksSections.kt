@@ -28,7 +28,7 @@ import zed.rainxch.tweaks.presentation.components.shell.SettingsValuePill
 import zed.rainxch.tweaks.presentation.components.shell.TweaksDecorSlot
 
 @Composable
-fun ColumnScope.lookAndFeelSection(
+fun ColumnScope.LookAndFeelSection(
     state: TweaksState,
     onAction: (TweaksAction) -> Unit,
     personality: AppPersonality,
@@ -46,7 +46,7 @@ fun ColumnScope.lookAndFeelSection(
         onPersonalitySelected = onPersonalitySelected,
         onAccentSelected = onAccentSelected,
     )
-    appearanceSectionContent(state = state, onAction = onAction)
+    AppearanceSectionContent(state = state, onAction = onAction)
     SettingsGroup {
         SettingsRow(
             title = stringResource(Res.string.select_language),
@@ -59,32 +59,32 @@ fun ColumnScope.lookAndFeelSection(
 }
 
 @Composable
-fun ColumnScope.connectivitySection(
+fun ColumnScope.ConnectivitySection(
     state: TweaksState,
     onAction: (TweaksAction) -> Unit,
     onNavigateToMirrorPicker: () -> Unit,
     showHead: Boolean = true,
 ) {
     if (showHead) SettingsSectionHead(stringResource(Res.string.section_connectivity), TweaksDecorSlot.Connectivity)
-    connectionSectionContent(state = state, onAction = onAction)
+    ConnectionSectionContent(state = state, onAction = onAction)
     SourcesSectionContent(
         state = state,
         onAction = onAction,
         onNavigateToMirrorPicker = onNavigateToMirrorPicker,
     )
-    translationSectionContent(state = state, onAction = onAction)
+    TranslationSectionContent(state = state, onAction = onAction)
 }
 
 @Composable
-fun ColumnScope.installsSection(
+fun ColumnScope.InstallsSection(
     state: TweaksState,
     onAction: (TweaksAction) -> Unit,
     onNavigateToSkippedUpdates: () -> Unit,
     showHead: Boolean = true,
 ) {
     if (showHead) SettingsSectionHead(stringResource(Res.string.section_installs_and_updates), TweaksDecorSlot.InstallsUpdates)
-    installSectionContent(state = state, onAction = onAction)
-    updatesSectionContent(
+    InstallSectionContent(state = state, onAction = onAction)
+    UpdatesSectionContent(
         state = state,
         onAction = onAction,
         onNavigateToSkippedUpdates = onNavigateToSkippedUpdates,
@@ -92,7 +92,7 @@ fun ColumnScope.installsSection(
 }
 
 @Composable
-fun ColumnScope.privacySection(
+fun ColumnScope.PrivacySection(
     state: TweaksState,
     onAction: (TweaksAction) -> Unit,
     onNavigateToHiddenRepositories: () -> Unit,
@@ -100,8 +100,8 @@ fun ColumnScope.privacySection(
     showHead: Boolean = true,
 ) {
     if (showHead) SettingsSectionHead(stringResource(Res.string.section_privacy_and_data), TweaksDecorSlot.PrivacyData)
-    storageSectionContent(state = state, onAction = onAction)
-    privacySectionContent(
+    StorageSectionContent(state = state, onAction = onAction)
+    PrivacySectionContent(
         state = state,
         onAction = onAction,
         onNavigateToHiddenRepositories = onNavigateToHiddenRepositories,
@@ -117,7 +117,7 @@ fun ColumnScope.privacySection(
 }
 
 @Composable
-fun ColumnScope.appSection(
+fun ColumnScope.AppSection(
     onOpenFeedback: () -> Unit,
     showHead: Boolean = true,
 ) {
@@ -133,7 +133,7 @@ fun ColumnScope.appSection(
 }
 
 @Composable
-fun ColumnScope.diagnosticsSection(
+fun ColumnScope.DiagnosticsSection(
     showHead: Boolean = true,
 ) {
     if (showHead) {

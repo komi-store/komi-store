@@ -293,7 +293,6 @@ class DetailsWhatsNewViewModel(
     }
 
     override fun onCleared() {
-        super.onCleared()
         loadJob?.cancel()
         translationJobs.values.forEach { it.cancel() }
         translationJobs.clear()

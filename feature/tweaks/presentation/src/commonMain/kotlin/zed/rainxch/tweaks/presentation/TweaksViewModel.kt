@@ -2251,7 +2251,6 @@ class TweaksViewModel(
     }
 
     override fun onCleared() {
-        super.onCleared()
         cancelAllProxyTests()
     }
 

@@ -810,7 +810,6 @@ class AuthenticationViewModel(
     }
 
     override fun onCleared() {
-        super.onCleared()
         cancelActiveAuthJobs()
         authFreeze.releaseAsync()
     }

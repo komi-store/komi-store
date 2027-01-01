@@ -252,7 +252,6 @@ class ModerationViewModel(
         )
 
     override fun onCleared() {
-        super.onCleared()
         loadJob?.cancel()
         loadMoreJob?.cancel()
     }

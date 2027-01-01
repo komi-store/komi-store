@@ -255,7 +255,6 @@ class StarredReposViewModel(
     }
 
     override fun onCleared() {
-        super.onCleared()
         syncJob?.cancel()
         loadMoreJob?.cancel()
     }

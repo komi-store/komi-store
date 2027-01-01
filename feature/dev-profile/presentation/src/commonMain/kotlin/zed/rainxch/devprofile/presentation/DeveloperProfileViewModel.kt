@@ -50,6 +50,7 @@ class DeveloperProfileViewModel(
     private val sceneRegistry: SceneRegistry? = null,
     private val gatewayStatusObserver: GatewayStatusObserver? = null,
 ) : ViewModel() {
+    @Suppress("VisibleForTests")
     internal constructor(
         username: String,
         repository: DeveloperProfileRepository,
@@ -57,7 +58,7 @@ class DeveloperProfileViewModel(
         sceneRegistry: SceneRegistry? = null,
         gatewayStatusObserver: GatewayStatusObserver? = null,
     ) : this(
-        savedStateHandle = SavedStateHandle(mapOf("username" to username)),
+        savedStateHandle = SavedStateHandle().apply { set("username", username) },
         repository = repository,
         favouritesRepository = favouritesRepository,
         sceneRegistry = sceneRegistry,
@@ -468,7 +469,6 @@ class DeveloperProfileViewModel(
     }
 
     override fun onCleared() {
-        super.onCleared()
         sceneRegistration?.unregister()
         sceneRegistration = null
         sceneRegistry?.close(sceneTicket)

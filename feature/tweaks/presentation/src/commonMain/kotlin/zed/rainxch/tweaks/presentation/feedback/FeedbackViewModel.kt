@@ -197,7 +197,6 @@ class FeedbackViewModel(
         }
 
     override fun onCleared() {
-        super.onCleared()
         cancelDiagnosticsCollection()
     }
 }

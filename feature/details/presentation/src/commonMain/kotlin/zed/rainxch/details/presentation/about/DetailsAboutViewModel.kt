@@ -221,7 +221,6 @@ class DetailsAboutViewModel(
     }
 
     override fun onCleared() {
-        super.onCleared()
         loadJob?.cancel()
         translateJob?.cancel()
     }

@@ -105,7 +105,7 @@ class MarkdownImageTransformer : ImageTransformer {
             val oversize = findOversizeException(errorState.result.throwable) ?: return@LaunchedEffect
             OversizedMarkdownImageRegistry.markOversized(parsed.cleanUrl, oversize.bytesObserved)
         }
-        val inlineModifier = modifierForParsedImage(parsed)
+        val inlineModifier = Modifier.modifierForParsedImage(parsed)
         return ImageData(
             painter = if (blockUnapprovedOversize) OversizedImagePainter else painter,
             modifier = inlineModifier,
@@ -308,28 +308,27 @@ class MarkdownImageTransformer : ImageTransformer {
                 "/bestpractices/" in pathOnly
         }
 
-        internal fun modifierForParsedImage(parsed: ParsedMarkdownImageUrl): Modifier =
+        internal fun Modifier.modifierForParsedImage(parsed: ParsedMarkdownImageUrl): Modifier =
             when {
                 parsed.widthDp != null && parsed.heightDp != null -> {
-                    Modifier.size(parsed.widthDp.dp, parsed.heightDp.dp)
+                    size(parsed.widthDp.dp, parsed.heightDp.dp)
                 }
 
                 parsed.widthDp != null -> {
-                    Modifier.width(parsed.widthDp.dp)
+                    width(parsed.widthDp.dp)
                 }
 
                 parsed.heightDp != null -> {
-                    Modifier.height(parsed.heightDp.dp)
+                    height(parsed.heightDp.dp)
                 }
 
                 parsed.isBadgeLike -> {
-                    Modifier
-                        .heightIn(max = BADGE_MAX_HEIGHT_DP.dp)
+                    heightIn(max = BADGE_MAX_HEIGHT_DP.dp)
                         .widthIn(max = BADGE_MAX_WIDTH_DP.dp)
                 }
 
                 else -> {
-                    Modifier.fillMaxWidth()
+                    fillMaxWidth()
                 }
             }
 

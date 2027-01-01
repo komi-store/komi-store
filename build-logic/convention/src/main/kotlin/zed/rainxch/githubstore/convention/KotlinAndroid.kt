@@ -48,6 +48,7 @@ internal fun Project.configureLint(lint: Lint) {
     lint.baseline = file("lint-baseline.xml")
     lint.disable.addAll(setOf("NewerVersionAvailable", "GradleDependency", "AndroidGradlePluginVersion"))
     lint.abortOnError = true
+    lint.warningsAsErrors = true
     lint.checkReleaseBuilds = false
     lint.htmlReport = true
     lint.xmlReport = true

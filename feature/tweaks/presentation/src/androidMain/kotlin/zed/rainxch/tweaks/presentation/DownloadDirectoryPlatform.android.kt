@@ -7,6 +7,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.edit
 import org.koin.core.context.GlobalContext
 
 @Composable
@@ -54,14 +55,13 @@ actual fun saveArchiveDestinationUri(uri: String?) {
     val context = appContext() ?: return
     context
         .getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
-        .edit()
-        .apply {
+        .edit {
             if (uri.isNullOrBlank()) {
                 remove(KEY_ARCHIVE_DESTINATION)
             } else {
                 putString(KEY_ARCHIVE_DESTINATION, uri)
             }
-        }.apply()
+        }
 }
 
 private fun appContext(): Context? =
