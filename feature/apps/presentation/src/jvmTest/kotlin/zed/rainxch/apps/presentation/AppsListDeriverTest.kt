@@ -917,13 +917,14 @@ class AppsListDeriverTest {
                         UpdateState::class.java,
                     )
                 updateAppState.isAccessible = true
-                updateAppState.invoke(vm, "com.demo.alpha", UpdateState.Installing)
+                // The first sync after the rows appear clears an orphaned row too, so set it until it stays.
                 withTimeout(5_000L) {
-                    while (vm.state.value.apps
+                    do {
+                        updateAppState.invoke(vm, "com.demo.alpha", UpdateState.Installing)
+                        delay(50L)
+                    } while (vm.state.value.apps
                             .none { it.updateState is UpdateState.Installing }
-                    ) {
-                        delay(10L)
-                    }
+                    )
                 }
                 vm.onAction(AppsAction.OnLifecycleResume)
                 vm.onAction(AppsAction.OnLifecycleResume)
