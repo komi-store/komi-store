@@ -22,6 +22,8 @@ import coil3.compose.LocalPlatformContext
 import coil3.compose.rememberAsyncImagePainter
 import coil3.compose.rememberConstraintsSizeResolver
 import coil3.request.ImageRequest
+import zed.rainxch.core.presentation.locals.LocalSceneTicket
+import zed.rainxch.core.presentation.locals.applySceneTicket
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -41,12 +43,14 @@ fun GitHubStoreImage(
 
     val sizeResolver = rememberConstraintsSizeResolver()
     val platformContext = LocalPlatformContext.current
+    val sceneTicket = LocalSceneTicket.current
     val request =
-        remember(model, sizeResolver) {
+        remember(model, sizeResolver, sceneTicket) {
             ImageRequest
                 .Builder(platformContext)
                 .data(model)
                 .size(sizeResolver)
+                .applySceneTicket(sceneTicket)
                 .build()
         }
     val painter = rememberAsyncImagePainter(model = request)

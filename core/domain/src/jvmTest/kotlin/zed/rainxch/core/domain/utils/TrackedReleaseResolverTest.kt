@@ -12,12 +12,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/**
- * The shared resolution behind both the update check and a download started from the
- * library: which release the app tracks, and which asset of it is the app's own file.
- * The library download used to bypass all of this and pick the raw newest release's
- * asset; these tests pin the two decisions it must inherit with it.
- */
+// The shared resolution behind both the update check and a download started from the
+// library: which release the app tracks, and which asset of it is the app's own file.
+// The library download used to bypass all of this and pick the raw newest release's
+// asset; these tests pin the two decisions it must inherit with it.
 class TrackedReleaseResolverTest {
     private val installer = FakeInstaller()
 
@@ -143,6 +141,7 @@ class TrackedReleaseResolverTest {
         override suspend fun install(
             filePath: String,
             extOrMime: String,
+            allowUserActionPrompt: Boolean,
         ): InstallOutcome = error("not used")
 
         override fun uninstall(packageName: String) = error("not used")

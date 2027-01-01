@@ -2,8 +2,22 @@ package zed.rainxch.core.domain.utils
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class AssetFileNameTest {
+    @Test
+    fun a_download_is_told_apart_from_a_file_of_the_user() {
+        val download = AssetFileName.scoped("TeamNewPipe", "NewPipe", "NewPipe_v0.29.1 (x64).exe")
+
+        listOf(download, "$download.part", "$download.part.meta", "$download.part-1f2e").forEach {
+            assertTrue(AssetFileName.looksLikeDownload(it), it)
+        }
+        listOf("holiday.mp4", "IMG_2026_01.jpg", "my_notes.txt", "Tax return_2026_final.pdf", "tax_return_2026.pdf").forEach {
+            assertFalse(AssetFileName.looksLikeDownload(it), it)
+        }
+    }
+
     @Test
     fun a_readable_name_keeps_the_release_file_name() {
         assertEquals("App-1.0_x64.ZIP", AssetFileName.readable("App-1.0_x64.ZIP"))

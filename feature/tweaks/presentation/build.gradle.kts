@@ -6,7 +6,6 @@ kotlin {
     sourceSets {
         commonMain {
             dependencies {
-                implementation(libs.kotlin.stdlib)
                 implementation(libs.kotlinx.collections.immutable)
 
                 implementation(projects.core.domain)
@@ -25,5 +24,26 @@ kotlin {
                 implementation(libs.jetbrains.compose.components.resources)
             }
         }
+
+        androidMain {
+            dependencies {
+                implementation(libs.androidx.activity.compose)
+            }
+        }
+
+        jvmTest {
+            dependencies {
+                implementation(kotlin("test"))
+                implementation(libs.kotlinx.coroutines.core)
+                implementation(libs.kotlinx.coroutines.swing)
+                implementation(libs.ktor.client.mock)
+            }
+        }
     }
+}
+
+compose.resources {
+    publicResClass = true
+    packageOfResClass = "zed.rainxch.tweaks.presentation.res"
+    generateResClass = auto
 }

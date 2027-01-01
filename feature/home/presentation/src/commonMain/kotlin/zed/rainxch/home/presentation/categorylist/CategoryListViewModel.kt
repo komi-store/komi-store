@@ -1,10 +1,14 @@
 package zed.rainxch.home.presentation.categorylist
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.navigation.toRoute
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -12,8 +16,14 @@ import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.getString
 import zed.rainxch.core.domain.repository.TweaksRepository
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.domain.scheduling.userRetryIf
+import zed.rainxch.core.presentation.navigation.GithubStoreGraph
+import zed.rainxch.core.presentation.utils.toLoadErrorMessage
 import zed.rainxch.githubstore.core.presentation.res.Res
 import zed.rainxch.githubstore.core.presentation.res.failed_to_load
 import zed.rainxch.home.domain.model.HomeCategory
@@ -21,10 +31,27 @@ import zed.rainxch.home.domain.repository.HomeRepository
 import zed.rainxch.home.presentation.model.toHomeRepoCardUi
 
 class CategoryListViewModel(
-    private val category: HomeCategory,
+    savedStateHandle: SavedStateHandle,
     private val homeRepository: HomeRepository,
     private val tweaksRepository: TweaksRepository,
 ) : ViewModel() {
+    internal constructor(
+        category: HomeCategory,
+        homeRepository: HomeRepository,
+        tweaksRepository: TweaksRepository,
+    ) : this(
+        savedStateHandle = SavedStateHandle(mapOf("category" to category.name)),
+        homeRepository = homeRepository,
+        tweaksRepository = tweaksRepository,
+    )
+
+    private val route = savedStateHandle.toRoute<GithubStoreGraph.CategoryListScreen>()
+    private val category: HomeCategory =
+        runCatching { HomeCategory.valueOf(route.category) }.getOrDefault(HomeCategory.HOT_RELEASE)
+
+    val sceneTicket: SceneTicket = SceneTicket(SceneSlot.StackScreen, "category:${category.name}:${hashCode()}")
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
     private val _state = MutableStateFlow(CategoryListState(category = category))
     val state = _state.asStateFlow()
 
@@ -32,10 +59,12 @@ class CategoryListViewModel(
     val events = _events.receiveAsFlow()
 
     private var nextPage = 1
+    private var loadJob: Job? = null
+    private var loadMoreJob: Job? = null
 
     init {
-        loadPage(initial = true)
-        viewModelScope.launch {
+        loadPage(initial = true, forceRefresh = false)
+        sceneScope.launch {
             tweaksRepository.getRepoGridLayout().collect { grid ->
                 _state.update { it.copy(isGridLayout = grid) }
             }
@@ -45,10 +74,14 @@ class CategoryListViewModel(
     fun onAction(action: CategoryListAction) {
         when (action) {
             CategoryListAction.OnLoadMore -> {
-                if (!_state.value.isLoadingMore && _state.value.hasMorePages) loadPage(initial = false)
+                if (canLoadMore()) {
+                    loadPage(initial = false, forceRefresh = false)
+                }
             }
 
             CategoryListAction.OnRefresh -> {
+                loadJob?.cancel()
+                loadMoreJob?.cancel()
                 nextPage = 1
                 _state.update {
                     it.copy(
@@ -57,11 +90,11 @@ class CategoryListViewModel(
                         errorMessage = null,
                     )
                 }
-                loadPage(initial = true)
+                loadPage(initial = true, forceRefresh = true)
             }
 
             is CategoryListAction.OnRepoClick -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     _events.send(CategoryListEvent.NavigateToDetails(action.repoId))
                 }
             }
@@ -70,64 +103,96 @@ class CategoryListViewModel(
         }
     }
 
-    private fun loadPage(initial: Boolean) {
-        viewModelScope.launch {
-            _state.update {
-                if (initial) it.copy(isLoading = true) else it.copy(isLoadingMore = true)
-            }
-            val flow =
-                when (category) {
-                    HomeCategory.HOT_RELEASE -> homeRepository.getHotReleaseRepositories(emptySet(), nextPage)
-                    HomeCategory.TRENDING -> homeRepository.getTrendingRepositories(emptySet(), nextPage)
-                    HomeCategory.MOST_POPULAR -> homeRepository.getMostPopular(emptySet(), nextPage)
-                }
-            runCatching { flow.firstOrNull() }
-                .onSuccess { paginated ->
-                    if (paginated == null) {
-                        _state.update {
-                            it.copy(
-                                isLoading = false,
-                                isLoadingMore = false,
-                                hasMorePages = false,
-                            )
-                        }
-                        return@onSuccess
-                    }
-                    val existing = _state.value.cards
-                    val incoming =
-                        paginated.repos.map { repo ->
-                            toHomeRepoCardUi(
-                                repo = repo,
-                                isInstalled = false,
-                                isUpdateAvailable = false,
-                                isFavourite = false,
-                                isStarred = false,
-                                isSeen = false,
-                                isCurrentUserOwner = false,
-                            )
-                        }
-                    val existingIds = existing.map { it.id }.toHashSet()
-                    val merged = (existing + incoming.filter { it.id !in existingIds }).toImmutableList()
-                    nextPage += 1
-                    _state.update {
-                        it.copy(
-                            cards = merged,
-                            isLoading = false,
-                            isLoadingMore = false,
-                            hasMorePages = incoming.isNotEmpty(),
-                            errorMessage = null,
-                        )
-                    }
-                }.onFailure { e ->
-                    if (e is CancellationException) throw e
-                    _state.update {
-                        it.copy(
-                            isLoading = false,
-                            isLoadingMore = false,
-                            errorMessage = e.message ?: getString(Res.string.failed_to_load),
-                        )
-                    }
-                }
+    private fun canLoadMore(): Boolean {
+        val current = _state.value
+        val idle = !current.isLoading && !current.isLoadingMore
+        val noActiveJob = loadJob?.isActive != true && loadMoreJob?.isActive != true
+        return idle && current.hasMorePages && noActiveJob
+    }
+
+    private fun loadPage(
+        initial: Boolean,
+        forceRefresh: Boolean,
+    ) {
+        if (initial) {
+            loadJob?.cancel()
+            loadMoreJob?.cancel()
+        } else if (loadJob?.isActive == true || loadMoreJob?.isActive == true) {
+            return
         }
+        val pageToLoad = nextPage
+        val launched =
+            sceneScope.launch(userRetryIf(forceRefresh)) {
+                _state.update {
+                    if (initial) it.copy(isLoading = true, isLoadingMore = false) else it.copy(isLoadingMore = true)
+                }
+                collectPage(pageToLoad, forceRefresh)
+            }
+        if (initial) {
+            loadJob = launched
+        } else {
+            loadMoreJob = launched
+        }
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun collectPage(
+        pageToLoad: Int,
+        forceRefresh: Boolean,
+    ) {
+        val flow =
+            when (category) {
+                HomeCategory.HOT_RELEASE -> homeRepository.getHotReleaseRepositories(emptySet(), pageToLoad, forceRefresh)
+                HomeCategory.TRENDING -> homeRepository.getTrendingRepositories(emptySet(), pageToLoad, forceRefresh)
+                HomeCategory.MOST_POPULAR -> homeRepository.getMostPopular(emptySet(), pageToLoad, forceRefresh)
+            }
+        try {
+            val paginated = flow.firstOrNull()
+            if (paginated == null) {
+                _state.update { it.copy(isLoading = false, isLoadingMore = false, hasMorePages = false) }
+                return
+            }
+            val existing = _state.value.cards
+            val incoming =
+                paginated.repos.map { repo ->
+                    toHomeRepoCardUi(
+                        repo = repo,
+                        isInstalled = false,
+                        isUpdateAvailable = false,
+                        isFavourite = false,
+                        isStarred = false,
+                        isSeen = false,
+                        isCurrentUserOwner = false,
+                    )
+                }
+            val existingIds = existing.map { it.id }.toHashSet()
+            val merged = (existing + incoming.filter { it.id !in existingIds }).toImmutableList()
+            nextPage = pageToLoad + 1
+            _state.update {
+                it.copy(
+                    cards = merged,
+                    isLoading = false,
+                    isLoadingMore = false,
+                    hasMorePages = incoming.isNotEmpty(),
+                    errorMessage = null,
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _state.update {
+                it.copy(
+                    isLoading = false,
+                    isLoadingMore = false,
+                    errorMessage = e.toLoadErrorMessage(Res.string.failed_to_load),
+                )
+            }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        loadJob?.cancel()
+        loadMoreJob?.cancel()
     }
 }

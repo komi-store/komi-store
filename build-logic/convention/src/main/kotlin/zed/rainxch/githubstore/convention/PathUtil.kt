@@ -8,13 +8,14 @@ fun Project.pathToPackageName(): String {
         path
             .replace(":", ".")
             .replace("-", "_")
-            .lowercase()
+            .lowercase(Locale.ROOT)
 
     return "zed.rainxch$relativePackageName"
 }
 
 fun Project.pathToResourcePrefix(): String =
     path
-        .replace(":", "_ ")
-        .lowercase()
+        .replace(":", "_")
+        .replace("-", "_")
+        .lowercase(Locale.ROOT)
         .drop(1) + "_"

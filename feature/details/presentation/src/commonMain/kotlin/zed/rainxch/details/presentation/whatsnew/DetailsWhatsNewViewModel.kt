@@ -11,6 +11,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import zed.rainxch.core.domain.model.account.github.GithubRelease
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
+import zed.rainxch.core.domain.scheduling.userRetryIf
+import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.core.presentation.utils.formatIsoDateOrRaw
 import zed.rainxch.details.domain.repository.DetailsRepository
 import zed.rainxch.details.domain.repository.TranslationRepository
@@ -20,17 +26,48 @@ import zed.rainxch.details.presentation.model.WhatsNewError
 import zed.rainxch.details.presentation.model.WhatsNewReleaseUi
 import zed.rainxch.details.presentation.utils.deviceTranslationTarget
 
+@Suppress("TooManyFunctions")
 class DetailsWhatsNewViewModel(
-    private val repositoryId: Long,
-    private val owner: String,
-    private val repo: String,
-    private val sourceHost: String?,
+    args: GithubStoreGraph.DetailsWhatsNewScreen,
     private val detailsRepository: DetailsRepository,
     private val translationRepository: TranslationRepository,
     private val externalScope: CoroutineScope? = null,
 ) : ViewModel() {
+    private val repositoryId: Long = args.repositoryId
+    private val owner: String = args.owner
+    private val repo: String = args.repo
+    private val sourceHost: String? = args.sourceHost
+
+    internal constructor(
+        repositoryId: Long,
+        owner: String,
+        repo: String,
+        sourceHost: String?,
+        detailsRepository: DetailsRepository,
+        translationRepository: TranslationRepository,
+        externalScope: CoroutineScope? = null,
+    ) : this(
+        args =
+            GithubStoreGraph.DetailsWhatsNewScreen(
+                repositoryId = repositoryId,
+                owner = owner,
+                repo = repo,
+                sourceHost = sourceHost,
+            ),
+        detailsRepository = detailsRepository,
+        translationRepository = translationRepository,
+        externalScope = externalScope,
+    )
+
+    val sceneTicket: SceneTicket =
+        SceneTicket(
+            slot = SceneSlot.DetailPane,
+            contentKey = "whatsnew|$repositoryId|$owner|$repo|${sourceHost.orEmpty()}",
+        )
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
     private val scope: CoroutineScope
-        get() = externalScope ?: viewModelScope
+        get() = externalScope ?: sceneScope
 
     private val _state =
         MutableStateFlow(
@@ -45,12 +82,12 @@ class DetailsWhatsNewViewModel(
     private var loadJob: Job? = null
 
     init {
-        load()
+        retry()
     }
 
     fun onAction(action: DetailsWhatsNewAction) {
         when (action) {
-            DetailsWhatsNewAction.Retry -> retry()
+            DetailsWhatsNewAction.Retry -> retry(isRetry = true)
             is DetailsWhatsNewAction.TranslateRelease -> translate(action.releaseId, action.targetLanguageCode)
             is DetailsWhatsNewAction.ToggleReleaseTranslation -> toggleTranslation(action.releaseId)
             is DetailsWhatsNewAction.ClearReleaseTranslation -> clearTranslation(action.releaseId)
@@ -60,12 +97,38 @@ class DetailsWhatsNewViewModel(
         }
     }
 
-    private fun retry() {
+    fun onSceneEntered() {
+        val current = _state.value
+        val needsReload =
+            rawReleases.isEmpty() &&
+                current.repoName.isEmpty() &&
+                current.loadError == null &&
+                loadJob?.isActive != true
+        if (needsReload) {
+            retry()
+        }
+    }
+
+    fun cancelExclusiveReads() {
+        loadJob?.cancel()
+        loadJob = null
+        translationJobs.values.forEach { it.cancel() }
+        translationJobs.clear()
+        releaseTranslations.entries.forEach { (id, state) ->
+            if (state.isTranslating) {
+                releaseTranslations[id] = state.copy(isTranslating = false)
+            }
+        }
+        _state.update { it.copy(isLoading = false) }
+        rebuild()
+    }
+
+    private fun retry(isRetry: Boolean = false) {
         translationJobs.values.forEach { it.cancel() }
         translationJobs.clear()
         releaseTranslations.clear()
         releaseTranslationErrors.clear()
-        load()
+        load(isRetry)
     }
 
     private fun translate(
@@ -175,10 +238,10 @@ class DetailsWhatsNewViewModel(
         }
     }
 
-    private fun load() {
+    private fun load(isRetry: Boolean) {
         loadJob?.cancel()
         loadJob =
-            scope.launch {
+            scope.launch(userRetryIf(isRetry)) {
                 _state.update { it.copy(isLoading = true, loadError = null) }
                 try {
                     val resolved =
@@ -195,8 +258,8 @@ class DetailsWhatsNewViewModel(
                             sourceHost = sourceHost,
                         )
                     rawReleases = releases
-                    _state.update { it.copy(isLoading = false, repoName = resolved.name, loadError = null) }
                     rebuild()
+                    _state.update { it.copy(isLoading = false, repoName = resolved.name, loadError = null) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Throwable) {
@@ -227,5 +290,12 @@ class DetailsWhatsNewViewModel(
                 }.toImmutableList()
 
         _state.update { it.copy(releases = releases) }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        loadJob?.cancel()
+        translationJobs.values.forEach { it.cancel() }
+        translationJobs.clear()
     }
 }

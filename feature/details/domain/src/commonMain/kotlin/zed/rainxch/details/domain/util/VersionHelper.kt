@@ -11,33 +11,21 @@ object VersionHelper {
         current: String,
         allReleases: List<GithubRelease>,
     ): Boolean {
-        val candidateScheme = VersionMath.detectScheme(candidate)
-        val currentScheme = VersionMath.detectScheme(current)
-        val bothSchemed =
-            candidateScheme != VersionMath.Scheme.Unknown &&
-                currentScheme != VersionMath.Scheme.Unknown
-
-        val cmp = VersionMath.compareVersions(candidate, current)
-
-        if (bothSchemed) {
-            return cmp < 0
-        }
-
-        if (cmp == 0) return false
-
-        val normalizedCandidate = VersionMath.normalizeVersion(candidate)
-        val normalizedCurrent = VersionMath.normalizeVersion(current)
-        val candidateIndex =
-            allReleases.indexOfFirst {
-                VersionMath.normalizeVersion(it.tagName) == normalizedCandidate
+        val candidateRelease =
+            allReleases.firstOrNull {
+                VersionMath.isExactSameVersion(it.tagName, candidate) ||
+                    VersionMath.isSameVersion(it.tagName, candidate)
             }
-        val currentIndex =
-            allReleases.indexOfFirst {
-                VersionMath.normalizeVersion(it.tagName) == normalizedCurrent
+        val currentRelease =
+            allReleases.firstOrNull {
+                VersionMath.isExactSameVersion(it.tagName, current) ||
+                    VersionMath.isSameVersion(it.tagName, current)
             }
-        if (candidateIndex != -1 && currentIndex != -1) {
-            return candidateIndex > currentIndex
-        }
-        return false
+        return VersionMath.isProvenVersionDowngrade(
+            installedVersion = current,
+            targetVersion = candidate,
+            installedPublishedAt = currentRelease?.publishedAt,
+            targetPublishedAt = candidateRelease?.publishedAt,
+        )
     }
 }

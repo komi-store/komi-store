@@ -40,6 +40,7 @@ private fun shouldPreserveDecision(
     when (existing.state) {
         ExternalLinkState.MATCHED.name -> true
         ExternalLinkState.NEVER_ASK.name -> true
+        ExternalLinkState.REMOVED.name -> true
         ExternalLinkState.SKIPPED.name -> (existing.skipExpiresAt ?: 0) > now
         else -> false
     }

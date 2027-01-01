@@ -15,4 +15,11 @@ data class DownloadSpec(
     val installPolicy: InstallPolicy,
     val releaseTag: String,
     val releaseId: Long? = null,
+    val releasePublishedAt: String? = null,
+    val targetDirSnapshot: String? = null,
+    val enforceTargetPackage: Boolean = false,
+    val allowDowngrade: Boolean = false,
+    val allowSignerOverride: Boolean = false,
+    val pickedAssetIndex: Int? = null,
+    val siblingAssetCount: Int = 0,
 )

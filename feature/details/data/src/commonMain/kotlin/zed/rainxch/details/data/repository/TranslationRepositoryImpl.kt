@@ -6,9 +6,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
 import zed.rainxch.core.data.network.TranslationClientProvider
+import zed.rainxch.core.data.scheduling.GatewayHttpExecutor
+import zed.rainxch.core.data.scheduling.NetworkAttemptContext
+import zed.rainxch.core.data.scheduling.NetworkEgress
+import zed.rainxch.core.data.scheduling.NetworkGateway
+import zed.rainxch.core.data.scheduling.NetworkSource
+import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.data.services.LocalizationManager
 import zed.rainxch.core.domain.model.settings.TranslationProvider
 import zed.rainxch.core.domain.repository.TweaksRepository
+import zed.rainxch.core.domain.scheduling.TaskDemand
 import zed.rainxch.details.data.translation.DeeplTranslator
 import zed.rainxch.details.data.translation.GoogleTranslator
 import zed.rainxch.details.data.translation.LibreTranslator
@@ -18,14 +25,15 @@ import zed.rainxch.details.data.translation.YoudaoTranslator
 import zed.rainxch.details.domain.model.TranslationResult
 import zed.rainxch.details.domain.repository.TranslationRepository
 import kotlin.time.Clock
-import kotlin.time.ExperimentalTime
 
 class TranslationRepositoryImpl(
     private val localizationManager: LocalizationManager,
     private val clientProvider: TranslationClientProvider,
     private val tweaksRepository: TweaksRepository,
+    private val gateway: NetworkGateway? = null,
 ) : TranslationRepository {
     private val httpClient: HttpClient get() = clientProvider.client
+    private val gatewayExecutor: GatewayHttpExecutor? = gateway?.let { GatewayHttpExecutor(it) }
 
     private val json =
         Json {
@@ -39,7 +47,6 @@ class TranslationRepositoryImpl(
     private val cacheMutex = Mutex()
     private val cache = LinkedHashMap<CacheKey, CachedTranslation>(MAX_CACHE_SIZE, 0.75f, true)
 
-    @OptIn(ExperimentalTime::class)
     override suspend fun translate(
         text: String,
         targetLanguage: String,
@@ -56,16 +63,22 @@ class TranslationRepositoryImpl(
 
         val protection = protectFromTranslation(text)
 
-        val translator = resolveTranslator()
+        val provider = tweaksRepository.getTranslationProvider().first()
+        val translator = resolveTranslator(provider)
+        val providerHost = resolveProviderHost(provider)
         val chunks = chunkText(protection.maskedText, translator.maxChunkSize)
         val translated = StringBuilder()
         var detectedLang: String? = null
 
-        for ((body, delimiter) in chunks) {
+        for ((index, chunk) in chunks.withIndex()) {
+            val (body, delimiter) = chunk
             if (body.isBlank()) {
                 translated.append(body)
             } else {
-                val response = translator.translate(body, targetLanguage, sourceLanguage)
+                val response =
+                    executeTranslatedChunk(provider, providerHost, index) {
+                        translator.translate(body, targetLanguage, sourceLanguage)
+                    }
                 translated.append(response.translatedText)
                 if (detectedLang == null) detectedLang = response.detectedSourceLanguage
             }
@@ -166,9 +179,66 @@ class TranslationRepositoryImpl(
 
     override fun getDeviceLanguageCode(): String = localizationManager.getPrimaryLanguageCode()
 
-    private suspend fun resolveTranslator(): Translator {
-        val provider = tweaksRepository.getTranslationProvider().first()
-        return when (provider) {
+    private suspend fun executeTranslatedChunk(
+        provider: TranslationProvider,
+        host: String,
+        chunkIndex: Int,
+        block: suspend () -> TranslationResult,
+    ): TranslationResult {
+        val executor = gatewayExecutor ?: return block()
+        val egress =
+            NetworkEgress(
+                host = host,
+                credentialGroup = "translation:${provider.name.lowercase()}",
+                trafficClass = NetworkTrafficClass.InteractiveUi,
+                source = NetworkSource.Details,
+                sourceKey = "translation:${provider.name.lowercase()}",
+            )
+        val context =
+            NetworkAttemptContext(
+                operationId = "translate:${provider.name.lowercase()}:$chunkIndex",
+                owner = "TranslationRepository",
+                demand = TaskDemand.ForegroundNeeded,
+                userInitiated = true,
+            )
+        return when (val exec = executor.execute(egress, context, block = block)) {
+            is GatewayHttpExecutor.Execution.Completed -> exec.value
+            is GatewayHttpExecutor.Execution.Failed -> throw exec.error
+            is GatewayHttpExecutor.Execution.Refused -> error("Translation refused by gateway: ${exec.admission}")
+        }
+    }
+
+    private suspend fun resolveProviderHost(provider: TranslationProvider): String =
+        when (provider) {
+            TranslationProvider.GOOGLE -> {
+                "translate.googleapis.com"
+            }
+
+            TranslationProvider.YOUDAO -> {
+                "openapi.youdao.com"
+            }
+
+            TranslationProvider.DEEPL -> {
+                "api-free.deepl.com"
+            }
+
+            TranslationProvider.MICROSOFT -> {
+                "api.cognitive.microsofttranslator.com"
+            }
+
+            TranslationProvider.LIBRE_TRANSLATE -> {
+                val configured = tweaksRepository.getLibreTranslateBaseUrl().first()
+                val baseUrl = configured.takeIf { it.isNotBlank() } ?: LIBRE_TRANSLATE_DEFAULT_URL
+                baseUrl
+                    .removePrefix("https://")
+                    .removePrefix("http://")
+                    .substringBefore('/')
+                    .ifBlank { "translate.disroot.org" }
+            }
+        }
+
+    private suspend fun resolveTranslator(provider: TranslationProvider): Translator =
+        when (provider) {
             TranslationProvider.GOOGLE -> {
                 googleTranslator
             }
@@ -216,7 +286,6 @@ class TranslationRepositoryImpl(
                 )
             }
         }
-    }
 
     companion object {
         private const val MAX_CACHE_SIZE = 50
@@ -225,7 +294,6 @@ class TranslationRepositoryImpl(
         private const val LIBRE_TRANSLATE_DEFAULT_URL = "https://translate.disroot.org"
     }
 
-    @OptIn(ExperimentalTime::class)
     private class CachedTranslation(
         val result: TranslationResult,
         private val timestamp: Long = Clock.System.now().toEpochMilliseconds(),

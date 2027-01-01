@@ -14,6 +14,7 @@ import zed.rainxch.core.data.download.AssetSourceRefetcher
 import zed.rainxch.core.data.dto.GithubDeviceTokenSuccessDto
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.apk.ApkPackageInfo
+import zed.rainxch.core.domain.model.installation.ApkInstallDecision
 import zed.rainxch.core.domain.model.installation.DownloadProgress
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
@@ -38,8 +39,10 @@ import zed.rainxch.core.domain.system.SystemInstallSerializer
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+@Suppress("LargeClass")
 class DefaultDownloadOrchestratorParkTest {
     private val parkedPath: String = "/tmp/komi-orchestrator-park-test.apk"
 
@@ -84,15 +87,25 @@ class DefaultDownloadOrchestratorParkTest {
         tokenStore = FakeTokenStore,
     )
 
-    private suspend fun DefaultDownloadOrchestrator.awaitStage(stage: DownloadStage): OrchestratedDownload =
+    private suspend fun DefaultDownloadOrchestrator.awaitStage(
+        stage: DownloadStage,
+        key: String = "net.cozic.joplin",
+    ): OrchestratedDownload =
         withTimeout(AWAIT_PARK_MS) {
-            downloads.mapNotNull { it["net.cozic.joplin"] }.first { it.stage == stage }
+            downloads.mapNotNull { it[key] }.first { it.stage == stage }
         }
+
+    private suspend fun DefaultDownloadOrchestrator.awaitEntryGone(key: String) {
+        withTimeout(AWAIT_PARK_MS) { downloads.first { key !in it } }
+    }
+
+    // Details keys an app without a row by its repository.
+    private fun newAppSpec(policy: InstallPolicy) = spec(policy).copy(packageName = NEW_APP_KEY, repoId = 4242L, sourceHost = "github.com")
 
     @Test
     fun parking_a_finished_download_goes_through_the_combined_write_only() =
         runBlocking {
-            val repository = RecordingInstalledAppsRepository()
+            val repository = FakeInstalledAppsRepository()
             val notifier = RecordingPendingInstallNotifier()
             val orchestrator = orchestrator(repository, scope = this, notifier = notifier)
 
@@ -108,6 +121,7 @@ class DefaultDownloadOrchestratorParkTest {
             assertEquals(null, write.releaseId)
             assertEquals(42L, write.assetId)
             assertEquals(null, write.releasePublishedAt)
+            assertEquals(PARKED_DIGEST, write.assetDigest)
 
             assertTrue(
                 repository.pendingInstallFilePathWrites.isEmpty(),
@@ -128,7 +142,7 @@ class DefaultDownloadOrchestratorParkTest {
     @Test
     fun the_download_only_policy_parks_the_same_way() =
         runBlocking {
-            val repository = RecordingInstalledAppsRepository()
+            val repository = FakeInstalledAppsRepository()
             val notifier = RecordingPendingInstallNotifier()
             val orchestrator = orchestrator(repository, scope = this, notifier = notifier)
 
@@ -148,7 +162,7 @@ class DefaultDownloadOrchestratorParkTest {
     @Test
     fun the_ready_to_install_notification_knows_the_forge() =
         runBlocking {
-            val repository = RecordingInstalledAppsRepository()
+            val repository = FakeInstalledAppsRepository()
             val notifier = RecordingPendingInstallNotifier()
             val orchestrator = orchestrator(repository, scope = this, notifier = notifier)
 
@@ -162,7 +176,7 @@ class DefaultDownloadOrchestratorParkTest {
     @Test
     fun a_delegated_install_settles_the_card_and_adopts_the_untracked_app() =
         runBlocking {
-            val repository = RecordingInstalledAppsRepository()
+            val repository = FakeInstalledAppsRepository()
             val orchestrator =
                 orchestrator(
                     repository,
@@ -172,9 +186,9 @@ class DefaultDownloadOrchestratorParkTest {
                 )
 
             orchestrator.enqueue(
-                spec(InstallPolicy.DeferUntilUserAction).copy(repoId = 4242L, sourceHost = "github.com"),
+                spec(InstallPolicy.InstallWhileForeground).copy(repoId = 4242L, sourceHost = "github.com"),
             )
-            withTimeout(AWAIT_PARK_MS) { repository.parked.await() }
+            orchestrator.awaitStage(DownloadStage.AwaitingInstall)
 
             orchestrator.installPending("net.cozic.joplin")
 
@@ -188,14 +202,19 @@ class DefaultDownloadOrchestratorParkTest {
             assertEquals("github.com", adopted.sourceHost)
             assertTrue(adopted.isPendingInstall)
             assertEquals(parkedPath, adopted.pendingInstallFilePath)
-            assertEquals("v3.4.1", adopted.installedVersion)
-            assertEquals("joplin-3.4.1.apk", adopted.installedAssetName)
+            assertEquals("", adopted.installedVersion)
+            assertNull(adopted.installedAssetName)
+            assertNull(adopted.installedVersionName)
+            assertEquals(0L, adopted.installedVersionCode)
+            assertEquals("v3.4.1", adopted.pendingInstallVersion)
+            assertEquals("joplin-3.4.1.apk", adopted.pendingInstallAssetName)
+            assertTrue(adopted.pendingInstallStartedAt != null)
         }
 
     @Test
-    fun a_download_keyed_by_its_repository_is_adopted_under_the_apk_package() =
+    fun a_delegated_first_install_keeps_its_target_in_the_pending_fields() =
         runBlocking {
-            val repository = RecordingInstalledAppsRepository()
+            val repository = FakeInstalledAppsRepository()
             val orchestrator =
                 orchestrator(
                     repository,
@@ -205,20 +224,270 @@ class DefaultDownloadOrchestratorParkTest {
                 )
 
             orchestrator.enqueue(
-                spec(InstallPolicy.DeferUntilUserAction)
-                    .copy(packageName = "laurent22/joplin", repoId = 4242L, sourceHost = "github.com"),
+                spec(InstallPolicy.InstallWhileForeground).copy(repoId = 4242L, sourceHost = "github.com"),
             )
-            withTimeout(AWAIT_PARK_MS) { repository.parked.await() }
+            orchestrator.awaitStage(DownloadStage.AwaitingInstall)
 
-            orchestrator.installPending("laurent22/joplin")
+            orchestrator.installPending("net.cozic.joplin")
+
+            val adopted = repository.savedApps.single()
+            assertEquals(0L, adopted.installedVersionCode)
+            assertTrue(adopted.pendingInstallStartedAt != null)
+            assertEquals(3041L, adopted.pendingInstallVersionCode)
+            assertEquals(parkedPath, adopted.pendingInstallFilePath)
+        }
+
+    @Test
+    fun a_park_that_cannot_be_persisted_fails_without_announcing_it() =
+        runBlocking {
+            val repository = FakeInstalledAppsRepository()
+            repository.failAwaitingInstall = IllegalStateException("the row is gone")
+            val notifier = RecordingPendingInstallNotifier()
+            val orchestrator = orchestrator(repository, scope = this, notifier = notifier)
+
+            orchestrator.enqueue(spec(InstallPolicy.DeferUntilUserAction))
+            val entry =
+                withTimeout(AWAIT_PARK_MS) {
+                    orchestrator.downloads.first {
+                        it["net.cozic.joplin"]?.stage == DownloadStage.Failed
+                    }
+                }.getValue("net.cozic.joplin")
+
+            assertNull(entry.errorMessage)
+            assertTrue(repository.awaitingInstallWrites.isEmpty())
+            assertTrue(
+                notifier.notified.isEmpty(),
+                "a park the DB never recorded must not notify, got " + notifier.notified,
+            )
+        }
+
+    @Test
+    fun discarding_a_failed_park_clears_its_pending_identity_and_path() =
+        runBlocking {
+            val repository = FakeInstalledAppsRepository()
+            repository.failAwaitingInstall = IllegalStateException("the row is gone")
+            val notifier = RecordingPendingInstallNotifier()
+            val orchestrator = orchestrator(repository, scope = this, notifier = notifier)
+
+            orchestrator.enqueue(spec(InstallPolicy.DeferUntilUserAction))
+            withTimeout(AWAIT_PARK_MS) {
+                orchestrator.downloads.first {
+                    it["net.cozic.joplin"]?.stage == DownloadStage.Failed
+                }
+            }
+
+            // cancel() only clears a park that reached AwaitingInstall, so the failed entry still
+            // has to drop its pending identity and path here.
+            orchestrator.discard("net.cozic.joplin")
+
+            assertEquals(listOf("net.cozic.joplin" to false), repository.pendingStatusWrites)
+            assertEquals(listOf<String?>(null), repository.pendingInstallFilePathWrites)
+            assertEquals(listOf("net.cozic.joplin"), notifier.cleared)
+        }
+
+    @Test
+    fun discarding_a_newer_download_leaves_the_older_waiting_file_alone() =
+        runBlocking {
+            val repository = FakeInstalledAppsRepository()
+            repository.tracked =
+                trackedRow().copy(
+                    installedVersionCode = 9_999L,
+                    isPendingInstall = true,
+                    pendingInstallFilePath = "/tmp/komi-older-waiting-file.apk",
+                )
+            val notifier = RecordingPendingInstallNotifier()
+            val installer = SettlingInstaller(InstallOutcome.COMPLETED)
+            val orchestrator = orchestrator(repository, scope = this, notifier = notifier, installer = installer)
+
+            assertEquals(DownloadStage.Failed, orchestrator.settle(InstallPolicy.DeferUntilUserAction).stage)
+            orchestrator.discard("net.cozic.joplin")
+            assertEquals(DownloadStage.AwaitingInstall, orchestrator.settle(InstallPolicy.AlwaysInstall).stage)
+            orchestrator.discard("net.cozic.joplin")
+
+            assertTrue(repository.pendingStatusWrites.isEmpty())
+            assertTrue(repository.pendingInstallFilePathWrites.isEmpty())
+            assertTrue(notifier.cleared.isEmpty())
+        }
+
+    @Test
+    fun discarding_without_an_entry_takes_the_notification_away() =
+        runBlocking {
+            val notifier = RecordingPendingInstallNotifier()
+            val orchestrator = orchestrator(FakeInstalledAppsRepository(), scope = this, notifier = notifier)
+
+            orchestrator.discard("net.cozic.joplin")
+
+            assertEquals(listOf("net.cozic.joplin"), notifier.cleared)
+        }
+
+    @Test
+    fun cancelling_a_parked_download_clears_the_pending_identity_and_path() =
+        runBlocking {
+            val repository = FakeInstalledAppsRepository()
+            val orchestrator = orchestrator(repository, scope = this)
+
+            orchestrator.enqueue(spec(InstallPolicy.DeferUntilUserAction))
+            withTimeout(AWAIT_PARK_MS) {
+                orchestrator.downloads.first {
+                    it["net.cozic.joplin"]?.stage == DownloadStage.AwaitingInstall
+                }
+            }
+
+            orchestrator.cancel("net.cozic.joplin")
+
+            assertEquals(listOf("net.cozic.joplin" to false), repository.pendingStatusWrites)
+            assertEquals(listOf<String?>(null), repository.pendingInstallFilePathWrites)
+        }
+
+    @Test
+    fun a_download_keyed_by_its_repository_is_adopted_under_the_apk_package() =
+        runBlocking {
+            val repository = FakeInstalledAppsRepository()
+            val orchestrator =
+                orchestrator(
+                    repository,
+                    scope = this,
+                    installer = SettlingInstaller(InstallOutcome.DELEGATED_TO_SYSTEM),
+                    serializer = SettledSystemInstallSerializer,
+                )
+
+            orchestrator.enqueue(newAppSpec(InstallPolicy.InstallWhileForeground))
+            orchestrator.awaitStage(DownloadStage.AwaitingInstall, key = NEW_APP_KEY)
+
+            orchestrator.installPending(NEW_APP_KEY)
 
             assertEquals("net.cozic.joplin", repository.savedApps.single().packageName)
         }
 
     @Test
+    fun a_finished_download_of_a_new_app_waits_in_a_row() =
+        runBlocking {
+            val repository = FakeInstalledAppsRepository()
+            val notifier = RecordingPendingInstallNotifier()
+            val installer = SettlingInstaller(InstallOutcome.DELEGATED_TO_SYSTEM)
+            val orchestrator = orchestrator(repository, scope = this, notifier = notifier, installer = installer)
+
+            orchestrator.enqueue(
+                newAppSpec(InstallPolicy.DeferUntilUserAction)
+                    .copy(releasePublishedAt = "2026-10-05T00:00:00Z", pickedAssetIndex = 1, siblingAssetCount = 3),
+            )
+            orchestrator.awaitEntryGone(NEW_APP_KEY)
+
+            val waiting = repository.savedApps.single()
+            assertEquals("net.cozic.joplin", waiting.packageName)
+            assertEquals("Joplin", waiting.appName)
+            assertTrue(waiting.isPendingInstall)
+            assertEquals("", waiting.installedVersion)
+            assertEquals(parkedPath, waiting.pendingInstallFilePath)
+            assertEquals("v3.4.1", waiting.pendingInstallVersion)
+            assertEquals("2026-10-05T00:00:00Z", waiting.pendingInstallReleasePublishedAt)
+            assertNull(waiting.pendingInstallStartedAt, "nobody has tapped Install yet")
+            assertEquals(1, waiting.pickedAssetIndex)
+            assertEquals(3, waiting.pickedAssetSiblingCount)
+            assertEquals(0, installer.installCalls)
+            assertEquals(listOf("net.cozic.joplin"), notifier.notified)
+        }
+
+    @Test
+    fun leaving_the_page_moves_a_waiting_new_app_into_a_row() =
+        runBlocking {
+            val repository = FakeInstalledAppsRepository()
+            val notifier = RecordingPendingInstallNotifier()
+            val installer = SettlingInstaller(InstallOutcome.DELEGATED_TO_SYSTEM)
+            val orchestrator = orchestrator(repository, scope = this, notifier = notifier, installer = installer)
+
+            orchestrator.enqueue(newAppSpec(InstallPolicy.InstallWhileForeground))
+            orchestrator.awaitStage(DownloadStage.AwaitingInstall, key = NEW_APP_KEY)
+            assertTrue(repository.savedApps.isEmpty(), "the open page installs it itself")
+
+            orchestrator.downgradeToDeferred(NEW_APP_KEY)
+
+            assertEquals(parkedPath, repository.savedApps.single().pendingInstallFilePath)
+            assertNull(orchestrator.downloads.value[NEW_APP_KEY])
+            assertEquals(listOf("net.cozic.joplin"), notifier.notified)
+        }
+
+    @Test
+    fun leaving_the_page_while_the_file_is_checked_still_saves_the_row() =
+        runBlocking {
+            val recorded = FakeInstalledAppsRepository()
+            lateinit var running: DefaultDownloadOrchestrator
+            val repository =
+                object : InstalledAppsRepository by recorded {
+                    override suspend fun stageInstall(
+                        packageName: String,
+                        path: String,
+                        version: String?,
+                        assetName: String?,
+                        releaseId: Long?,
+                        assetId: Long?,
+                        releasePublishedAt: String?,
+                        assetDigest: String?,
+                        versionCode: Long?,
+                    ) = running.downgradeToDeferred(packageName)
+                }
+            val notifier = RecordingPendingInstallNotifier()
+            val installer = SettlingInstaller(InstallOutcome.DELEGATED_TO_SYSTEM)
+            running = orchestrator(repository, scope = this, notifier = notifier, installer = installer)
+
+            running.enqueue(newAppSpec(InstallPolicy.InstallWhileForeground))
+            running.awaitEntryGone(NEW_APP_KEY)
+
+            assertEquals(parkedPath, recorded.savedApps.single().pendingInstallFilePath)
+            assertEquals(listOf("net.cozic.joplin"), notifier.notified)
+        }
+
+    @Test
+    fun leaving_the_page_does_not_restart_an_install_that_is_under_way() =
+        runBlocking {
+            val started =
+                trackedRow().copy(
+                    installedVersion = "",
+                    isPendingInstall = true,
+                    pendingInstallFilePath = parkedPath,
+                    pendingInstallStartedAt = 5L,
+                )
+            val rewritten = mutableListOf<InstalledApp>()
+            var row: InstalledApp? = null
+            val repository =
+                object : InstalledAppsRepository by FakeInstalledAppsRepository() {
+                    override suspend fun getAppByPackage(packageName: String): InstalledApp? = row?.takeIf { it.packageName == packageName }
+
+                    override suspend fun updateApp(app: InstalledApp) {
+                        rewritten += app
+                    }
+                }
+            val installer = SettlingInstaller(InstallOutcome.DELEGATED_TO_SYSTEM)
+            val orchestrator = orchestrator(repository, scope = this, installer = installer)
+            orchestrator.enqueue(newAppSpec(InstallPolicy.InstallWhileForeground))
+            orchestrator.awaitStage(DownloadStage.AwaitingInstall, key = NEW_APP_KEY)
+
+            row = started
+            orchestrator.downgradeToDeferred(NEW_APP_KEY)
+
+            assertTrue(rewritten.isEmpty(), "the running install keeps its start time, got " + rewritten)
+            assertNull(orchestrator.downloads.value[NEW_APP_KEY])
+        }
+
+    @Test
+    fun a_file_that_cannot_be_read_stays_a_download() =
+        runBlocking {
+            val repository = FakeInstalledAppsRepository()
+            val notifier = RecordingPendingInstallNotifier()
+            val orchestrator = orchestrator(repository, scope = this, notifier = notifier)
+
+            orchestrator.enqueue(newAppSpec(InstallPolicy.DeferUntilUserAction))
+            val entry = orchestrator.awaitStage(DownloadStage.AwaitingInstall, key = NEW_APP_KEY)
+
+            assertEquals(parkedPath, entry.filePath)
+            assertTrue(repository.savedApps.isEmpty())
+            assertEquals(listOf(NEW_APP_KEY), notifier.notified)
+        }
+
+    @Test
     fun a_tracked_app_is_not_adopted_again() =
         runBlocking {
-            val repository = RecordingInstalledAppsRepository()
+            val repository = FakeInstalledAppsRepository()
             repository.tracked = trackedRow()
             val orchestrator =
                 orchestrator(
@@ -248,6 +517,29 @@ class DefaultDownloadOrchestratorParkTest {
         }
 
     @Test
+    fun a_second_app_of_the_repository_gets_its_own_row() =
+        runBlocking {
+            val recorded = FakeInstalledAppsRepository()
+            val joplin = trackedRow()
+            val repository =
+                object : InstalledAppsRepository by recorded {
+                    override suspend fun getAppByPackage(packageName: String): InstalledApp? =
+                        joplin.takeIf { it.packageName == packageName }
+                }
+            val installer = SettlingInstaller(InstallOutcome.DELEGATED_TO_SYSTEM, extractor = ForeignApkExtractor)
+            val orchestrator = orchestrator(repository, scope = this, installer = installer)
+
+            orchestrator.enqueue(
+                spec(InstallPolicy.DeferUntilUserAction).copy(repoId = 4242L, sourceHost = "github.com"),
+            )
+            orchestrator.awaitEntryGone("net.cozic.joplin")
+
+            assertTrue(recorded.awaitingInstallWrites.isEmpty(), "the file is not Joplin's")
+            assertEquals("dev.bikram.filepipe.gh", recorded.savedApps.single().packageName)
+            assertEquals(parkedPath, recorded.savedApps.single().pendingInstallFilePath)
+        }
+
+    @Test
     fun a_silent_update_with_another_package_is_handed_back() = assertHandedBack(ForeignApkExtractor)
 
     @Test
@@ -260,11 +552,11 @@ class DefaultDownloadOrchestratorParkTest {
     @Test
     fun a_silent_install_without_a_tracked_row_still_runs() = assertInstalledSilently(tracked = null, extractor = ForeignApkExtractor)
 
-    // Details validates the parked file itself and offers "Install anyway".
+    // Foreground conflict is held in memory for Details to prompt an override instead of silently parking.
     @Test
     fun a_foreground_update_signed_by_another_key_still_parks() =
         runBlocking {
-            val repository = RecordingInstalledAppsRepository()
+            val repository = FakeInstalledAppsRepository()
             repository.tracked = trackedRow(signingFingerprint = "AA")
             val installer = SettlingInstaller(InstallOutcome.COMPLETED, extractor = DifferentlySignedJoplinExtractor)
             val orchestrator = orchestrator(repository, scope = this, installer = installer)
@@ -272,13 +564,65 @@ class DefaultDownloadOrchestratorParkTest {
             val entry = orchestrator.settle(InstallPolicy.InstallWhileForeground)
 
             assertEquals(DownloadStage.AwaitingInstall, entry.stage)
-            assertEquals(listOf(parkedPath), repository.awaitingInstallWrites.map { it.path })
+            assertEquals(parkedPath, entry.filePath)
+            assertTrue(entry.gateConflict is ApkInstallDecision.SignerConflict)
+            assertTrue(repository.awaitingInstallWrites.isEmpty())
             assertEquals(0, installer.installCalls)
+        }
+
+    @Test
+    fun a_silent_downgrade_keeps_its_file_and_waits_for_an_answer() =
+        runBlocking {
+            val repository = FakeInstalledAppsRepository()
+            repository.tracked = trackedRow().copy(installedVersionCode = 9_999L)
+            val installer = SettlingInstaller(InstallOutcome.COMPLETED)
+            val orchestrator = orchestrator(repository, scope = this, installer = installer)
+
+            val entry = orchestrator.settle(InstallPolicy.AlwaysInstall)
+
+            assertEquals(DownloadStage.AwaitingInstall, entry.stage)
+            assertEquals(parkedPath, entry.filePath)
+            assertEquals(ApkInstallDecision.VersionCodeDowngrade(9_999L, 3041L), entry.gateConflict)
+            assertTrue(repository.awaitingInstallWrites.isEmpty())
+            assertEquals(0, installer.installCalls)
+
+            orchestrator.downgradeToDeferred("net.cozic.joplin")
+
+            val left = orchestrator.downloads.value.getValue("net.cozic.joplin")
+            assertEquals(DownloadStage.Failed, left.stage)
+            assertEquals(entry.gateConflict, left.gateConflict, "the Library words the refusal from the conflict")
+            assertNull(left.errorMessage)
+        }
+
+    @Test
+    fun a_waiting_older_version_keeps_its_file_when_it_is_refused() =
+        runBlocking {
+            val waitingFile = File.createTempFile("komi-older-", ".apk")
+            try {
+                val repository = FakeInstalledAppsRepository()
+                repository.tracked =
+                    trackedRow().copy(
+                        installedVersionCode = 9_999L,
+                        isPendingInstall = true,
+                        pendingInstallFilePath = waitingFile.absolutePath,
+                    )
+                val installer = SettlingInstaller(InstallOutcome.COMPLETED)
+                val orchestrator = orchestrator(repository, scope = this, installer = installer)
+
+                assertNull(orchestrator.installPending("net.cozic.joplin"))
+
+                assertEquals(0, installer.installCalls)
+                assertTrue(waitingFile.exists())
+                assertTrue(repository.pendingStatusWrites.isEmpty())
+                assertTrue(repository.pendingInstallFilePathWrites.isEmpty())
+            } finally {
+                waitingFile.delete()
+            }
         }
 
     private fun assertHandedBack(extractor: InstallerInfoExtractor) =
         runBlocking {
-            val repository = RecordingInstalledAppsRepository()
+            val repository = FakeInstalledAppsRepository()
             repository.tracked = trackedRow(signingFingerprint = "AA")
             val notifier = RecordingPendingInstallNotifier()
             val installer = SettlingInstaller(InstallOutcome.COMPLETED, extractor)
@@ -297,7 +641,7 @@ class DefaultDownloadOrchestratorParkTest {
         tracked: InstalledApp?,
         extractor: InstallerInfoExtractor,
     ) = runBlocking {
-        val repository = RecordingInstalledAppsRepository()
+        val repository = FakeInstalledAppsRepository()
         repository.tracked = tracked
         val installer = SettlingInstaller(InstallOutcome.COMPLETED, extractor)
         val orchestrator =
@@ -350,6 +694,7 @@ class DefaultDownloadOrchestratorParkTest {
 
     private companion object {
         const val AWAIT_PARK_MS = 10_000L
+        const val NEW_APP_KEY = "laurent22/joplin"
         val SETTLED_STAGES = setOf(DownloadStage.AwaitingInstall, DownloadStage.Completed, DownloadStage.Failed)
     }
 
@@ -389,7 +734,7 @@ class DefaultDownloadOrchestratorParkTest {
     @Test
     fun a_park_records_the_timestamp_of_the_release_it_downloaded() =
         runBlocking {
-            val repository = RecordingInstalledAppsRepository()
+            val repository = FakeInstalledAppsRepository()
             repository.tracked =
                 trackedApp(
                     latestReleaseId = 99L,
@@ -408,7 +753,7 @@ class DefaultDownloadOrchestratorParkTest {
     @Test
     fun a_park_does_not_borrow_the_timestamp_of_a_different_release() =
         runBlocking {
-            val repository = RecordingInstalledAppsRepository()
+            val repository = FakeInstalledAppsRepository()
             repository.tracked =
                 trackedApp(
                     latestReleaseId = 100L,
@@ -425,9 +770,29 @@ class DefaultDownloadOrchestratorParkTest {
         }
 
     @Test
+    fun a_park_keeps_the_timestamp_the_page_knew() =
+        runBlocking {
+            val repository = FakeInstalledAppsRepository()
+            repository.tracked =
+                trackedApp(
+                    latestReleaseId = 100L,
+                    latestReleasePublishedAt = "2026-10-02T00:00:00Z",
+                )
+            val orchestrator = orchestrator(repository, scope = this)
+
+            orchestrator.enqueue(
+                spec(InstallPolicy.InstallWhileForeground)
+                    .copy(releaseId = 101L, releasePublishedAt = "2026-10-05T00:00:00Z"),
+            )
+            withTimeout(AWAIT_PARK_MS) { repository.parked.await() }
+
+            assertEquals("2026-10-05T00:00:00Z", repository.awaitingInstallWrites.single().releasePublishedAt)
+        }
+
+    @Test
     fun a_saved_archive_is_moved_and_never_parked() =
         runBlocking {
-            val repository = RecordingInstalledAppsRepository()
+            val repository = FakeInstalledAppsRepository()
             val notifier = RecordingPendingInstallNotifier()
             val orchestrator = orchestrator(repository, scope = this, notifier = notifier)
 
@@ -442,7 +807,7 @@ class DefaultDownloadOrchestratorParkTest {
     @Test
     fun leaving_the_page_does_not_turn_a_save_into_a_parked_install() =
         runBlocking {
-            val repository = RecordingInstalledAppsRepository()
+            val repository = FakeInstalledAppsRepository()
             val orchestrator = orchestrator(repository, scope = this)
 
             orchestrator.enqueue(archiveSpec())
@@ -459,7 +824,7 @@ class DefaultDownloadOrchestratorParkTest {
             try {
                 val orchestrator =
                     orchestrator(
-                        RecordingInstalledAppsRepository(),
+                        FakeInstalledAppsRepository(),
                         scope = this,
                         downloadedPath = installer.absolutePath,
                     )
@@ -478,7 +843,7 @@ class DefaultDownloadOrchestratorParkTest {
     @Test
     fun a_save_does_not_take_over_an_installer_that_is_still_downloading() =
         runBlocking {
-            val orchestrator = orchestrator(RecordingInstalledAppsRepository(), scope = this)
+            val orchestrator = orchestrator(FakeInstalledAppsRepository(), scope = this)
 
             val installId = orchestrator.enqueue(spec(InstallPolicy.DeferUntilUserAction))
             val saveId = orchestrator.enqueue(archiveSpec())
@@ -490,190 +855,13 @@ class DefaultDownloadOrchestratorParkTest {
     @Test
     fun an_install_request_does_not_run_an_archive_that_is_being_saved() =
         runBlocking {
-            val orchestrator = orchestrator(RecordingInstalledAppsRepository(), scope = this)
+            val orchestrator = orchestrator(FakeInstalledAppsRepository(), scope = this)
 
             orchestrator.enqueue(archiveSpec())
             orchestrator.enqueue(spec(InstallPolicy.AlwaysInstall))
 
             assertEquals("joplin-3.4.1.zip", orchestrator.awaitStage(DownloadStage.Completed).assetName)
         }
-
-    private data class ParkWrite(
-        val packageName: String,
-        val path: String,
-        val version: String?,
-        val assetName: String?,
-        val releaseId: Long?,
-        val assetId: Long?,
-        val releasePublishedAt: String?,
-    )
-
-    private class RecordingInstalledAppsRepository : InstalledAppsRepository {
-        override suspend fun checkForUpdatesWithReleases(
-            packageName: String,
-            releases: List<zed.rainxch.core.domain.model.account.github.GithubRelease>,
-        ): Boolean = false
-
-        override suspend fun resolveTrackedRelease(packageName: String): zed.rainxch.core.domain.utils.ResolvedRelease? = null
-
-        val awaitingInstallWrites = mutableListOf<ParkWrite>()
-        val pendingInstallFilePathWrites = mutableListOf<String?>()
-        val savedApps = mutableListOf<InstalledApp>()
-        val parked = CompletableDeferred<Unit>()
-
-        val discardedParks = mutableListOf<String>()
-
-        override suspend fun markAwaitingInstall(
-            packageName: String,
-            path: String,
-            version: String?,
-            assetName: String?,
-            releaseId: Long?,
-            assetId: Long?,
-            releasePublishedAt: String?,
-            assetDigest: String?,
-        ) {
-            awaitingInstallWrites +=
-                ParkWrite(
-                    packageName = packageName,
-                    path = path,
-                    version = version,
-                    assetName = assetName,
-                    releaseId = releaseId,
-                    assetId = assetId,
-                    releasePublishedAt = releasePublishedAt,
-                )
-            parked.complete(Unit)
-        }
-
-        override suspend fun setPendingInstallFilePath(
-            packageName: String,
-            path: String?,
-            version: String?,
-            assetName: String?,
-        ) {
-            pendingInstallFilePathWrites += path
-        }
-
-        override suspend fun discardParkedInstall(
-            packageName: String,
-            expectedPath: String?,
-        ): ParkedInstallDisposal {
-            discardedParks += "$packageName (expected=$expectedPath)"
-            return ParkedInstallDisposal.Discarded
-        }
-
-        override fun getAllInstalledApps(): Flow<List<InstalledApp>> = emptyFlow()
-
-        override fun getAppsWithUpdates(): Flow<List<InstalledApp>> = emptyFlow()
-
-        override fun getUpdateCount(): Flow<Int> = flowOf(0)
-
-        var tracked: InstalledApp? = null
-
-        override suspend fun getAppByPackage(packageName: String): InstalledApp? = tracked
-
-        override suspend fun getAppByRepoId(repoId: Long): InstalledApp? = null
-
-        override fun getAppByRepoIdAsFlow(repoId: Long): Flow<InstalledApp?> = flowOf(null)
-
-        override suspend fun getAppsByRepoId(repoId: Long): List<InstalledApp> = emptyList()
-
-        override fun getAppsByRepoIdAsFlow(repoId: Long): Flow<List<InstalledApp>> = emptyFlow()
-
-        override suspend fun isAppInstalled(repoId: Long): Boolean = false
-
-        override suspend fun saveInstalledApp(app: InstalledApp) {
-            savedApps += app
-        }
-
-        override suspend fun deleteInstalledApp(packageName: String) = Unit
-
-        override suspend fun checkForUpdates(packageName: String): Boolean = false
-
-        override suspend fun checkAllForUpdates() = Unit
-
-        override suspend fun updateAppVersion(
-            packageName: String,
-            newTag: String,
-            newReleaseId: Long?,
-            newAssetId: Long?,
-            newAssetDigest: String?,
-            newReleasePublishedAt: String?,
-            newAssetName: String?,
-            newAssetUrl: String?,
-            newVersionName: String,
-            newVersionCode: Long,
-            signingFingerprint: String?,
-            isPendingInstall: Boolean,
-        ) = Unit
-
-        override suspend fun clearInstallBinding(packageName: String) = Unit
-
-        override suspend fun updateApp(app: InstalledApp) = Unit
-
-        override suspend fun updateInstalledVersion(
-            packageName: String,
-            installedVersion: String,
-            installedVersionName: String?,
-            installedVersionCode: Long,
-            isUpdateAvailable: Boolean,
-        ) = Unit
-
-        override suspend fun updateSigningFingerprint(
-            packageName: String,
-            signingFingerprint: String,
-        ) = Unit
-
-        override suspend fun updatePendingStatus(
-            packageName: String,
-            isPending: Boolean,
-        ) = Unit
-
-        override suspend fun setIncludePreReleases(
-            packageName: String,
-            enabled: Boolean,
-        ) = Unit
-
-        override suspend fun setUpdateCheckEnabled(
-            packageName: String,
-            enabled: Boolean,
-        ) = Unit
-
-        override suspend fun setAssetFilter(
-            packageName: String,
-            regex: String?,
-            fallbackToOlderReleases: Boolean,
-        ) = Unit
-
-        override suspend fun setPreferredVariant(
-            packageName: String,
-            variant: String?,
-            tokens: String?,
-            glob: String?,
-            pickedIndex: Int?,
-            siblingCount: Int?,
-        ) = Unit
-
-        override suspend fun clearPreferredVariant(packageName: String) = Unit
-
-        override suspend fun setSkippedReleaseTag(
-            packageName: String,
-            tag: String?,
-        ) = Unit
-
-        override fun getAppsWithSkippedReleaseTag(): Flow<List<InstalledApp>> = emptyFlow()
-
-        override suspend fun previewMatchingAssets(
-            owner: String,
-            repo: String,
-            regex: String?,
-            includePreReleases: Boolean,
-            fallbackToOlderReleases: Boolean,
-        ): MatchingPreview = error("previewMatchingAssets is not part of the park path")
-
-        override suspend fun <R> executeInTransaction(block: suspend () -> R): R = block()
-    }
 
     private class FakeDownloader(
         private val filePath: String,
@@ -721,7 +909,7 @@ class DefaultDownloadOrchestratorParkTest {
             expectedDigest: String,
         ): String? = null
 
-        override suspend fun computeSha256(filePath: String): String? = null
+        override suspend fun computeSha256(filePath: String): String? = PARKED_DIGEST
     }
 
     private object FakeInstaller : Installer {
@@ -732,6 +920,7 @@ class DefaultDownloadOrchestratorParkTest {
         override suspend fun install(
             filePath: String,
             extOrMime: String,
+            allowUserActionPrompt: Boolean,
         ): InstallOutcome = error("a parked policy must not install")
 
         override fun uninstall(packageName: String) = Unit
@@ -774,6 +963,7 @@ class DefaultDownloadOrchestratorParkTest {
         override suspend fun install(
             filePath: String,
             extOrMime: String,
+            allowUserActionPrompt: Boolean,
         ): InstallOutcome {
             installCalls++
             return outcome
@@ -832,6 +1022,7 @@ class DefaultDownloadOrchestratorParkTest {
 
     private class RecordingPendingInstallNotifier : PendingInstallNotifier {
         val notified = mutableListOf<String>()
+        val cleared = mutableListOf<String>()
         val hosts = mutableListOf<String?>()
 
         override fun notifyPending(notice: PendingInstallNotice) {
@@ -839,7 +1030,9 @@ class DefaultDownloadOrchestratorParkTest {
             hosts += notice.sourceHost
         }
 
-        override fun clearPending(packageName: String) = Unit
+        override fun clearPending(packageName: String) {
+            cleared += packageName
+        }
     }
 
     private object FakeSystemInstallSerializer : SystemInstallSerializer {
@@ -867,3 +1060,5 @@ class DefaultDownloadOrchestratorParkTest {
         override suspend fun isTokenExpired(): Boolean = false
     }
 }
+
+private const val PARKED_DIGEST = "sha256:bbe7d3d2e328e1f6bfda920a268b216d1e22bf41bd028cdf6162bfcd2b826178"

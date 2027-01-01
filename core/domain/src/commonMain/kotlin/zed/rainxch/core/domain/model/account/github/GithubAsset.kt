@@ -12,4 +12,6 @@ data class GithubAsset(
     val uploader: GithubUser? = null,
     val downloadCount: Long = 0,
     val digest: String? = null,
+    val createdAt: String? = null,
+    val updatedAt: String? = null,
 )

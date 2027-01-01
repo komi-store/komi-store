@@ -2,16 +2,13 @@
 
 package zed.rainxch.core.data.services
 
-import android.Manifest
 import android.app.Notification
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
+import androidx.core.app.PendingIntentCompat
+import androidx.core.net.toUri
 import java.util.Locale
 
 object DownloadNotificationFactory {
@@ -24,13 +21,7 @@ object DownloadNotificationFactory {
     private const val DELETE_LABEL = "Delete task"
     private const val PROGRESS_MAX = 100
 
-    fun hasNotificationPermission(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
-        return ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.POST_NOTIFICATIONS,
-        ) == PackageManager.PERMISSION_GRANTED
-    }
+    fun hasNotificationPermission(context: Context): Boolean = context.canPostNotificationsCompat()
 
     fun notificationIdFor(packageName: String): Int = NOTIFICATION_ID_BASE + (packageName.hashCode() and 0x00FFFFFF)
 
@@ -110,15 +101,18 @@ object DownloadNotificationFactory {
         val intent =
             Intent(context, DownloadCancelReceiver::class.java).apply {
                 this.action = action
-                data = Uri.parse("$uriScheme://$packageName")
+                data = "$uriScheme://$packageName".toUri()
                 setPackage(context.packageName)
                 putExtra(DownloadCancelReceiver.EXTRA_PACKAGE_NAME, packageName)
             }
-        return PendingIntent.getBroadcast(
-            context,
-            packageName.hashCode(),
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        return checkNotNull(
+            PendingIntentCompat.getBroadcast(
+                context,
+                packageName.hashCode(),
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT,
+                false,
+            ),
         )
     }
 

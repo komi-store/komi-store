@@ -1,7 +1,7 @@
 package zed.rainxch.core.presentation.utils
 
 import androidx.compose.runtime.Composable
-import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
@@ -9,17 +9,15 @@ import zed.rainxch.githubstore.core.presentation.res.*
 import kotlin.math.roundToInt
 import kotlin.time.Clock
 import kotlin.time.Duration
-import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 
-@OptIn(ExperimentalTime::class)
 private fun parseIsoInstantLenient(isoInstant: String): Instant? {
     val trimmed = isoInstant.trim()
     if (trimmed.isEmpty()) return null
-    runCatching { return Instant.parse(trimmed) }
+    val _ = runCatching { return Instant.parse(trimmed) }
 
     if (trimmed.length == 10 && trimmed[4] == '-' && trimmed[7] == '-') {
-        runCatching { return Instant.parse(trimmed + "T00:00:00Z") }
+        val _ = runCatching { return Instant.parse(trimmed + "T00:00:00Z") }
     }
 
     var s = trimmed
@@ -32,7 +30,7 @@ private fun parseIsoInstantLenient(isoInstant: String): Instant? {
     ) {
         s += ":00"
     }
-    runCatching { return Instant.parse(s) }
+    val _ = runCatching { return Instant.parse(s) }
 
     val normalized =
         runCatching {
@@ -51,13 +49,11 @@ private fun parseIsoInstantLenient(isoInstant: String): Instant? {
     return runCatching { Instant.parse(normalized) }.getOrNull()
 }
 
-@OptIn(ExperimentalTime::class)
 fun daysSinceIso(isoInstant: String?): Int? {
     val instant = isoInstant?.let { parseIsoInstantLenient(it) } ?: return null
     return (Clock.System.now() - instant).inWholeDays.toInt()
 }
 
-@OptIn(ExperimentalTime::class)
 @Composable
 fun formatReleasedAgo(isoInstant: String?): String? {
     val instant = isoInstant?.let { parseIsoInstantLenient(it) } ?: return null
@@ -74,7 +70,6 @@ fun formatReleasedAgo(isoInstant: String?): String? {
     }
 }
 
-@OptIn(ExperimentalTime::class)
 @Composable
 fun formatRelativeLong(isoInstant: String): String {
     val instant = parseIsoInstantLenient(isoInstant) ?: return isoInstant
@@ -106,26 +101,22 @@ fun formatRelativeLong(isoInstant: String): String {
     }
 }
 
-@OptIn(ExperimentalTime::class)
 fun formatIsoDate(isoTimestamp: String?): String? {
     val instant = isoTimestamp?.let { parseIsoInstantLenient(it) } ?: return null
-    return instant.toLocalDateTime(TimeZone.currentSystemDefault()).date.toString()
+    return instant.toLocalDateTime(TimeZoneContext.System.currentTimeZone()).date.toString()
 }
 
-@OptIn(ExperimentalTime::class)
 fun formatIsoDateOrRaw(iso: String): String = if (iso.length > 10) formatIsoDate(iso) ?: iso.take(10) else iso.take(10)
 
-@OptIn(ExperimentalTime::class)
 fun formatEpochDate(timestamp: Long): String? {
     if (timestamp <= 0L) return null
     return Instant
         .fromEpochMilliseconds(timestamp)
-        .toLocalDateTime(TimeZone.currentSystemDefault())
+        .toLocalDateTime(TimeZoneContext.System.currentTimeZone())
         .date
         .toString()
 }
 
-@OptIn(ExperimentalTime::class)
 @Composable
 fun formatLastChecked(timestamp: Long): String {
     val diffMs = Clock.System.now().toEpochMilliseconds() - timestamp
@@ -138,7 +129,6 @@ fun formatLastChecked(timestamp: Long): String {
     }
 }
 
-@OptIn(ExperimentalTime::class)
 suspend fun formatAddedAt(epochMillis: Long): String {
     val updated = Instant.fromEpochMilliseconds(epochMillis)
     val now = Clock.System.now()
@@ -167,7 +157,7 @@ suspend fun formatAddedAt(epochMillis: Long): String {
         else -> {
             val date =
                 updated
-                    .toLocalDateTime(TimeZone.currentSystemDefault())
+                    .toLocalDateTime(TimeZoneContext.System.currentTimeZone())
                     .date
             getString(Res.string.added_on_date, date.toString())
         }

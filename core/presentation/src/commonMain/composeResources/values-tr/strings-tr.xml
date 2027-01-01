@@ -144,6 +144,7 @@
     <string name="no_description">Açıklama sağlanmadı.</string>
     <string name="no_release_notes">Sürüm notu yok.</string>
     <string name="report_issue">Sorun bildir</string>
+    <string name="download_queued">İndirilmeyi bekliyor</string>
 
     <!-- Headers -->
     <string name="about_this_app">Bu uygulama hakkında</string>
@@ -264,6 +265,11 @@
         <item quantity="one">Yüklenebilir sürümü olmayan %1$d yıldızlı repo dahil</item>
         <item quantity="other">Yüklenebilir sürümü olmayan %1$d yıldızlı repo dahil</item>
     </plurals>
+    <plurals name="starred_not_checked_count">
+        <item quantity="one">%1$d yıldızlı repo henüz kontrol edilmedi</item>
+        <item quantity="other">%1$d yıldızlı repo henüz kontrol edilmedi</item>
+    </plurals>
+    <string name="starred_not_checked">Henüz kontrol edilmedi</string>
     <string name="starred_show_all">Tümünü göster</string>
     <string name="starred_installable_only">Yalnızca yüklenebilir</string>
     <string name="star_repos_hint">Yüklenebilir sürümlü repoları görmek için GitHub'da yıldızlayın</string>
@@ -381,6 +387,8 @@
     <string name="proxy_test_error_auth_required">Proxy kimlik doğrulaması gerekiyor.</string>
     <string name="proxy_test_error_status">Beklenmeyen yanıt: HTTP %1$d</string>
     <string name="proxy_test_error_unknown">Bağlantı testi başarısız</string>
+    <string name="local_network_access_denied">Yerel ağ erişimi reddedildi. Bu hosta ulaşmak için izin verin.</string>
+    <string name="local_network_access_denied_permanently">Yerel ağ erişimi engellenmiş. Sistemin uygulama ayarlarından izin verin.</string>
     <string name="proxy_test_master_result">Arama: %1$s, İndirmeler: %2$s, Çeviri: %3$s</string>
     <string name="proxy_test_probe_ok">%1$d ms</string>
     <string name="proxy_test_probe_failed">başarısız</string>
@@ -401,6 +409,15 @@
     <string name="session_expired_hint">Sınırlı API istekleriyle misafir olarak gezinmeye devam edebilirsiniz.</string>
     <string name="sign_in_again">Tekrar Giriş Yap</string>
     <string name="continue_as_guest">Misafir olarak devam et</string>
+    <string name="database_restored_title">Kütüphaneniz onarıldı</string>
+    <string name="database_restored_message">Komi Store veritabanını açamadığı için uygulamalarınızı, favorilerinizi ve geçmişinizi yeni bir veritabanına taşıdı. Eski dosyanın bir kopyası saklandı.</string>
+    <string name="database_partly_restored_title">Kütüphanenizin bir kısmı geri yüklendi</string>
+    <string name="database_partly_restored_message">Komi Store veritabanını açamadı ve hâlâ okuyabildiği her şeyi yeni bir veritabanına taşıdı. Bazı kayıtlar eksik. Eski dosyanın bir kopyası saklandı.</string>
+    <string name="database_started_empty_title">Kütüphaneniz okunamadı</string>
+    <string name="database_started_empty_message">Eski veritabanından hiçbir şey geri yüklenemedi, bu yüzden Komi Store boş bir kütüphaneyle başladı. Cihazınızdaki uygulamalar etkilenmedi. Eski dosyanın bir kopyası saklandı.</string>
+    <string name="database_unavailable_title">Kütüphaneniz şu anda açılamıyor</string>
+    <string name="database_unavailable_message">Hiçbir şey silinmedi. Boş depolama alanı olduğundan emin olun, ardından Komi Store'u tamamen kapatıp yeniden açın. O zamana kadar kütüphaneniz boş görünür ve değişiklikler kaydedilmez.</string>
+    <string name="database_backup_path">Kopyanın yeri: %1$s</string>
     <string name="logout_revocation_note">Bu işlem yerel oturumunuzu ve önbellek verilerinizi temizleyecektir. Erişimi tamamen iptal etmek için GitHub Settings > Applications sayfasını ziyaret edin.</string>
     <string name="auth_error_code_expired">Cihaz kodunun süresi doldu.</string>
     <string name="auth_hint_try_again">Yeni bir kod almak için lütfen tekrar giriş yapmayı deneyin.</string>
@@ -472,7 +489,7 @@
     <string name="update_check_interval_title">Güncelleme kontrol aralığı</string>
     <string name="update_check_interval_description">Arka planda uygulama güncellemelerinin ne sıklıkla kontrol edileceği</string>
     <string name="update_check_enabled_title">Arka planda güncelleme kontrolü</string>
-    <string name="update_check_enabled_description">Arka planda düzenli aralıklarla güncellemeleri kontrol eder. Pil tasarrufu için kapatın — her zaman uygulamanın ayrıntılar ekranından elle kontrol edebilirsiniz.</string>
+    <string name="update_check_enabled_description">Düzenli aralıklarla ve uygulamayı ya da Kütüphane'yi açtığınızda yeni sürümleri kontrol eder. Kapalıyken Komi Store yalnızca siz yenilediğinizde kontrol eder.</string>
     <string name="battery_optimization_card_title">Arka planda güncellemelere izin ver</string>
     <string name="battery_optimization_card_description">Cihazınız arka plan görevlerini agresif şekilde kapatıyor. Zamanlanmış güncelleme kontrollerinin ve sessiz kurulumların güvenilir çalışması için Komi Store'u pil optimizasyonundan hariç tutun.</string>
     <string name="battery_optimization_card_open">Ayarları aç</string>
@@ -501,7 +518,6 @@
     <string name="invalid_github_url">Geçersiz GitHub URL'si. Biçim: github.com/owner/repo</string>
     <string name="repo_not_found">Repo bulunamadı: %1$s/%2$s</string>
     <string name="rate_limit_try_again">GitHub API istek sınırı aşıldı. Daha sonra tekrar deneyin.</string>
-    <string name="failed_to_link">Bağlama başarısız: %1$s</string>
     <string name="failed_to_load_apps">Yüklü uygulamalar yüklenemedi</string>
     <string name="app_linked_success">%1$s, %2$s/%3$s ile bağlandı</string>
     <string name="export_failed">Dışa aktarma başarısız: %1$s</string>
@@ -521,6 +537,14 @@
     <string name="select_language">Dil seçin</string>
     <string name="update_package_mismatch">Paket uyumsuzluğu: APK %1$s, ancak yüklü uygulama %2$s. Güncelleme engellendi.</string>
     <string name="update_signing_key_mismatch">İmza anahtarı uyumsuzluğu: güncelleme farklı bir geliştirici tarafından imzalanmış. Güncelleme engellendi.</string>
+    <string name="update_downgrade_blocked">Bu sürüm yüklü olandan daha eski. Yine de uygulamanın sayfasından yükleyebilirsiniz.</string>
+    <string name="install_failed_conflict">Kurulum, bu cihazda zaten bulunan bir uygulamayla çakışıyor. Bu genellikle aynı uygulamanın başka bir kaynaktan yüklenmiş halidir.</string>
+    <string name="install_failed_storage">Kurulum için yeterli boş alan yok. Biraz yer açıp tekrar deneyin.</string>
+    <string name="install_failed_incompatible">Bu uygulama bu cihazda veya cihazın Android sürümünde çalışmıyor.</string>
+    <string name="install_failed_blocked">Android veya bu cihazdaki başka bir uygulama kurulumu engelledi.</string>
+    <string name="install_failed_invalid">Android dosyayı kabul etmedi. Dosya bozuk veya yüklü sürümden daha eski olabilir.</string>
+    <string name="install_failed_permission">Android ayarlarından Komi Store'a bilinmeyen uygulamaları yükleme izni verin, ardından tekrar deneyin.</string>
+    <string name="install_failed_unknown">Uygulama yüklenemedi. Tekrar deneyin.</string>
 
     <string name="scrollbar_option_title">Kaydırma çubuğu</string>
     <string name="scrollbar_option_description">Kaydırılabilir listelerde kaydırma çubuğunu göster (masaüstü)</string>
@@ -540,8 +564,8 @@
     <string name="profile_recently_viewed_description">Ziyaret ettiğiniz repolar</string>
     <string name="delete_all">Tümünü sil</string>
     <string name="delete_downloads_confirmation_title">Tüm indirmeler silinsin mi?</string>
-    <string name="delete_downloads_confirmation_message">Bu işlem tüm APK ve kurulum dosyalarını kalıcı olarak silecek (%1$s). İstediğiniz zaman yeniden indirebilirsiniz.</string>
-    <string name="downloads_cleared">Tüm indirilen paketler silindi.</string>
+    <string name="delete_downloads_confirmation_message">Bu işlem indirilen APK ve kurulum dosyalarını kalıcı olarak silecek (%1$s). Hâlâ indirilen veya kurulmayı bekleyen dosyalar kalır. Diğerlerini istediğiniz zaman yeniden indirebilirsiniz.</string>
+    <string name="downloads_cleared">İndirmeler silindi. Hâlâ indirilen veya kurulmayı bekleyen dosyalar silinmedi.</string>
     <string name="unable_to_verify_attestation">Doğrulanamadı</string>
     <string name="details_attestation_verified_explainer">Bu dosyanın SHA-256 değeri, reponun GitHub'da yayımladığı bir yapı onayıyla eşleşiyor; yani dosya reponun kendi yapısından geliyor.</string>
     <string name="details_attestation_unverified_explainer">Komi Store bu dosyayı reponun yapı onaylarıyla karşılaştıramadı. Bu tek başına dosyayı güvensiz yapmaz.</string>
@@ -772,12 +796,7 @@
     <!-- ═══════════════════════════════════════════════════════════════
          E1 — Details unlink dialog
          ═══════════════════════════════════════════════════════════════ -->
-    <string name="details_unlink_external_app_menu">Bu repodan bağlantıyı kes</string>
-    <string name="details_unlink_external_app_dialog_title">Bu uygulamanın bağlantısı kesilsin mi?</string>
-    <string name="details_unlink_external_app_dialog_body">%1$s uygulamasını bu repodan yüklü olarak takip etmeyi bırakacağız. Uygulama cihazınızda kalır — yalnızca bağlantı kaldırılır.</string>
     <string name="details_unlink_external_app_dialog_confirm">Bağlantıyı kes</string>
-    <string name="details_unlink_external_app_success">Bağlantı kesildi. Bir sonraki taramada eşleşme önereceğiz.</string>
-    <string name="details_unlink_external_app_failure">Bağlantı kesilemedi — tekrar deneyin.</string>
     <string name="details_linked_repo_banner_title">%1$s/%2$s ile bağlantılı</string>
     <string name="details_linked_repo_banner_body">Elle bağlandı — sizin tarafınızdan doğrulandı. Yeniden taramak için bağlantıyı kaldırın.</string>
 
@@ -839,7 +858,6 @@
     <string name="done">Bitti</string>
 
     <string name="mirror_picker_title">İndirme Aynası</string>
-    <string name="mirror_picker_description">Sürüm dosyalarını indirmek için kullanılır. GitHub API çağrıları her zaman doğrudan gider. Çoğu kullanıcı bunu Doğrudan GitHub olarak bırakmalıdır.</string>
     <string name="mirror_section_official">Resmi</string>
     <string name="mirror_section_community">Topluluk</string>
     <string name="mirror_pick_fastest">En hızlıyı seç</string>
@@ -847,7 +865,6 @@
     <string name="mirror_measuring">Bu cihazdan ölçülüyor…</string>
     <string name="mirror_measure_latency">Gecikmeyi ölç</string>
     <string name="mirror_latency_local">Sizden %1$d ms</string>
-    <string name="mirror_fastest_badge">%1$s · en hızlı</string>
     <string name="mirror_fastest_chosen">%1$s aynasına geçildi (%2$d ms).</string>
     <string name="mirror_no_mirror_responded">Hiçbir ayna yanıt vermedi. Bağlantınızı kontrol edip tekrar deneyin.</string>
     <string name="mirror_status_ok">%1$dms</string>
@@ -858,7 +875,6 @@
     <string name="mirror_custom_dialog_title">Özel ayna</string>
     <string name="mirror_custom_dialog_hint">https://aynaniz.ornek/{url}</string>
     <string name="mirror_custom_validation_https">Şablon https:// ile başlamalıdır</string>
-    <string name="mirror_custom_validation_template">Şablon {url} ifadesini tam olarak bir kez içermelidir</string>
     <string name="mirror_custom_save">Kaydet</string>
     <string name="mirror_test_button">Seçileni test et</string>
     <string name="mirror_test_success">%1$d ms içinde ulaşıldı</string>
@@ -935,6 +951,10 @@
     <string name="apps_section_state_expanded">Genişletilmiş</string>
     <string name="apps_section_up_to_date">Güncel</string>
     <string name="confirm_discard_pending_message">%1$s için park edilmiş yükleyiciyi silip uygulama listenizden satırı kaldırmak istiyor musunuz? İndirilen APK silinecek.</string>
+    <string name="confirm_discard_staged_update_title">İndirilen güncelleme silinsin mi?</string>
+    <string name="confirm_discard_staged_update_message">%1$s için indirilen güncelleme silinsin mi? İndirilen APK silinecek, uygulama kütüphanenizde kalacak.</string>
+    <string name="remove_from_library_message">Komi Store, %1$s uygulamasını takip etmeyi bırakır ve bir daha kendiliğinden önermez. Uygulama cihazınızda kalır, istediğiniz zaman elle veya taramayla yeniden bağlayabilirsiniz. Kurulmayı bekleyen güncelleme dahil, uygulamanın indirmeleri silinir.</string>
+    <string name="remove_from_library_done">%1$s kütüphanenizden kaldırıldı</string>
     <string name="confirm_discard_pending_title">Bekleyen kurulum silinsin mi?</string>
     <string name="dhizuku_grant_permission">İzin ver</string>
     <string name="dhizuku_install_hint">Sessiz kurulumları etkinleştirmek için Dhizuku'yu yükleyin ve Device Owner olarak etkinleştirin</string>
@@ -957,10 +977,12 @@
     <string name="dhizuku_status_permission_needed">İzin gerekli</string>
     <string name="dhizuku_status_ready">Hazır</string>
     <string name="discard_pending_install">Sil</string>
+    <string name="discard_staged_update">İndirilen güncellemeyi sil</string>
     <string name="delete_task">Görevi sil</string>
     <string name="error_state_go_back">Geri dön</string>
     <string name="error_state_subtitle_generic">Bu repo yüklenemedi. Aşağıdaki Tekrar dene düğmesini kullanın.</string>
     <string name="error_state_subtitle_not_found">Repo özel, yeniden adlandırılmış veya silinmiş olabilir.</string>
+    <string name="error_action_not_allowed">Hesabınızın burada bunu yapma izni yok.</string>
     <string name="error_state_subtitle_offline">Bağlantınızı kontrol edin ve tekrar deneyin.</string>
     <string name="error_state_subtitle_rate_limit">GitHub veya arka uç kotaya ulaştı. Birazdan tekrar deneyin.</string>
     <string name="error_state_title_generic">Bir şeyler ters gitti</string>
@@ -1021,13 +1043,17 @@
     <string name="starred_picker_cd_already_tracked">zaten takipte</string>
     <string name="starred_picker_cd_latest">son sürüm %1$s</string>
     <string name="import_stars_title">Kullanıcı adıyla yıldızlı repoları içe aktar</string>
-    <string name="import_stars_subtitle">Herhangi bir GitHub kullanıcı adı girin, herkese açık yıldızlı repolarına göz atın ve favorilerinize ekleyin. Giriş yapmanıza gerek yok.</string>
+    <string name="import_stars_subtitle">GitHub ile giriş yapın ve yıldızlı repolarını görmek istediğiniz kişinin kullanıcı adını girin. Yüklenebilir uygulaması olanlar işaretlenir.</string>
     <string name="import_stars_hint">GitHub kullanıcı adı</string>
     <string name="import_stars_user_not_found">Bu ada sahip bir GitHub kullanıcısı yok.</string>
     <string name="import_stars_button">Yıldızlı repoları göster</string>
     <string name="import_stars_header_count">@%1$s · %2$d yıldızlı repo</string>
     <string name="import_stars_search_hint">Sahip / repo / açıklama ara</string>
     <string name="import_stars_add_all">%1$d tanesini favorilere ekle</string>
+    <string name="import_stars_add_all_apps">Uygulaması olanların tümünü favorilere ekle</string>
+    <string name="import_stars_add_all_progress">Favorilere eklenen: %1$d. Kontrol edilen yıldızlı repo: %2$d / %3$d.</string>
+    <string name="import_stars_has_app">Yüklenebilir uygulama var</string>
+    <string name="import_stars_no_app">Yüklenebilir uygulama yok</string>
     <string name="import_stars_empty">@%1$s'in yıldızlı reposu yok.</string>
     <string name="import_stars_no_match">Eşleşen yok.</string>
     <string name="import_stars_add">Favorilere ekle</string>
@@ -1106,6 +1132,11 @@
     <string name="apps_section_pending_installs">Kurulmaya hazır</string>
     <string name="apps_section_in_progress">Devam ediyor</string>
     <string name="download_failed">İndirme başarısız</string>
+    <string name="download_file_gone">Bu dosya değiştirilmiş veya kaldırılmış. Yenileyip tekrar deneyin.</string>
+    <string name="download_file_gone_sign_in">Bu dosya değiştirilmiş veya kaldırılmış. Yenisini bulmak için GitHub ile giriş yapın.</string>
+    <string name="download_mirror_failed">Ayna dosyayı göndermedi. Bağlantınızı kontrol edin veya İnce Ayarlar bölümünden başka bir ayna seçin.</string>
+    <string name="download_file_damaged">Bu dosya bozuk veya geliştiricinin yayımladığı dosya değil. Yenileyip tekrar deneyin.</string>
+    <string name="download_file_replaced">Geliştirici bu dosyayı değiştirdi. Yeni dosya indiriliyor.</string>
     <string name="apps_updates_banner_hide">Listeyi gizle</string>
     <string name="apps_updates_banner_show">Listeyi gör</string>
     <string name="apps_updates_banner_subtitle">Tümünü tek seferde inceleyin veya güncelleyin.</string>
@@ -1319,7 +1350,6 @@
     <string name="tweaks_sources_intro_body">Uygulama varsayılan olarak GitHub'da arama yapar. Bölgesel bir aynaya yönlendirin veya özel Forgejo / Gitea hostları ekleyin.</string>
     <string name="tweaks_sources_intro_title">Uygulama repoları nerede arar</string>
     <string name="tweaks_sources_mirror_default">Varsayılan (github.com)</string>
-    <string name="tweaks_storage_downloaded_apks_body">Güncellemelerin hızlı devam etmesi için yükleyicileri saklarız.</string>
     <string name="tweaks_storage_downloaded_apks_clear">Temizle</string>
     <string name="tweaks_storage_download_dir_title">Kaydedilen arşivlerin klasörü</string>
     <string name="tweaks_storage_download_dir_default">İndirilenler klasörü</string>
@@ -1329,6 +1359,7 @@
     <string name="tweaks_storage_download_dir_unavailable">%1$s konumuna kaydedilemiyor. Arşivler İndirilenler klasörüne gider.</string>
     <string name="tweaks_storage_downloaded_apks_title">İndirilen APK'lar</string>
     <string name="tweaks_storage_empty_size">0 B</string>
+    <string name="tweaks_archive_export_partial">%2$d indirmenin %1$d tanesi kopyalandı. Diğerleri kopyalanamadı.</string>
     <string name="tweaks_storage_using_label">Kullanılıyor: %1$s</string>
     <string name="tweaks_stub_coming_soon_body">Bu ekran sürmekte olan yeniden tasarımın bir parçası. Ayarlar hâlâ çalışıyor — sadece eski düzenden buraya taşınıyor.</string>
     <string name="tweaks_stub_coming_soon_title">Yakında bir sonraki sürümde</string>
@@ -1399,6 +1430,7 @@
     <string name="tweaks_licenses_load_failed">Lisanslar yüklenemedi.</string>
     <string name="tweaks_app_info_website">Web sitesi</string>
     <string name="tweaks_clear_downloads_failed">İndirmeler temizlenemedi</string>
+    <string name="tweaks_clear_downloads_some_left">Bazı dosyalar kullanımda olduğu için silinemedi. Diğerleri silindi.</string>
     <string name="tweaks_custom_forge_invalid_hostname">Geçerli bir host adı girin (ör. forgejo.example.com).</string>
     <string name="tweaks_custom_forge_save_failed">Host kaydedilemedi. Tekrar deneyin.</string>
     <string name="tweaks_custom_forge_remove_failed">Host kaldırılamadı. Tekrar deneyin.</string>
@@ -1536,10 +1568,23 @@
 
     <!-- Tweaks: developer diagnostics -->
     <string name="tweaks_diagnostics_section_title">Geliştirici ve tanılama</string>
-    <string name="tweaks_diagnostics_share_title">Tanılama günlüklerini paylaş</string>
-    <string name="tweaks_diagnostics_share_body">Oturum günlüğünü, son çökme raporunu ve cihaz bilgilerini tek bir metin dosyasında birleştirir.</string>
+    <string name="tweaks_diagnostics_display_title">Gösterilecek düzeyler</string>
+    <string name="tweaks_diagnostics_display_hint">Gizlenen düzeyler de kaydedilmeye devam eder.</string>
+    <string name="tweaks_diagnostics_capacity_title">Günlük dosyası boyut sınırı (MiB)</string>
+    <string name="tweaks_diagnostics_capacity_error">En az 4 MiB olan bir tam sayı girin.</string>
+    <string name="tweaks_diagnostics_storage_title">Günlük dosyası (log.txt)</string>
+    <string name="tweaks_diagnostics_records_title">Son kayıtlar</string>
+    <string name="tweaks_diagnostics_load_more">Daha fazla göster</string>
+    <string name="tweaks_diagnostics_empty_hidden">Hiçbir düzey seçilmedi.</string>
+    <string name="tweaks_diagnostics_empty_filtered">Eşleşen kayıt yok.</string>
+    <string name="tweaks_diagnostics_clear_action">Temizle</string>
+    <string name="tweaks_diagnostics_clear_confirm">Tanılama günlüğü temizlensin mi? Bu işlem geri alınamaz.</string>
+    <string name="tweaks_diagnostics_clear_confirm_action">Tümünü temizle</string>
+    <string name="tweaks_diagnostics_cancel">İptal</string>
+    <string name="tweaks_diagnostics_export_current">Görünenleri dışa aktar</string>
+    <string name="tweaks_diagnostics_export_all">Tümünü dışa aktar</string>
     <string name="tweaks_diagnostics_share_action">Paylaş</string>
-    <string name="tweaks_diagnostics_warning">Günlükler bu cihazda kalır ve uygulama verileri içerebilir. Hiçbir şey otomatik olarak yüklenmez.</string>
+    <string name="tweaks_diagnostics_warning">Bu dosya repo adlarını, aramalarınızı ve diğer uygulama verilerini içerebilir. Siz paylaşana kadar hiçbir şey bu cihazdan çıkmaz.</string>
     <string name="tweaks_diagnostics_share_error">Tanılama günlükleri hazırlanamadı</string>
 
     <!-- Reviews -->
@@ -1659,4 +1704,54 @@
     <string name="reviews_moderation_dismissed_done">Raporlar yok sayıldı</string>
     <string name="reviews_moderation_deleted_done">Yorum silindi</string>
     <string name="reviews_moderation_banned_done">Yazar yorumlardan engellendi</string>
+    <string name="gateway_auth_required_title">Devam etmek için GitHub ile giriş yapın</string>
+    <string name="gateway_auth_required_message">Anonim hız sınırlarından kaçınmak için doğrudan GitHub isteklerinde oturum açmış bir hesap gerekir.</string>
+    <string name="gateway_auth_required_action">Giriş yap</string>
+    <string name="gateway_cooldown_active_title">Geçici bekleme süresi</string>
+    <string name="gateway_cooldown_active_message">Hız sınırları nedeniyle istekler kısa süreliğine duraklatıldı. %1$d sn sonra tekrar deneyin.</string>
+    <string name="gateway_cooldown_active_message_host">Hız sınırı nedeniyle %1$s adresine giden istekler duraklatıldı. %2$d sn sonra tekrar deneyin.</string>
+    <string name="gateway_cooldown_active_message_short">Hız sınırları nedeniyle istekler kısa süreliğine duraklatıldı. Lütfen biraz sonra tekrar deneyin.</string>
+    <string name="gateway_notice_retry">Tekrar dene</string>
+    <!-- Details content deferred until asked -->
+    <string name="tweaks_detail_auto_load_sections_title">README ve sürüm notları</string>
+    <string name="tweaks_detail_auto_load_sections_description">Ayrıntı sayfası açıldığında otomatik yüklenir. Kapalıyken yalnızca İçeriği yükle düğmesine basınca getirilip ayrıştırılır.</string>
+    <string name="details_sections_deferred_title">README ve sürüm notları</string>
+    <string name="details_sections_deferred_body">Henüz yüklenmedi. İçeriği yükle, bu repo için bunları getirip gösterir.</string>
+    <string name="details_sections_deferred_load">İçeriği yükle</string>
+    <string name="tweaks_connection_max_threads_title">Maksimum eşzamanlı istek iş parçacığı</string>
+    <string name="tweaks_connection_max_threads_description">Tüm kaynaklarda izin verilen toplam paralel ağ isteği sayısı (2-32). Site başına güvenlik sınırları geçerli kalır.</string>
+
+    <string name="mirror_mode_direct_only">Yalnızca doğrudan</string>
+    <string name="mirror_mode_auto_pool">Otomatik havuz</string>
+    <string name="mirror_mode_pinned_single">Sabit</string>
+    <string name="mirror_mode_direct_only_desc">Doğrudan GitHub'a bağlanır. Üçüncü taraf aynalara hiç istek gönderilmez.</string>
+    <string name="mirror_mode_auto_pool_desc">İzin verilen yolları aşağıdan seçin. Çalışan yol korunur ve yalnızca hata olduğunda değiştirilir. İşaretlenmeyen yollara hiç bağlanılmaz.</string>
+    <string name="mirror_mode_pinned_single_desc">İndirmelerde önce seçtiğiniz ayna denenir. Başarısız olursa doğrudan GitHub'a bağlanılır.</string>
+    <string name="mirror_pool_min_release_hint">En az bir sürüm indirme yolu etkin kalmalıdır.</string>
+    <string name="mirror_raw_only_badge">Yalnızca dosyalar (sürüm indirme yok)</string>
+    <string name="mirror_raw_only_pinned_hint">Yalnızca dosyalar - Otomatik havuzda bir sürüm yoluyla birlikte kullanın</string>
+    <string name="mirror_custom_configured">Ayarlandı: %1$s</string>
+    <string name="mirror_custom_not_configured">Özel ayna URL şablonu yapılandırın</string>
+    <string name="mirror_custom_validation_invalid">https:// ile tek {url} veya {owner}/{repo}/{ref}/{path} kullanın</string>
+    <string name="mirror_custom_clear">Temizle</string>
+    <string name="mirror_open_connectivity_settings">Proxy ve bağlantı ayarları</string>
+    <string name="mirror_measure_active">Tüm aynaları test et</string>
+    <string name="mirror_measure_active_sub">Hangi mod açık olursa olsun GitHub'ın ve tüm aynaların yanıt süresini ölçer</string>
+
+    <string name="gateway_escape_connection_settings">Yollar ve bağlantı</string>
+    <string name="apps_local_ahead_neutral">En son sürümden daha yeni</string>
+    <string name="apps_detect_rebuilds_in_release">Yeniden derlenen sürümleri algıla</string>
+    <string name="apps_rebuilt_same_version">Yeniden derlendi, aynı sürüm</string>
+    <string name="apps_recheck_pending">Yeniden denetim bekleniyor</string>
+    <string name="mirror_pinned_choose_hint">Kullanmak istediğiniz aynayı aşağıdan seçin. Siz seçene kadar hiçbir şey değişmez.</string>
+    <string name="mirror_pinned_only_this_mirror">Yalnızca bu ayna</string>
+    <string name="mirror_pinned_only_this_mirror_desc">Bu ayna başarısız olduğunda doğrudan GitHub'a geri dönme.</string>
+    <string name="tweaks_auto_update_default_title">Arka plan güncellemeleri (varsayılan yükleyici)</string>
+    <string name="tweaks_auto_update_default_desc">Komi'nin yönettiği uygulamaların uygun güncellemelerini arka planda yükler. Varsayılan olarak kapalı.</string>
+    <string name="tweaks_auto_update_allow_metered_title">Ölçülü ağlara izin ver</string>
+    <string name="tweaks_auto_update_allow_metered_desc">Mobil veride arka plan güncellemelerine izin verir. Kapalıyken yalnızca Wi-Fi kullanır.</string>
+    <string name="markdown_oversized_image_title">Büyük görsel (&gt; 5 MB)</string>
+    <string name="markdown_oversized_image_title_with_size">Büyük görsel (%1$s)</string>
+    <string name="markdown_oversized_image_action">Yüklemek için dokunun</string>
+    <string name="markdown_oversized_image_open_link">Bağlantıyı aç</string>
 </resources>

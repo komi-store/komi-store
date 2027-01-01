@@ -62,7 +62,7 @@ fun RecentlyViewedRoot(
                     val repo = action.repo
                     val forgeOwnerUrl = RepoIdCodec.forgeOwnerUrlOf(repo.repoId, repo.repoUrl)
                     if (forgeOwnerUrl != null) {
-                        runCatching { uriHandler.openUri(forgeOwnerUrl) }
+                        val _ = runCatching { uriHandler.openUri(forgeOwnerUrl) }
                     } else {
                         onNavigateToDeveloperProfile(repo.repoOwner)
                     }

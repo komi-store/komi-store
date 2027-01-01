@@ -1,25 +1,30 @@
 package zed.rainxch.core.domain.utils
 
+import zed.rainxch.core.domain.model.installation.ArtifactDigest
+import zed.rainxch.core.domain.update.VersionCoordinate
 import kotlin.time.Instant
 
 object VersionMath {
     fun normalizeVersion(version: String?): String {
         if (version.isNullOrBlank()) return ""
         val cleaned = stripFullPrefix(version)
-        val withoutBuildMetadata = cleaned.substringBefore('+')
+        val bodyPart = cleaned.substringBefore('+').trim()
+        val plusMeta = cleaned.substringAfter('+', "").trim()
+        val metaCommitHash = VersionCoordinate.extractCommitHashFromPlusMetadata(plusMeta)
 
-        val calverNormalized = normalizeCalverHyphen(withoutBuildMetadata)
-
+        val calverNormalized = normalizeCalverHyphen(bodyPart)
         val separated = insertHyphenBeforeKnownMarker(calverNormalized)
-
         val deflavoured = stripBuildVariantSuffix(separated)
-        if (parseSemanticVersion(deflavoured) != null) {
-            return deflavoured
+        val hasCommitHash =
+            metaCommitHash != null || VersionCoordinate.classify(cleaned).commitHash != null
+        return when {
+            metaCommitHash != null -> "$deflavoured+$metaCommitHash"
+            parseSemanticVersion(deflavoured) != null -> deflavoured
+            hasCommitHash -> deflavoured
+            isMarkerWithOpaqueSuffix(deflavoured) -> deflavoured
+            hasHexTailAfterNumericPrefix(deflavoured) -> deflavoured
+            else -> DOTTED_DIGIT_PATTERN.find(deflavoured)?.value ?: deflavoured
         }
-        if (isMarkerWithOpaqueSuffix(deflavoured)) return deflavoured
-        if (hasHexTailAfterNumericPrefix(deflavoured)) return deflavoured
-        val match = DOTTED_DIGIT_PATTERN.find(deflavoured)
-        return match?.value ?: deflavoured
     }
 
     private fun stripFullPrefix(version: String): String {
@@ -47,57 +52,9 @@ object VersionMath {
     private fun stripBuildVariantSuffix(version: String): String {
         val parsed = parseSemanticVersion(version) ?: return version
         val pre = parsed.preRelease ?: return version
-        if (!isBuildVariantMarker(pre)) return version
+        if (!VersionCoordinate.isBuildVariantTail(pre)) return version
         return parsed.numbers.joinToString(".")
     }
-
-    private fun isBuildVariantMarker(preRelease: String): Boolean {
-        if (preRelease.isEmpty()) return false
-
-        if (preRelease.contains('.') || preRelease.contains('-')) return false
-        val token = preRelease.lowercase()
-
-        if (KNOWN_PRE_RELEASE_PREFIXES.any { token.startsWith(it) }) {
-            return false
-        }
-        if (M_DIGIT_TAIL_PATTERN.containsMatchIn(token)) return false
-        return BUILD_VARIANT_LITERALS.contains(token)
-    }
-
-    private val BUILD_VARIANT_LITERALS =
-        setOf(
-            "f",
-            "m",
-            "l",
-            "r",
-            "d",
-            "x",
-            "full",
-            "mini",
-            "minified",
-            "lite",
-            "release",
-            "debug",
-            "extended",
-            "stable",
-            "final",
-            "prod",
-            "production",
-            "gms",
-            "fdroid",
-            "github",
-            "store",
-            "armv7",
-            "armv8",
-            "arm64",
-            "armeabi",
-            "x86",
-            "x64",
-            "x86_64",
-            "universal",
-            "android",
-            "ios",
-        )
 
     private fun insertHyphenBeforeKnownMarker(s: String): String {
         val match = ADJACENT_ALPHA_PATTERN.find(s) ?: return s
@@ -105,8 +62,10 @@ object VersionMath {
         val tail = s.substring(letterStart).lowercase()
 
         val isKnownMarker =
-            KNOWN_PRE_RELEASE_PREFIXES.any { tail.startsWith(it) } ||
-                M_DIGIT_TAIL_PATTERN.containsMatchIn(tail)
+            KNOWN_PRE_RELEASE_PREFIXES.any { prefix ->
+                tail.startsWith(prefix) &&
+                    tail.getOrNull(prefix.length)?.isLetter() != true
+            } || M_DIGIT_TAIL_PATTERN.containsMatchIn(tail)
         if (!isKnownMarker) return s
         return s.substring(0, letterStart) + "-" + s.substring(letterStart)
     }
@@ -115,37 +74,63 @@ object VersionMath {
         candidate: String?,
         current: String?,
     ): Boolean {
-        val normCandidate = normalizeVersion(candidate)
-        val normCurrent = normalizeVersion(current)
-        if (normCandidate.isEmpty() || normCurrent.isEmpty()) return false
-        if (normCandidate == normCurrent) return false
-        return compareNormalized(normCandidate, normCurrent) > 0
+        val cmp = compareForOrdering(candidate, current)
+        return cmp != null && cmp > 0
     }
 
-    // Whether two versions can be compared meaningfully by number. False when one is
-    // unparseable, or when exactly one carries a commit-hash-style suffix (e.g. tag
-    // "2.0.9.1" vs APK versionName "2.0.9-1c19925b5") — the hash normalizes to a
-    // pre-release and makes the real build look older. Callers should then track by
-    // release tag instead of nagging on a bogus numeric diff (GH#729).
+    fun isProvenVersionDowngrade(
+        installedVersion: String?,
+        targetVersion: String?,
+        installedPublishedAt: String? = null,
+        targetPublishedAt: String? = null,
+    ): Boolean {
+        val comparable =
+            !installedVersion.isNullOrBlank() &&
+                !targetVersion.isNullOrBlank() &&
+                !isExactSameVersion(installedVersion, targetVersion) &&
+                !isSameVersion(installedVersion, targetVersion)
+        if (!comparable) return false
+        val instCoord = VersionCoordinate.classify(installedVersion)
+        val targetCoord = VersionCoordinate.classify(targetVersion)
+        val coreCmp = VersionCoordinate.compareCore(targetCoord, instCoord)
+        val timelineDowngrade = isPublishedAtAfter(installedPublishedAt, targetPublishedAt)
+        return when {
+            coreCmp == null -> {
+                timelineDowngrade
+            }
+
+            coreCmp < 0 -> {
+                true
+            }
+
+            coreCmp > 0 -> {
+                false
+            }
+
+            else -> {
+                val instIsPre = VersionCoordinate.isPreRelease(instCoord)
+                val targetIsPre = VersionCoordinate.isPreRelease(targetCoord)
+                val sameSystemCmp = VersionCoordinate.compareSameSystem(targetCoord, instCoord)
+                when {
+                    !instIsPre && targetIsPre -> timelineDowngrade
+                    sameSystemCmp == null -> timelineDowngrade
+                    else -> sameSystemCmp < 0
+                }
+            }
+        }
+    }
+
+    // Whether two versions share one well-defined numeric coordinate system and can be
+    // compared without cross-system confusion (e.g. nightly-20261201 vs 1.5.0, or a
+    // commit-hash suffix vs a release tag).
     fun versionsReconcilable(
         installed: String?,
         latest: String?,
-    ): Boolean {
-        val normalizedInstalled = normalizeVersion(installed)
-        val normalizedLatest = normalizeVersion(latest)
-        if (hasHexTailAfterNumericPrefix(normalizedInstalled) ||
-            hasHexTailAfterNumericPrefix(normalizedLatest)
-        ) {
-            return false
-        }
-        val a = parseSemanticVersion(normalizedInstalled) ?: return false
-        val b = parseSemanticVersion(normalizedLatest) ?: return false
-        val aHash = a.preRelease?.let { isCommitHashPreRelease(it) } == true
-        val bHash = b.preRelease?.let { isCommitHashPreRelease(it) } == true
-        return aHash == bHash
-    }
-
-    private fun isCommitHashPreRelease(preRelease: String): Boolean = COMMIT_HASH_PATTERN.matches(preRelease)
+    ): Boolean =
+        VersionCoordinate.compareSameSystem(
+            VersionCoordinate.classify(installed),
+            VersionCoordinate.classify(latest),
+        ) != null
 
     private fun isMarkerWithOpaqueSuffix(version: String): Boolean {
         val lower = version.lowercase()
@@ -160,11 +145,8 @@ object VersionMath {
 
     fun isOpaqueMarker(version: String?): Boolean = isMarkerWithOpaqueSuffix(normalizeVersion(version))
 
-    fun isTimestampTrackedTag(version: String?): Boolean {
-        if (version.isNullOrBlank()) return false
-        if (isOpaqueMarker(version)) return true
-        return hasHexTailAfterNumericPrefix(normalizeVersion(version))
-    }
+    fun isTimestampTrackedTag(version: String?): Boolean =
+        !version.isNullOrBlank() && VersionCoordinate.classify(version) is VersionCoordinate.OpaqueOrRolling
 
     internal fun parsePublishedAtToInstant(raw: String?): Instant? {
         val trimmed = raw?.trim().orEmpty()
@@ -185,13 +167,27 @@ object VersionMath {
         return trimmed.takeIf { it.isNotEmpty() && parsePublishedAtToInstant(it) != null }
     }
 
-    internal fun isPublishedAtAfter(
+    fun resolveEffectivePublishedAt(
+        tagName: String?,
+        releasePublishedAt: String?,
+        assetUpdatedAt: String?,
+        assetCreatedAt: String?,
+    ): String? =
+        if (VersionCoordinate.classify(tagName).isMutableRollingSlot) {
+            publishedAtOrNull(assetUpdatedAt)
+                ?: publishedAtOrNull(assetCreatedAt)
+                ?: releasePublishedAt
+        } else {
+            releasePublishedAt
+        }
+
+    fun isPublishedAtAfter(
         candidate: String?,
         baseline: String?,
     ): Boolean {
-        val candidateInstant = parsePublishedAtToInstant(candidate) ?: return false
-        val baselineInstant = parsePublishedAtToInstant(baseline) ?: return false
-        return candidateInstant > baselineInstant
+        val candidateInstant = parsePublishedAtToInstant(candidate)
+        val baselineInstant = parsePublishedAtToInstant(baseline)
+        return candidateInstant != null && baselineInstant != null && candidateInstant > baselineInstant
     }
 
     fun assetBuildChanged(
@@ -204,7 +200,11 @@ object VersionMath {
         storedDigest: String?,
         storedSize: Long?,
     ): Boolean {
-        if (matchedDigest != null && storedDigest != null) return matchedDigest != storedDigest
+        val matchedNormalized = ArtifactDigest.normalize(matchedDigest)
+        val storedNormalized = ArtifactDigest.normalize(storedDigest)
+        if (matchedNormalized != null && storedNormalized != null) {
+            return matchedNormalized != storedNormalized
+        }
         return releaseObjectChanged(
             matchedReleaseId = matchedReleaseId,
             matchedAssetId = matchedAssetId,
@@ -240,59 +240,112 @@ object VersionMath {
         storedDigest: String?,
         storedSize: Long?,
     ): Boolean {
-        if (matchedDigest != null && storedDigest != null) return matchedDigest != storedDigest
+        val matchedNormalized = ArtifactDigest.normalize(matchedDigest)
+        val storedNormalized = ArtifactDigest.normalize(storedDigest)
+        if (matchedNormalized != null && storedNormalized != null) {
+            return matchedNormalized != storedNormalized
+        }
         if (matchedSize != null && storedSize != null) return matchedSize != storedSize
         return false
-    }
-
-    fun shouldReportTimestampUpdate(
-        matchedTag: String?,
-        matchedPublishedAt: String?,
-        previousLatestPublishedAt: String?,
-        previousWasUpdateAvailable: Boolean,
-        previousLatestTag: String?,
-        matchedAssetDigest: String? = null,
-        matchedAssetSize: Long? = null,
-        previousAssetDigest: String? = null,
-        previousAssetSize: Long? = null,
-        matchedReleaseId: Long? = null,
-        matchedAssetId: Long? = null,
-        previousReleaseId: Long? = null,
-        previousAssetId: Long? = null,
-        installedTag: String? = null,
-    ): Boolean {
-        if (previousLatestPublishedAt.isNullOrBlank() && matchedPublishedAt != null) {
-            return !isExactSameVersion(matchedTag, installedTag)
-        }
-        val newerByTimestamp = isPublishedAtAfter(matchedPublishedAt, previousLatestPublishedAt)
-        val newerByBuild =
-            assetBuildChanged(
-                matchedReleaseId = matchedReleaseId,
-                matchedAssetId = matchedAssetId,
-                matchedDigest = matchedAssetDigest,
-                matchedSize = matchedAssetSize,
-                storedReleaseId = previousReleaseId,
-                storedAssetId = previousAssetId,
-                storedDigest = previousAssetDigest,
-                storedSize = previousAssetSize,
-            )
-        return newerByTimestamp || newerByBuild ||
-            (previousWasUpdateAvailable && isExactSameVersion(matchedTag, previousLatestTag))
     }
 
     fun compareVersions(
         a: String?,
         b: String?,
-    ): Int {
-        val normA = normalizeVersion(a)
-        val normB = normalizeVersion(b)
-        return compareNormalized(normA, normB)
-    }
+    ): Int = compareForOrdering(a, b) ?: 0
 
     fun isSameVersion(
         a: String?,
         b: String?,
-    ): Boolean = compareVersions(a, b) == 0
+    ): Boolean {
+        val coordA = VersionCoordinate.classify(a)
+        val coordB = VersionCoordinate.classify(b)
+        val sameSystemCmp = compareCoordinateWithNightlyOrdering(coordA, coordB)
+        return when {
+            sameSystemCmp != null -> {
+                sameSystemCmp == 0
+            }
+
+            coordA is VersionCoordinate.OpaqueOrRolling &&
+                coordB is VersionCoordinate.OpaqueOrRolling &&
+                !coordA.isMutableRollingSlot &&
+                !coordB.isMutableRollingSlot -> {
+                isExactSameVersion(a, b) &&
+                    VersionCoordinate.commitHashesMatch(coordA.commitHash, coordB.commitHash)
+            }
+
+            else -> {
+                false
+            }
+        }
+    }
+
+    // 2.7.1 and nightly-2.7.1 count as the same version, but for someone on the nightly the stable release is a
+    // new version, not a rebuild of the installed one.
+    fun isRebuildCandidate(
+        releaseTag: String?,
+        installedTag: String?,
+    ): Boolean {
+        val leavesNightlyTag =
+            VersionCoordinate.classify(installedTag) is VersionCoordinate.OpaqueOrRolling &&
+                VersionCoordinate.classify(releaseTag) !is VersionCoordinate.OpaqueOrRolling
+        return isExactSameVersion(releaseTag, installedTag) ||
+            (!leavesNightlyTag && isSameVersion(releaseTag, installedTag))
+    }
+
+    // Ordering helper supporting #1417 nightly-prefixed semver tags against plain semver builds
+    // without changing versionsReconcilable or UpdateArbiter's publish-time update checks.
+    private fun compareForOrdering(
+        a: String?,
+        b: String?,
+    ): Int? {
+        val coordA = VersionCoordinate.classify(a)
+        val coordB = VersionCoordinate.classify(b)
+        val coordCmp = compareCoordinateWithNightlyOrdering(coordA, coordB)
+        val opaqueNightlyVsSemver =
+            coordCmp == null &&
+                coordA is VersionCoordinate.OpaqueOrRolling &&
+                coordA.orderedSubCoordinate == null &&
+                coordA.raw.startsWith("nightly-", ignoreCase = true) &&
+                coordB is VersionCoordinate.SemVerTuple
+        return when {
+            coordCmp != null -> coordCmp
+            opaqueNightlyVsSemver -> normalizeVersion(a).compareTo(normalizeVersion(b))
+            else -> null
+        }
+    }
+
+    private fun compareCoordinateWithNightlyOrdering(
+        a: VersionCoordinate,
+        b: VersionCoordinate,
+    ): Int? {
+        val direct = VersionCoordinate.compareSameSystem(a, b)
+        if (direct != null) return direct
+        val aSemver = unwrapNightlySemver(a)
+        val bSemver = unwrapNightlySemver(b)
+        val oneSidePrefixed = (a is VersionCoordinate.OpaqueOrRolling) != (b is VersionCoordinate.OpaqueOrRolling)
+        return if (oneSidePrefixed && aSemver != null && bSemver != null) {
+            VersionCoordinate.compareSameSystem(aSemver, bSemver)
+        } else {
+            null
+        }
+    }
+
+    private fun unwrapNightlySemver(coord: VersionCoordinate): VersionCoordinate.SemVerTuple? =
+        when (coord) {
+            is VersionCoordinate.SemVerTuple -> {
+                coord
+            }
+
+            is VersionCoordinate.OpaqueOrRolling -> {
+                coord.orderedSubCoordinate as? VersionCoordinate.SemVerTuple
+                    ?: null.takeIf { coord.orderedPrefix != "nightly" }
+            }
+
+            else -> {
+                null
+            }
+        }?.takeIf { coord is VersionCoordinate.SemVerTuple || (coord as? VersionCoordinate.OpaqueOrRolling)?.orderedPrefix == "nightly" }
 
     fun isExactSameVersion(
         a: String?,
@@ -300,83 +353,13 @@ object VersionMath {
     ): Boolean {
         val cleanedA = stripCommonPrefixes(a) ?: return false
         val cleanedB = stripCommonPrefixes(b) ?: return false
-        return cleanedA == cleanedB
+        return cleanedA.equals(cleanedB, ignoreCase = true)
     }
 
     private fun stripCommonPrefixes(version: String?): String? {
         if (version.isNullOrBlank()) return null
         val cleaned = stripFullPrefix(version)
         return cleaned.takeIf { it.isNotEmpty() }
-    }
-
-    private fun compareNormalized(
-        a: String,
-        b: String,
-    ): Int {
-        if (a == b) return 0
-        val parsedA = parseSemanticVersion(withoutNightly(a, other = b))
-        val parsedB = parseSemanticVersion(withoutNightly(b, other = a))
-        if (parsedA != null && parsedB != null) {
-            return compareSemver(parsedA, parsedB)
-        }
-
-        return a.compareTo(b)
-    }
-
-    // Only for ordering: update checks for nightly tags go by publish time. Against 0.1.3 or its
-    // betas the word stays, because nightly-0.1.3-1001-g... is built after them, not before.
-    private fun withoutNightly(
-        version: String,
-        other: String,
-    ): String {
-        val bare = version.replaceFirst(NIGHTLY_BEFORE_VERSION, "")
-        val release = bare.substringBefore('-')
-        val otherIsRelease =
-            release == other.substringBefore('-') || release == other.replaceFirst(NIGHTLY_BEFORE_VERSION, "")
-        return if (otherIsRelease && !GIT_COMMIT_PART.containsMatchIn(other)) version else bare
-    }
-
-    private fun compareSemver(
-        a: SemanticVersion,
-        b: SemanticVersion,
-    ): Int {
-        val maxLen = maxOf(a.numbers.size, b.numbers.size)
-        for (i in 0 until maxLen) {
-            val ai = a.numbers.getOrElse(i) { 0L }
-            val bi = b.numbers.getOrElse(i) { 0L }
-            if (ai != bi) return ai.compareTo(bi)
-        }
-
-        return when {
-            a.preRelease == null && b.preRelease == null -> 0
-            a.preRelease == null -> 1
-            b.preRelease == null -> -1
-            else -> comparePreRelease(a.preRelease, b.preRelease)
-        }
-    }
-
-    private fun comparePreRelease(
-        a: String,
-        b: String,
-    ): Int {
-        val aParts = a.split('.', '-')
-        val bParts = b.split('.', '-')
-        for (i in 0 until minOf(aParts.size, bParts.size)) {
-            val ap = aParts[i]
-            val bp = bParts[i]
-            val aNum = ap.toLongOrNull()
-            val bNum = bp.toLongOrNull()
-            val cmp =
-                when {
-                    aNum != null && bNum != null -> aNum.compareTo(bNum)
-                    aNum != null -> -1
-                    bNum != null -> 1
-                    else -> ap.compareTo(bp, ignoreCase = true)
-                }
-            // The same commit is the same build, whatever follows it.
-            if (cmp != 0 || GIT_COMMIT_PART.matches(ap)) return cmp
-        }
-        return aParts.size.compareTo(bParts.size)
     }
 
     private data class SemanticVersion(
@@ -400,7 +383,7 @@ object VersionMath {
         return SemanticVersion(numbers, preRelease)
     }
 
-    private val DOTTED_DIGIT_PATTERN = Regex("""\d+(?:\.\d+)*(?:-[\w.]+)?""")
+    private val DOTTED_DIGIT_PATTERN = Regex("""\d+(?:\.\d+)*(?:-[\w.]+|[A-Za-z]+)?""")
 
     private val HEX_TAIL_AFTER_NUMERIC_PREFIX =
         Regex("""^\d+(?:\.\d+)*(?:\.)?([0-9a-f]{4,})$""", RegexOption.IGNORE_CASE)
@@ -414,14 +397,9 @@ object VersionMath {
 
     private val VERSION_WORD_PREFIX =
         Regex(
-            """^(version|release|app|build|ver)\s*[-_/.]\s*""",
+            """^(version|release|app|ver)\s*[-_/.]\s*""",
             RegexOption.IGNORE_CASE,
         )
-
-    private val NIGHTLY_BEFORE_VERSION =
-        Regex("""^nightly[-.]v?(?=\d{1,3}\.\d)""", RegexOption.IGNORE_CASE)
-
-    private val GIT_COMMIT_PART = Regex("""g[0-9a-f]{7,40}""")
 
     private val CALVER_HYPHEN_PATTERN =
         Regex("""^((?:19|20|21)\d{2})-(\d{1,2})-(\d{1,2})(?:[-.](.+))?$""")
@@ -430,10 +408,9 @@ object VersionMath {
 
     private val M_DIGIT_TAIL_PATTERN = Regex("""^m\d+""", RegexOption.IGNORE_CASE)
 
-    private val DATE_INTEGER_PATTERN = Regex("""(?:19|20|21)\d{2}\d{2}\d{2}""")
+    private val SHORT_ALPHA_PRE_PATTERN = Regex("""^a\d+$""", RegexOption.IGNORE_CASE)
 
-    private val DOTTED_CALVER_PATTERN =
-        Regex("""(?:19|20|21)\d{2}\.\d{1,2}\.\d{1,2}(?:\.\d+)?""")
+    private val SHORT_BETA_PRE_PATTERN = Regex("""^b\d+$""", RegexOption.IGNORE_CASE)
 
     private val COMMIT_HASH_PATTERN = Regex("""[0-9a-f]{7,40}""")
 
@@ -456,15 +433,18 @@ object VersionMath {
 
     fun isPreReleaseTag(tag: String?): Boolean {
         if (tag.isNullOrBlank()) return false
-
         val separated = insertHyphenBeforeKnownMarker(tag.replace('_', '-'))
-        return PRE_RELEASE_MARKER_PATTERN.containsMatchIn(separated)
+        return VersionCoordinate.isPreRelease(VersionCoordinate.classify(tag)) ||
+            PRE_RELEASE_MARKER_PATTERN.containsMatchIn(separated)
     }
 
     fun preReleaseMarkerLabel(tag: String?): String? {
         if (tag.isNullOrBlank()) return null
         val separated = insertHyphenBeforeKnownMarker(tag.replace('_', '-'))
-        val match = PRE_RELEASE_MARKER_PATTERN.find(separated) ?: return null
+        val match = PRE_RELEASE_MARKER_PATTERN.find(separated)
+        if (match == null) {
+            return shortAbPreLabel(VersionCoordinate.classify(tag))
+        }
         val raw =
             match.groupValues
                 .getOrNull(1)
@@ -480,6 +460,8 @@ object VersionMath {
             raw == "canary" -> "Canary"
             raw == "nightly" -> "Nightly"
             raw == "rolling" -> "Rolling"
+            raw == "continuous" -> "Continuous"
+            raw == "ci" -> "CI"
             raw == "milestone" || raw.startsWith("m") -> "Milestone"
             raw == "ea" -> "Early Access"
             raw == "dev" -> "Dev"
@@ -488,8 +470,22 @@ object VersionMath {
         }
     }
 
-    private val PRE_RELEASE_MARKER_PATTERN =
+    private fun shortAbPreLabel(coord: VersionCoordinate): String? {
+        val pre =
+            when (coord) {
+                is VersionCoordinate.SemVerTuple -> coord.preRelease
+                is VersionCoordinate.YearCalVer -> coord.preRelease
+                is VersionCoordinate.PureInt, is VersionCoordinate.OpaqueOrRolling -> null
+            } ?: return null
+        val firstSeg = pre.substringBefore('.').substringBefore('-')
+        return when {
+            SHORT_ALPHA_PRE_PATTERN.matches(firstSeg) -> "Alpha"
+            SHORT_BETA_PRE_PATTERN.matches(firstSeg) -> "Beta"
+            else -> null
+        }
+    }
 
+    private val PRE_RELEASE_MARKER_PATTERN =
         Regex(
             "\\b(alpha|beta|rc|preview|prerelease|snapshot|canary|nightly|rolling|milestone|ea|dev|pre|m\\d+)\\d*\\b",
             RegexOption.IGNORE_CASE,
@@ -497,21 +493,58 @@ object VersionMath {
 
     fun detectScheme(version: String?): Scheme {
         if (version.isNullOrBlank()) return Scheme.Unknown
-        val cleaned = stripFullPrefix(version).substringBefore('+')
+        val cleaned = stripFullPrefix(version).substringBefore('+').trim()
         if (cleaned.isEmpty()) return Scheme.Unknown
+        return when (VersionCoordinate.classify(version)) {
+            is VersionCoordinate.YearCalVer -> {
+                Scheme.CalVer
+            }
 
-        if (CALVER_HYPHEN_PATTERN.matchEntire(cleaned) != null) return Scheme.CalVer
+            is VersionCoordinate.SemVerTuple -> {
+                Scheme.SemVer
+            }
 
-        DATE_INTEGER_PATTERN.matchEntire(cleaned)?.let { return Scheme.CalVer }
+            is VersionCoordinate.PureInt -> {
+                Scheme.SemVer
+            }
 
-        DOTTED_CALVER_PATTERN.matchEntire(cleaned)?.let { return Scheme.CalVer }
-
-        val separated = insertHyphenBeforeKnownMarker(cleaned)
-        if (parseSemanticVersion(separated) != null) return Scheme.SemVer
-
-        if (COMMIT_HASH_PATTERN.matchEntire(cleaned) != null) return Scheme.CommitHash
-        return Scheme.Unknown
+            is VersionCoordinate.OpaqueOrRolling -> {
+                if (COMMIT_HASH_PATTERN.matchEntire(cleaned) != null) Scheme.CommitHash else Scheme.Unknown
+            }
+        }
     }
+
+    // The version an asset filename carries. Two names of one release can be ordered by it, but it
+    // never overrides the bytes or the asset identity they disagree with.
+    fun assetVersionInName(assetName: String?): String? {
+        val fileName = assetName?.substringAfterLast('/')?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        return AssetDottedVersion.find(stripAssetExtension(fileName))?.groupValues?.get(1)
+    }
+
+    // Missing trailing components count as zero, so 1.0 and 1.0.0 compare equal.
+    fun compareAssetVersions(
+        a: String,
+        b: String,
+    ): Int {
+        val aParts = a.split('.')
+        val bParts = b.split('.')
+        for (index in 0 until maxOf(aParts.size, bParts.size)) {
+            val aPart = aParts.getOrNull(index)?.toLongOrNull() ?: 0L
+            val bPart = bParts.getOrNull(index)?.toLongOrNull() ?: 0L
+            if (aPart != bPart) return aPart.compareTo(bPart)
+        }
+        return 0
+    }
+
+    // A numeric last segment is part of the version, not an extension.
+    private fun stripAssetExtension(fileName: String): String {
+        val dot = fileName.lastIndexOf('.')
+        if (dot <= 0 || dot == fileName.length - 1) return fileName
+        val extension = fileName.substring(dot + 1)
+        return if (extension.any { it.isDigit() }) fileName else fileName.substring(0, dot)
+    }
+
+    private val AssetDottedVersion = Regex("""(?<![0-9A-Za-z])(?:[vV])?(\d+(?:\.\d+)+)""")
 
     enum class Scheme {
         SemVer,

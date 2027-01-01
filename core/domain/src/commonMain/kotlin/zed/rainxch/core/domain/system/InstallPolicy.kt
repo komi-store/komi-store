@@ -7,5 +7,7 @@ enum class InstallPolicy {
 
     DeferUntilUserAction,
 
+    ExternalHandoff,
+
     SaveOnly,
 }

@@ -9,10 +9,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.data.download.AssetSourceGoneException
+import zed.rainxch.core.data.download.DownloadFileKeyLock
 import zed.rainxch.core.data.download.PartialIdentity
 import zed.rainxch.core.data.download.PartialNaming
 import zed.rainxch.core.data.download.PartialRetry
-import zed.rainxch.core.data.network.DesktopDigestVerifier
+import zed.rainxch.core.data.network.StreamDigestVerifier
 import zed.rainxch.core.domain.model.settings.ProxyConfig
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.utils.AssetFileName
@@ -28,6 +29,7 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -242,6 +244,73 @@ class ResumeAgainstServerTest {
             }
         }
 
+    @Test
+    fun a_complete_partial_is_finished_without_a_request() =
+        runBlocking {
+            withServer(Mode.HONOUR_RANGE) { server ->
+                withTempDownloadsDir { dir ->
+                    writeResumablePartial(dir, bytes = body)
+
+                    newDownloader(dir).download(server.url, scopedName, bypassMirror = true, identity = identity).toList()
+
+                    assertContentEquals(body, File(dir, scopedName).readBytes())
+                    assertEquals(0, server.requestCount)
+                    assertTrue(!File(dir, PartialNaming.part(scopedName)).exists())
+                }
+            }
+        }
+
+    @Test
+    fun a_complete_partial_of_unknown_size_is_finished_when_the_server_has_nothing_more() =
+        runBlocking {
+            withServer(Mode.HONOUR_RANGE) { server ->
+                withTempDownloadsDir { dir ->
+                    val unknownSize = identity.copy(digest = null, size = -1L)
+                    writeResumablePartial(dir, unknownSize, bytes = body)
+
+                    newDownloader(dir).download(server.url, scopedName, bypassMirror = true, identity = unknownSize).toList()
+
+                    assertContentEquals(body, File(dir, scopedName).readBytes())
+                    assertEquals(listOf<String?>("bytes=${body.size}-"), server.ranges)
+                }
+            }
+        }
+
+    @Test
+    fun a_file_of_another_size_than_the_release_lists_is_not_accepted() =
+        runBlocking {
+            withServer(Mode.HONOUR_RANGE) { server ->
+                withTempDownloadsDir { dir ->
+                    val replaced = identity.copy(digest = null, size = body.size + 1L)
+
+                    assertFailsWith<AssetSourceGoneException> {
+                        newDownloader(dir).download(server.url, scopedName, bypassMirror = true, identity = replaced).toList()
+                    }
+
+                    assertEquals(1, server.requestCount)
+                    assertTrue(!File(dir, scopedName).exists())
+                }
+            }
+        }
+
+    @Test
+    fun discarding_a_download_leaves_the_part_that_another_download_is_writing() =
+        runBlocking {
+            withTempDownloadsDir { dir ->
+                val lock = DownloadFileKeyLock()
+                val downloader = newDownloader(dir, lock)
+                writeResumablePartial(dir)
+
+                lock.withFileKeyLock(DownloadFileKeyLock.fileKey(dir, scopedName)) {
+                    assertFalse(downloader.discardPartial(scopedName))
+                }
+                assertTrue(File(dir, PartialNaming.part(scopedName)).exists())
+
+                assertTrue(downloader.discardPartial(scopedName))
+                assertFalse(File(dir, PartialNaming.part(scopedName)).exists())
+            }
+        }
+
     private enum class Mode {
         HONOUR_RANGE,
 
@@ -319,6 +388,12 @@ class ResumeAgainstServerTest {
                 send(exchange, 200, body, contentRange = null)
                 return
             }
+            if (requested >= body.size) {
+                exchange.responseHeaders.add("Content-Range", "bytes */${body.size}")
+                exchange.sendResponseHeaders(416, -1)
+                exchange.close()
+                return
+            }
             when (mode) {
                 Mode.UNKNOWN_TOTAL, Mode.WILDCARD_TAIL -> {
                     val end = if (mode == Mode.UNKNOWN_TOTAL) body.size / 2 else body.size
@@ -373,21 +448,25 @@ class ResumeAgainstServerTest {
     private fun writeResumablePartial(
         dir: File,
         asset: AssetIdentity = identity,
+        bytes: ByteArray = body.copyOfRange(0, resumeFrom.toInt()),
     ) {
-        File(dir, PartialNaming.part(scopedName)).writeBytes(body.copyOfRange(0, resumeFrom.toInt()))
+        File(dir, PartialNaming.part(scopedName)).writeBytes(bytes)
         File(dir, PartialNaming.meta(scopedName)).writeText(
             PartialIdentity(assetId = asset.assetId, digest = asset.digest, size = asset.size)
                 .serialize(),
         )
     }
 
-    private fun newDownloader(dir: File) =
-        DesktopDownloader(
-            files = FakeFileLocations(dir),
-            tokenStore = FakeTokenStore(),
-            digestVerifier = DesktopDigestVerifier(),
-            proxyConfigFlow = MutableStateFlow(ProxyConfig.System),
-        )
+    private fun newDownloader(
+        dir: File,
+        fileKeyLock: DownloadFileKeyLock = DownloadFileKeyLock(),
+    ) = DesktopDownloader(
+        files = FakeFileLocations(dir),
+        tokenStore = FakeTokenStore(),
+        digestVerifier = StreamDigestVerifier,
+        fileKeyLock = fileKeyLock,
+        proxyConfigFlow = MutableStateFlow(ProxyConfig.System),
+    )
 
     private suspend fun withTempDownloadsDir(block: suspend (File) -> Unit) {
         val dir = Files.createTempDirectory("komi-resume-server").toFile()

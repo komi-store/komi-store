@@ -13,7 +13,7 @@ class FeedTasteReaderTest {
     fun known_apps_become_interests_once_and_are_never_offered() {
         val taste =
             FeedTasteReader.read(
-                installed = listOf(installed(1), installed(2, isPending = true)),
+                installed = listOf(installed(1), installed(2, isPending = true, installedVersion = "")),
                 favourites = listOf(favourite(1), favourite(3)),
                 starred = listOf(starred(3), starred(4)),
                 seen = listOf(seen(4), seen(5)),
@@ -56,6 +56,7 @@ class FeedTasteReaderTest {
     private fun installed(
         id: Long,
         isPending: Boolean = false,
+        installedVersion: String = "1",
     ) = InstalledApp(
         packageName = "app.$id",
         repoId = id,
@@ -65,7 +66,7 @@ class FeedTasteReaderTest {
         repoDescription = null,
         primaryLanguage = null,
         repoUrl = "",
-        installedVersion = "1",
+        installedVersion = installedVersion,
         installedAssetName = null,
         installedAssetUrl = null,
         latestVersion = null,

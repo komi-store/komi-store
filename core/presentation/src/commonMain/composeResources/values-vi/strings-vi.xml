@@ -115,6 +115,8 @@
     <string name="proxy_test_error_auth_required">Proxy yêu cầu xác thực.</string>
     <string name="proxy_test_error_status">Phản hồi không mong đợi: HTTP %1$d</string>
     <string name="proxy_test_error_unknown">Kiểm tra kết nối thất bại</string>
+    <string name="local_network_access_denied">Quyền truy cập mạng cục bộ đã bị từ chối. Hãy cho phép để kết nối với máy chủ này.</string>
+    <string name="local_network_access_denied_permanently">Quyền truy cập mạng cục bộ đang bị chặn. Hãy bật quyền này trong phần cài đặt ứng dụng của hệ thống.</string>
     <string name="proxy_test_master_result">Tìm kiếm: %1$s, Tải xuống: %2$s, Dịch: %3$s</string>
     <string name="proxy_test_probe_ok">%1$d ms</string>
     <string name="proxy_test_probe_failed">thất bại</string>
@@ -145,6 +147,7 @@
     <string name="error_state_subtitle_offline">Hãy kiểm tra kết nối rồi thử lại.</string>
     <string name="error_state_subtitle_rate_limit">GitHub hoặc máy chủ của chúng tôi đã hết hạn mức. Hãy thử lại sau giây lát.</string>
     <string name="error_state_subtitle_not_found">Kho lưu trữ có thể là riêng tư, đã đổi tên hoặc đã bị xóa.</string>
+    <string name="error_action_not_allowed">Tài khoản của bạn không được phép làm việc này ở đây.</string>
     <string name="error_state_subtitle_generic">Không tải được kho lưu trữ này. Hãy dùng nút Thử lại bên dưới.</string>
     <string name="retry">Thử lại</string>
     <string name="error_state_go_back">Quay lại</string>
@@ -193,6 +196,7 @@
     <string name="loading_releases">Đang tải các bản phát hành…</string>
     <string name="install_latest">Cài bản mới nhất</string>
     <string name="report_issue">Báo cáo vấn đề</string>
+    <string name="download_queued">Đang chờ tải xuống</string>
 
     <string name="downloading">Đang tải xuống</string>
     <string name="updating">Đang cập nhật</string>
@@ -355,6 +359,10 @@
     <plurals name="starred_including_not_installable">
         <item quantity="other">Bao gồm %1$d kho lưu trữ đã gắn sao không có bản phát hành cài đặt được</item>
     </plurals>
+    <plurals name="starred_not_checked_count">
+        <item quantity="other">%1$d kho đã gắn sao chưa được kiểm tra</item>
+    </plurals>
+    <string name="starred_not_checked">Chưa kiểm tra</string>
     <string name="starred_show_all">Hiện tất cả</string>
     <string name="starred_installable_only">Chỉ hiện kho cài đặt được</string>
     <string name="star_repos_hint">Hãy gắn sao các kho lưu trữ có bản phát hành cài đặt được trên GitHub để thấy chúng ở đây</string>
@@ -463,6 +471,15 @@
     <string name="session_expired_hint">Bạn vẫn có thể duyệt với tư cách khách, với số lượt yêu cầu API giới hạn.</string>
     <string name="sign_in_again">Đăng nhập lại</string>
     <string name="continue_as_guest">Tiếp tục với tư cách khách</string>
+    <string name="database_restored_title">Thư viện của bạn đã được sửa lỗi</string>
+    <string name="database_restored_message">Komi Store không mở được cơ sở dữ liệu nên đã chuyển ứng dụng, mục yêu thích và lịch sử của bạn sang cơ sở dữ liệu mới. Bản sao của tệp cũ vẫn được giữ lại.</string>
+    <string name="database_partly_restored_title">Đã khôi phục một phần thư viện</string>
+    <string name="database_partly_restored_message">Komi Store không mở được cơ sở dữ liệu nên đã chuyển mọi thứ còn đọc được sang cơ sở dữ liệu mới. Một số mục bị thiếu. Bản sao của tệp cũ vẫn được giữ lại.</string>
+    <string name="database_started_empty_title">Không đọc được thư viện của bạn</string>
+    <string name="database_started_empty_message">Không khôi phục được gì từ cơ sở dữ liệu cũ nên Komi Store bắt đầu với thư viện trống. Các ứng dụng trên thiết bị của bạn không bị ảnh hưởng. Bản sao của tệp cũ vẫn được giữ lại.</string>
+    <string name="database_unavailable_title">Hiện không mở được thư viện của bạn</string>
+    <string name="database_unavailable_message">Không có gì bị xóa. Hãy đảm bảo còn dung lượng trống, sau đó đóng hẳn Komi Store rồi mở lại. Cho đến lúc đó, thư viện sẽ hiển thị trống và các thay đổi không được lưu.</string>
+    <string name="database_backup_path">Bản sao: %1$s</string>
 
     <string name="logout_revocation_note">Thao tác này sẽ xóa phiên cục bộ và dữ liệu đã lưu đệm. Để thu hồi hoàn toàn quyền truy cập, hãy vào GitHub Settings > Applications.</string>
 
@@ -500,8 +517,8 @@
 
     <string name="delete_all">Xóa tất cả</string>
     <string name="delete_downloads_confirmation_title">Xóa tất cả tệp đã tải?</string>
-    <string name="delete_downloads_confirmation_message">Thao tác này sẽ xóa vĩnh viễn mọi APK và tệp cài đặt đã tải (%1$s). Bạn có thể tải lại bất cứ lúc nào.</string>
-    <string name="downloads_cleared">Đã xóa tất cả gói đã tải.</string>
+    <string name="delete_downloads_confirmation_message">Thao tác này sẽ xóa vĩnh viễn các APK và tệp cài đặt đã tải (%1$s). Các tệp đang tải hoặc đang chờ cài đặt vẫn được giữ lại. Bạn có thể tải lại các tệp đã xóa bất cứ lúc nào.</string>
+    <string name="downloads_cleared">Đã xóa các tệp đã tải. Các tệp đang tải hoặc đang chờ cài đặt vẫn được giữ lại.</string>
     <string name="clear">Xóa</string>
     <string name="show_password">Hiện mật khẩu</string>
     <string name="hide_password">Ẩn mật khẩu</string>
@@ -559,7 +576,7 @@
     <string name="update_check_interval_title">Tần suất kiểm tra</string>
     <string name="update_check_interval_description">Bao lâu thì tìm bản phát hành mới một lần.</string>
     <string name="update_check_enabled_title">Kiểm tra tự động</string>
-    <string name="update_check_enabled_description">Tìm bản phát hành mới theo lịch. Tắt để tiết kiệm pin — bạn vẫn có thể kiểm tra thủ công từ màn hình chi tiết của từng ứng dụng.</string>
+    <string name="update_check_enabled_description">Tìm bản phát hành mới theo lịch và khi bạn mở Komi Store hoặc Thư viện. Khi tắt, Komi Store chỉ kiểm tra khi bạn làm mới.</string>
     <string name="interval_every_hours">Mỗi %1$d giờ</string>
     <string name="interval_daily">Hằng ngày</string>
     <string name="interval_every_days">Mỗi %1$d ngày</string>
@@ -628,13 +645,17 @@
     <string name="starred_picker_cd_latest">mới nhất %1$s</string>
 
     <string name="import_stars_title">Nhập kho đã gắn sao theo tên người dùng</string>
-    <string name="import_stars_subtitle">Nhập bất kỳ tên người dùng GitHub nào để xem các kho công khai họ đã gắn sao và thêm vào mục yêu thích của bạn. Không cần đăng nhập.</string>
+    <string name="import_stars_subtitle">Đăng nhập GitHub rồi nhập bất kỳ tên người dùng nào để xem các kho họ đã gắn sao. Những kho có ứng dụng để cài đặt sẽ được đánh dấu.</string>
     <string name="import_stars_hint">Tên người dùng GitHub</string>
     <string name="import_stars_user_not_found">Không có người dùng GitHub nào có tên này.</string>
     <string name="import_stars_button">Xem kho đã gắn sao</string>
     <string name="import_stars_header_count">@%1$s · %2$d kho đã gắn sao</string>
     <string name="import_stars_search_hint">Tìm chủ sở hữu / kho / mô tả</string>
     <string name="import_stars_add_all">Thêm %1$d vào yêu thích</string>
+    <string name="import_stars_add_all_apps">Thêm mọi kho có ứng dụng vào yêu thích</string>
+    <string name="import_stars_add_all_progress">Đã thêm vào yêu thích: %1$d. Đã kiểm tra: %2$d/%3$d kho đã gắn sao.</string>
+    <string name="import_stars_has_app">Có ứng dụng để cài đặt</string>
+    <string name="import_stars_no_app">Không có ứng dụng để cài đặt</string>
     <string name="import_stars_empty">@%1$s chưa gắn sao kho lưu trữ nào.</string>
     <string name="import_stars_no_match">Không có kết quả khớp.</string>
     <string name="import_stars_add">Thêm vào yêu thích</string>
@@ -648,17 +669,28 @@
     <string name="confirm_uninstall_message">Bạn có chắc muốn gỡ cài đặt %1$s? Thao tác này không thể hoàn tác và dữ liệu ứng dụng có thể bị mất.</string>
     <string name="confirm_discard_pending_title">Hủy bản cài đặt đang chờ?</string>
     <string name="confirm_discard_pending_message">Bỏ tệp cài đặt đang chờ của %1$s và xóa ứng dụng này khỏi danh sách? APK đã tải sẽ bị xóa.</string>
+    <string name="confirm_discard_staged_update_title">Hủy bản cập nhật chờ cài đặt?</string>
+    <string name="confirm_discard_staged_update_message">Hủy bản cập nhật đã tải và đang chờ cài đặt của %1$s? APK đã tải sẽ bị xóa, còn ứng dụng vẫn ở trong thư viện của bạn.</string>
+    <string name="remove_from_library_message">Komi Store sẽ ngừng theo dõi %1$s và không tự gợi ý lại nữa. Ứng dụng vẫn ở trên thiết bị của bạn và bạn có thể liên kết lại bằng tay hoặc bằng cách quét bất cứ lúc nào. Các tệp đã tải của ứng dụng sẽ bị xóa, kể cả bản cập nhật đang chờ cài đặt.</string>
+    <string name="remove_from_library_done">Đã xóa %1$s khỏi thư viện</string>
 
     <string name="invalid_github_url">URL GitHub không hợp lệ. Dùng định dạng: github.com/owner/repo</string>
     <string name="repo_not_found">Không tìm thấy kho lưu trữ: %1$s/%2$s</string>
     <string name="rate_limit_try_again">Đã vượt giới hạn lượt yêu cầu API của GitHub. Hãy thử lại sau.</string>
-    <string name="failed_to_link">Liên kết thất bại: %1$s</string>
     <string name="failed_to_load_apps">Không tải được danh sách ứng dụng đã cài</string>
     <string name="app_linked_success">Đã liên kết %1$s với %2$s/%3$s</string>
     <string name="export_failed">Xuất thất bại: %1$s</string>
     <string name="import_failed">Nhập thất bại: %1$s</string>
     <string name="update_package_mismatch">Tên gói không khớp: APK là %1$s nhưng ứng dụng đã cài là %2$s. Đã chặn cập nhật.</string>
     <string name="update_signing_key_mismatch">Khóa ký không khớp: bản cập nhật được ký bởi nhà phát triển khác. Đã chặn cập nhật.</string>
+    <string name="update_downgrade_blocked">Phiên bản này cũ hơn bản đã cài. Bạn vẫn có thể cài từ trang chi tiết của ứng dụng.</string>
+    <string name="install_failed_conflict">Không cài được vì xung đột với một ứng dụng đã có trên thiết bị này, thường là chính ứng dụng đó nhưng cài từ nguồn khác.</string>
+    <string name="install_failed_storage">Không đủ dung lượng trống để cài đặt. Hãy giải phóng bớt dung lượng rồi thử lại.</string>
+    <string name="install_failed_incompatible">Ứng dụng này không chạy được trên thiết bị này hoặc trên phiên bản Android của thiết bị.</string>
+    <string name="install_failed_blocked">Android hoặc một ứng dụng khác trên thiết bị này đã chặn cài đặt.</string>
+    <string name="install_failed_invalid">Android không chấp nhận tệp này. Tệp có thể bị hỏng hoặc cũ hơn phiên bản đã cài.</string>
+    <string name="install_failed_permission">Hãy cho phép Komi Store cài đặt ứng dụng không rõ nguồn gốc trong phần cài đặt của Android rồi thử lại.</string>
+    <string name="install_failed_unknown">Không cài đặt được ứng dụng. Hãy thử lại.</string>
 
     <string name="scrollbar_option_title">Thanh cuộn</string>
     <string name="scrollbar_option_description">Hiện thanh cuộn trên các danh sách cuộn được (máy tính)</string>
@@ -887,12 +919,7 @@
     <string name="external_import_empty_add_manually">Thêm ứng dụng từ cửa hàng khác</string>
     <string name="external_import_rescan_menu">Quét ứng dụng GitHub</string>
 
-    <string name="details_unlink_external_app_menu">Hủy liên kết với kho này</string>
-    <string name="details_unlink_external_app_dialog_title">Hủy liên kết ứng dụng này?</string>
-    <string name="details_unlink_external_app_dialog_body">Chúng tôi sẽ ngừng theo dõi %1$s như một ứng dụng được cài từ kho này. Ứng dụng vẫn ở trên thiết bị của bạn — chỉ liên kết bị gỡ bỏ.</string>
     <string name="details_unlink_external_app_dialog_confirm">Hủy liên kết</string>
-    <string name="details_unlink_external_app_success">Đã hủy liên kết. Chúng tôi sẽ gợi ý lại kết quả khớp ở lần quét sau.</string>
-    <string name="details_unlink_external_app_failure">Không hủy liên kết được — hãy thử lại.</string>
     <string name="details_linked_repo_banner_title">Đã liên kết với %1$s/%2$s</string>
     <string name="details_linked_repo_banner_body">Liên kết thủ công — do bạn xác minh. Hủy liên kết để quét lại.</string>
 
@@ -952,7 +979,6 @@
     <string name="done">Xong</string>
 
     <string name="mirror_picker_title">Máy chủ mirror tải xuống</string>
-    <string name="mirror_picker_description">Dùng để tải các tệp của bản phát hành. Các lệnh gọi GitHub API luôn đi trực tiếp. Hầu hết người dùng nên để ở Direct GitHub.</string>
 
     <string name="mirror_section_official">Chính thức</string>
     <string name="mirror_section_community">Cộng đồng</string>
@@ -962,7 +988,6 @@
     <string name="mirror_measuring">Đang đo từ thiết bị này…</string>
     <string name="mirror_measure_latency">Đo độ trễ</string>
     <string name="mirror_latency_local">%1$d ms từ thiết bị này</string>
-    <string name="mirror_fastest_badge">%1$s · nhanh nhất</string>
     <string name="mirror_fastest_chosen">Đã chuyển sang %1$s (%2$d ms).</string>
     <string name="mirror_no_mirror_responded">Không mirror nào phản hồi. Hãy kiểm tra kết nối rồi thử lại.</string>
     <string name="mirror_status_ok">%1$dms</string>
@@ -975,7 +1000,6 @@
     <string name="mirror_custom_dialog_title">Mirror tùy chỉnh</string>
     <string name="mirror_custom_dialog_hint">https://mirror-cua-ban.example/{url}</string>
     <string name="mirror_custom_validation_https">Mẫu phải bắt đầu bằng https://</string>
-    <string name="mirror_custom_validation_template">Mẫu phải chứa {url} đúng một lần</string>
     <string name="mirror_custom_save">Lưu</string>
 
     <string name="mirror_test_button">Kiểm tra mục đã chọn</string>
@@ -1009,6 +1033,7 @@
     <string name="apps_variant_stale_pick">Biến thể đã thay đổi. Hãy chọn lại.</string>
     <string name="apps_no_release_found">Không tìm thấy bản phát hành để cài.</string>
     <string name="discard_pending_install">Hủy bỏ</string>
+    <string name="discard_staged_update">Hủy bản cập nhật chờ cài đặt</string>
     <string name="delete_task">Xóa tác vụ</string>
     <string name="apps_updates_banner_title_one">Có 1 bản cập nhật</string>
     <string name="apps_updates_banner_title_other">Có %1$d bản cập nhật</string>
@@ -1018,6 +1043,11 @@
     <string name="apps_section_pending_installs">Sẵn sàng cài đặt</string>
     <string name="apps_section_in_progress">Đang thực hiện</string>
     <string name="download_failed">Tải xuống thất bại</string>
+    <string name="download_file_gone">Tệp này đã được thay thế hoặc gỡ bỏ. Hãy làm mới rồi thử lại.</string>
+    <string name="download_file_gone_sign_in">Tệp này đã được thay thế hoặc gỡ bỏ. Hãy đăng nhập GitHub để tìm tệp mới.</string>
+    <string name="download_mirror_failed">Mirror không gửi được tệp. Hãy kiểm tra kết nối hoặc chọn mirror khác trong Tinh chỉnh.</string>
+    <string name="download_file_damaged">Tệp này bị hỏng hoặc không phải tệp mà nhà phát triển đã phát hành. Hãy làm mới rồi thử lại.</string>
+    <string name="download_file_replaced">Nhà phát triển đã thay tệp này. Bạn sẽ nhận được tệp mới.</string>
     <string name="adaptive_pick_repo_title">Chọn một kho lưu trữ</string>
     <string name="adaptive_pick_repo_subtitle">Chạm vào bất kỳ thẻ nào bên trái để xem chi tiết tại đây.</string>
     <string name="translation_card_title">Dịch</string>
@@ -1291,10 +1321,10 @@
     <string name="tweaks_storage_download_dir_unavailable">Không lưu được vào %1$s. Tệp nén sẽ được lưu vào thư mục Tải xuống.</string>
 
     <string name="tweaks_storage_downloaded_apks_title">APK đã tải</string>
-    <string name="tweaks_storage_downloaded_apks_body">Chúng tôi giữ lại tệp cài đặt để việc cập nhật tiếp tục nhanh hơn.</string>
     <string name="tweaks_storage_using_label">Đang dùng: %1$s</string>
     <string name="tweaks_storage_downloaded_apks_clear">Xóa</string>
     <string name="tweaks_storage_empty_size">0 B</string>
+    <string name="tweaks_archive_export_partial">Đã sao chép %1$d trong số %2$d tệp đã tải. Không sao chép được các tệp còn lại.</string>
     <string name="tweaks_app_info_app_name">Komi Store</string>
 
     <string name="tweaks_app_info_tagline">Cửa hàng ứng dụng đa nền tảng cho các bản phát hành trên GitHub, Codeberg và Forgejo.</string>
@@ -1349,6 +1379,7 @@
     <string name="tweaks_licenses_load_failed">Không tải được giấy phép.</string>
     <string name="tweaks_app_info_website">Trang web</string>
     <string name="tweaks_clear_downloads_failed">Không xóa được các tệp đã tải</string>
+    <string name="tweaks_clear_downloads_some_left">Một số tệp đang được dùng nên không xóa được. Các tệp còn lại đã được xóa.</string>
     <string name="tweaks_custom_forge_invalid_hostname">Nhập tên máy chủ hợp lệ (ví dụ: forgejo.example.com).</string>
     <string name="tweaks_custom_forge_save_failed">Không lưu được máy chủ. Hãy thử lại.</string>
     <string name="tweaks_custom_forge_remove_failed">Không xóa được máy chủ. Hãy thử lại.</string>
@@ -1442,10 +1473,23 @@
     <string name="display_mode_option">%1$d × %2$d · %3$d Hz</string>
 
     <string name="tweaks_diagnostics_section_title">Nhà phát triển &amp; chẩn đoán</string>
-    <string name="tweaks_diagnostics_share_title">Chia sẻ nhật ký chẩn đoán</string>
-    <string name="tweaks_diagnostics_share_body">Gộp nhật ký phiên, báo cáo sự cố mới nhất và thông tin thiết bị vào một tệp văn bản.</string>
+    <string name="tweaks_diagnostics_display_title">Mức hiển thị</string>
+    <string name="tweaks_diagnostics_display_hint">Các mức bị ẩn vẫn được ghi lại.</string>
+    <string name="tweaks_diagnostics_capacity_title">Tổng bộ nhớ đệm (MiB)</string>
+    <string name="tweaks_diagnostics_capacity_error">Hãy nhập một số nguyên từ 4 MiB trở lên.</string>
+    <string name="tweaks_diagnostics_storage_title">Tệp nhật ký (log.txt)</string>
+    <string name="tweaks_diagnostics_records_title">Bản ghi gần đây</string>
+    <string name="tweaks_diagnostics_load_more">Tải thêm</string>
+    <string name="tweaks_diagnostics_empty_hidden">Chưa chọn mức nào.</string>
+    <string name="tweaks_diagnostics_empty_filtered">Không có bản ghi nào khớp.</string>
+    <string name="tweaks_diagnostics_clear_action">Xóa</string>
+    <string name="tweaks_diagnostics_clear_confirm">Xóa nhật ký chẩn đoán? Thao tác này không thể hoàn tác.</string>
+    <string name="tweaks_diagnostics_clear_confirm_action">Xóa tất cả</string>
+    <string name="tweaks_diagnostics_cancel">Hủy</string>
+    <string name="tweaks_diagnostics_export_current">Xuất phần đang xem</string>
+    <string name="tweaks_diagnostics_export_all">Xuất toàn bộ</string>
     <string name="tweaks_diagnostics_share_action">Chia sẻ</string>
-    <string name="tweaks_diagnostics_warning">Nhật ký nằm trên thiết bị này và có thể chứa dữ liệu ứng dụng. Không có gì được tải lên tự động.</string>
+    <string name="tweaks_diagnostics_warning">Tệp này có thể chứa tên kho lưu trữ, nội dung bạn đã tìm kiếm và dữ liệu ứng dụng khác. Không có gì rời khỏi thiết bị này cho đến khi bạn chia sẻ.</string>
     <string name="tweaks_diagnostics_share_error">Không chuẩn bị được nhật ký chẩn đoán</string>
 
     <string name="reviews_section_title">Đánh giá &amp; nhận xét</string>
@@ -1560,5 +1604,52 @@
     <string name="reviews_moderation_dismissed_done">Đã bỏ qua báo cáo</string>
     <string name="reviews_moderation_deleted_done">Đã xóa nhận xét</string>
     <string name="reviews_moderation_banned_done">Đã cấm tác giả nhận xét</string>
+    <string name="gateway_auth_required_title">Đăng nhập GitHub để tiếp tục</string>
+    <string name="gateway_auth_required_message">Bạn cần đăng nhập để gửi yêu cầu trực tiếp đến GitHub, nhằm tránh giới hạn lượt yêu cầu dành cho người dùng ẩn danh.</string>
+    <string name="gateway_auth_required_action">Đăng nhập</string>
+    <string name="gateway_cooldown_active_title">Đang tạm dừng yêu cầu</string>
+    <string name="gateway_cooldown_active_message">Các yêu cầu tạm dừng một lúc do chạm giới hạn lượt yêu cầu. Hãy thử lại sau %1$d giây.</string>
+    <string name="gateway_cooldown_active_message_host">Các yêu cầu đến %1$s đang tạm dừng do chạm giới hạn lượt yêu cầu. Hãy thử lại sau %2$d giây.</string>
+    <string name="gateway_cooldown_active_message_short">Các yêu cầu tạm dừng một lúc do chạm giới hạn lượt yêu cầu. Vui lòng thử lại sau ít phút.</string>
+    <string name="gateway_notice_retry">Thử lại</string>
+    <string name="tweaks_detail_auto_load_sections_title">README và ghi chú phát hành</string>
+    <string name="tweaks_detail_auto_load_sections_description">Tự động tải khi mở trang chi tiết. Nếu tắt, ứng dụng chỉ tải và xử lý sau khi bạn chạm Tải nội dung.</string>
+    <string name="details_sections_deferred_title">README và ghi chú phát hành</string>
+    <string name="details_sections_deferred_body">Nội dung chưa được tải. Chạm Tải nội dung để tải và hiển thị cho kho lưu trữ này.</string>
+    <string name="details_sections_deferred_load">Tải nội dung</string>
+    <string name="tweaks_connection_max_threads_title">Số luồng yêu cầu đồng thời tối đa</string>
+    <string name="tweaks_connection_max_threads_description">Tổng số yêu cầu mạng được phép chạy song song trên mọi nguồn (2-32). Giới hạn an toàn của từng trang vẫn được áp dụng.</string>
+    <string name="mirror_mode_direct_only">Trực tiếp</string>
+    <string name="mirror_mode_auto_pool">Tự động</string>
+    <string name="mirror_mode_pinned_single">Cố định</string>
+    <string name="mirror_mode_direct_only_desc">Kết nối trực tiếp đến GitHub. Không gửi yêu cầu nào đến mirror của bên thứ ba.</string>
+    <string name="mirror_mode_auto_pool_desc">Chọn các tuyến được phép dùng bên dưới. Lượt tải đang chạy giữ nguyên tuyến còn hoạt động và chỉ chuyển khi gặp lỗi. Ứng dụng không bao giờ kết nối đến các tuyến không được chọn.</string>
+    <string name="mirror_mode_pinned_single_desc">Khi tải xuống, mirror của bạn được thử trước. Nếu thất bại, ứng dụng sẽ tải trực tiếp từ GitHub.</string>
+    <string name="mirror_pool_min_release_hint">Hãy bật ít nhất một tuyến tải được bản phát hành.</string>
+    <string name="mirror_raw_only_badge">Chỉ tệp trong kho (không tải được bản phát hành)</string>
+    <string name="mirror_raw_only_pinned_hint">Chỉ tệp trong kho, hãy dùng chế độ Tự động kèm một tuyến tải bản phát hành</string>
+    <string name="mirror_custom_configured">Đã cấu hình: %1$s</string>
+    <string name="mirror_custom_not_configured">Cấu hình mẫu URL cho mirror tùy chỉnh</string>
+    <string name="mirror_custom_validation_invalid">Dùng https:// với {url} đúng một lần hoặc {owner}/{repo}/{ref}/{path}</string>
+    <string name="mirror_custom_clear">Xóa</string>
+    <string name="mirror_open_connectivity_settings">Cài đặt proxy &amp; kết nối</string>
+    <string name="mirror_measure_active">Kiểm tra tất cả mirror</string>
+    <string name="mirror_measure_active_sub">Đo thời gian phản hồi của GitHub và mọi mirror, dù đang bật chế độ nào</string>
+    <string name="gateway_escape_connection_settings">Tuyến &amp; kết nối</string>
+    <string name="apps_local_ahead_neutral">Mới hơn bản phát hành mới nhất</string>
+    <string name="apps_detect_rebuilds_in_release">Phát hiện bản phát hành được dựng lại</string>
+    <string name="apps_rebuilt_same_version">Được dựng lại, cùng phiên bản</string>
+    <string name="apps_recheck_pending">Chờ kiểm tra lại</string>
+    <string name="mirror_pinned_choose_hint">Chọn mirror bạn muốn dùng bên dưới. Trước khi bạn chọn, mọi thứ vẫn giữ nguyên.</string>
+    <string name="mirror_pinned_only_this_mirror">Chỉ dùng mirror này</string>
+    <string name="mirror_pinned_only_this_mirror_desc">Không bao giờ chuyển sang tải trực tiếp từ GitHub khi mirror này bị lỗi.</string>
+    <string name="tweaks_auto_update_default_title">Cập nhật ở chế độ nền (trình cài đặt mặc định)</string>
+    <string name="tweaks_auto_update_default_desc">Cài các bản cập nhật đủ điều kiện ở chế độ nền khi ứng dụng được cài qua Komi. Mặc định tắt.</string>
+    <string name="tweaks_auto_update_allow_metered_title">Cho phép dùng dữ liệu di động</string>
+    <string name="tweaks_auto_update_allow_metered_desc">Cho phép cập nhật ở chế độ nền khi dùng dữ liệu di động. Khi tắt, chỉ dùng Wi-Fi.</string>
+    <string name="markdown_oversized_image_title">Ảnh lớn (&gt; 5 MB)</string>
+    <string name="markdown_oversized_image_title_with_size">Ảnh lớn (%1$s)</string>
+    <string name="markdown_oversized_image_action">Chạm để tải</string>
+    <string name="markdown_oversized_image_open_link">Mở liên kết</string>
 
 </resources>

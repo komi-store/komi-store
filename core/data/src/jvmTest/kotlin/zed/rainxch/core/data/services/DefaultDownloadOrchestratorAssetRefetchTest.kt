@@ -8,22 +8,29 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import zed.rainxch.core.data.data_source.TokenStore
+import zed.rainxch.core.data.download.AssetRefetchOutcome
 import zed.rainxch.core.data.download.AssetSourceGoneException
 import zed.rainxch.core.data.download.AssetSourceRefetcher
+import zed.rainxch.core.data.download.DownloadFailureException
+import zed.rainxch.core.data.download.DownloadHttpStatusException
 import zed.rainxch.core.data.download.assetReplacementFor
 import zed.rainxch.core.data.dto.GithubDeviceTokenSuccessDto
+import zed.rainxch.core.data.mirror.RoutePlanSnapshot
+import zed.rainxch.core.data.network.ProxyManager
 import zed.rainxch.core.domain.model.account.github.GithubAsset
 import zed.rainxch.core.domain.model.account.github.GithubRelease
 import zed.rainxch.core.domain.model.apk.ApkPackageInfo
 import zed.rainxch.core.domain.model.installation.DownloadProgress
 import zed.rainxch.core.domain.model.installation.InstalledApp
 import zed.rainxch.core.domain.model.installation.ParkedInstallDisposal
+import zed.rainxch.core.domain.model.mirror.MirrorPreference
 import zed.rainxch.core.domain.model.smart_detect.MatchingPreview
 import zed.rainxch.core.domain.model.system.SystemArchitecture
 import zed.rainxch.core.domain.network.AssetIdentity
 import zed.rainxch.core.domain.network.DigestVerifier
 import zed.rainxch.core.domain.network.Downloader
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
+import zed.rainxch.core.domain.scheduling.FailureCode
 import zed.rainxch.core.domain.system.DownloadSpec
 import zed.rainxch.core.domain.system.DownloadStage
 import zed.rainxch.core.domain.system.InstallOutcome
@@ -35,8 +42,11 @@ import zed.rainxch.core.domain.system.PendingInstallNotice
 import zed.rainxch.core.domain.system.PendingInstallNotifier
 import zed.rainxch.core.domain.system.SystemInstallSerializer
 import zed.rainxch.core.domain.utils.AssetFileName
+import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 // The host is asked once where a gone asset lives now. The download, the digest check, the parked
 // record and the notification then follow the replacement. When nothing moved, the failure stands.
@@ -89,6 +99,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
             releaseTag = OLD_TAG,
         )
 
+    @Suppress("LongParameterList")
     private fun orchestrator(
         downloader: Downloader,
         multi: MultiSourceDownloader,
@@ -97,6 +108,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
         notifier: PendingInstallNotifier,
         refetcher: AssetSourceRefetcher,
         scope: CoroutineScope,
+        tokenStore: TokenStore = StubTokenStore,
     ) = DefaultDownloadOrchestrator(
         downloader = downloader,
         multiSourceDownloader = multi,
@@ -107,8 +119,139 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
         pendingInstallNotifier = notifier,
         appScope = scope,
         systemInstallSerializer = StubInstallSerializer,
-        tokenStore = StubTokenStore,
+        tokenStore = tokenStore,
     )
+
+    @Test
+    fun localFatalFailureDoesNotRetryViaTheAuthenticatedAssetApi() =
+        runBlocking {
+            val multi =
+                FatalMultiSource(
+                    DownloadFailureException(
+                        failureCode = FailureCode.InsufficientStorage,
+                        targetDirectoryUnavailable = true,
+                        message = "local download directory unavailable",
+                    ),
+                )
+            val downloader = TrackingDownloader()
+            val refetcher = RecordingRefetcher(null)
+            val orchestrator =
+                orchestrator(
+                    downloader = downloader,
+                    multi = multi,
+                    verifier = RecordingVerifier(),
+                    repo = FakeInstalledAppsRepository(),
+                    notifier = RecordingNotifier(),
+                    refetcher = refetcher,
+                    scope = this,
+                    tokenStore = AuthenticatedTokenStore,
+                )
+
+            orchestrator.enqueue(spec())
+            val entry =
+                withTimeout(AWAIT_MS) {
+                    orchestrator.downloads.first { it[PKG]?.stage == DownloadStage.Failed }
+                }[PKG]!!
+
+            assertEquals(1, multi.calls.size, "the primary download is attempted once")
+            assertEquals(0, refetcher.calls.size, "a local fatal failure must not refetch the asset")
+            assertEquals(FailureCode.Unexpected, entry.failureCode)
+        }
+
+    @Test
+    fun retryableDownloadFailureStillFallsBackToTheAuthenticatedAssetApi() =
+        runBlocking {
+            val multi =
+                FatalMultiSource(
+                    DownloadFailureException(
+                        failureCode = FailureCode.NetworkUnreachable,
+                        message = "temporary network failure",
+                    ),
+                )
+            val downloader = TrackingDownloader()
+            val refetcher = RecordingRefetcher(null)
+            val orchestrator =
+                orchestrator(
+                    downloader = downloader,
+                    multi = multi,
+                    verifier = RecordingVerifier(),
+                    repo = FakeInstalledAppsRepository(),
+                    notifier = RecordingNotifier(),
+                    refetcher = refetcher,
+                    scope = this,
+                    tokenStore = AuthenticatedTokenStore,
+                )
+
+            orchestrator.enqueue(spec())
+            val entry =
+                withTimeout(AWAIT_MS) {
+                    orchestrator.downloads.first { it[PKG]?.stage == DownloadStage.Failed }
+                }[PKG]!!
+
+            assertEquals(1, multi.calls.size)
+            assertEquals(0, refetcher.calls.size)
+            assertEquals(1, downloader.directUrls.size)
+        }
+
+    @Test
+    fun aFailedDownloadKeepsItsCodeAndNeverTheInternalText(): Unit =
+        runBlocking {
+            val storageFull = DownloadFailureException(FailureCode.InsufficientStorage, message = "need 5 bytes, available 1 bytes")
+            val refused = DownloadFailureException(FailureCode.NetworkUnreachable, message = "channelSuspended")
+            val forbidden = DownloadFailureException(FailureCode.AuthRequired, message = "HTTP 403")
+            val stalled = IOException("Download stalled")
+            val withDirect =
+                mapOf(
+                    storageFull to FailureCode.InsufficientStorage,
+                    refused to FailureCode.NetworkUnreachable,
+                    forbidden to FailureCode.Unexpected,
+                    stalled to FailureCode.NetworkUnreachable,
+                    DownloadHttpStatusException(500) to FailureCode.Unexpected,
+                )
+            val onlyMirrors =
+                mapOf(
+                    storageFull to FailureCode.InsufficientStorage,
+                    refused to FailureCode.MirrorFailed,
+                    forbidden to FailureCode.MirrorFailed,
+                    stalled to FailureCode.MirrorFailed,
+                )
+            val saved = ProxyManager.captureTestSnapshot()
+            try {
+                ProxyManager.setRoutePlan(RoutePlanSnapshot(preference = MirrorPreference.DirectOnly))
+                for ((failure, code) in withDirect) assertFailsWithCode(failure, code)
+                ProxyManager.setRoutePlan(
+                    RoutePlanSnapshot(preference = MirrorPreference.PinnedSingle("gh_proxy_com", onlyThisMirror = true)),
+                )
+                for ((failure, code) in onlyMirrors) assertFailsWithCode(failure, code)
+            } finally {
+                ProxyManager.restoreTestSnapshot(saved)
+            }
+        }
+
+    private suspend fun CoroutineScope.assertFailsWithCode(
+        failure: Exception,
+        code: FailureCode,
+    ) {
+        val orchestrator =
+            orchestrator(
+                downloader = TrackingDownloader(),
+                multi = FatalMultiSource(failure),
+                verifier = RecordingVerifier(),
+                repo = FakeInstalledAppsRepository(),
+                notifier = RecordingNotifier(),
+                refetcher = RecordingRefetcher(null),
+                scope = this,
+            )
+
+        orchestrator.enqueue(spec())
+        val entry =
+            withTimeout(AWAIT_MS) {
+                orchestrator.downloads.first { it[PKG]?.stage == DownloadStage.Failed }
+            }[PKG]!!
+
+        assertEquals(code, entry.failureCode, "failure=$failure")
+        assertNull(entry.errorMessage)
+    }
 
     @Test
     fun theGoneAssetIsRefetchedFromTheHostAndTheDownloadEndsOnTheReplacement() =
@@ -116,7 +259,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
             val downloader = TrackingDownloader()
             val multi = ThrowingOnceMultiSource()
             val verifier = RecordingVerifier()
-            val repo = RecordingInstalledAppsRepository()
+            val repo = FakeInstalledAppsRepository()
             val notifier = RecordingNotifier()
             val refetcher =
                 RecordingRefetcher(
@@ -174,7 +317,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
             val downloader = TrackingDownloader()
             val multi = ThrowingOnceMultiSource()
             val verifier = RecordingVerifier()
-            val repo = RecordingInstalledAppsRepository()
+            val repo = FakeInstalledAppsRepository()
             val notifier = RecordingNotifier()
             val refetcher = RecordingRefetcher(null)
             val orchestrator = orchestrator(downloader, multi, verifier, repo, notifier, refetcher, scope = this)
@@ -187,11 +330,76 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
 
             assertEquals(listOf(OLD_URL), multi.calls, "the dead URL is attempted only once")
             assertEquals(1, refetcher.calls.size)
-            assertEquals(
-                "Unexpected code 404",
-                entry.errorMessage,
-                "the user-visible failure keeps its exact message when no replacement exists",
-            )
+            assertEquals(FailureCode.AssetExpired, entry.failureCode)
+        }
+
+    @Test
+    fun aDeadLinkSaysWhenOnlySigningInCanFindTheFile() =
+        runBlocking {
+            val downloader = TrackingDownloader()
+            val multi = ThrowingOnceMultiSource()
+            val repo = FakeInstalledAppsRepository()
+            val refetcher = RecordingRefetcher(null, AssetRefetchOutcome.Unverifiable(FailureCode.AuthRequired))
+            val orchestrator =
+                orchestrator(downloader, multi, RecordingVerifier(), repo, RecordingNotifier(), refetcher, scope = this)
+
+            orchestrator.enqueue(spec())
+            val entry =
+                withTimeout(AWAIT_MS) {
+                    orchestrator.downloads.first { it[PKG]?.stage == DownloadStage.Failed }
+                }[PKG]!!
+
+            assertEquals(FailureCode.AuthRequired, entry.failureCode)
+        }
+
+    @Test
+    fun aBrokenMirrorIsReportedAsSuchUnlessAFreshLookConfirmsTheFileIsGone(): Unit =
+        runBlocking {
+            val expected =
+                mapOf(
+                    AssetRefetchOutcome.Unverifiable(FailureCode.AuthRequired) to FailureCode.MirrorFailed,
+                    AssetRefetchOutcome.Unchanged to FailureCode.MirrorFailed,
+                    AssetRefetchOutcome.Removed to FailureCode.AssetExpired,
+                )
+            for ((outcome, code) in expected) {
+                val orchestrator =
+                    orchestrator(
+                        downloader = TrackingDownloader(),
+                        multi = FatalMultiSource(AssetSourceGoneException(200, failureCode = FailureCode.MirrorFailed)),
+                        verifier = RecordingVerifier(),
+                        repo = FakeInstalledAppsRepository(),
+                        notifier = RecordingNotifier(),
+                        refetcher = RecordingRefetcher(null, outcome),
+                        scope = this,
+                    )
+
+                orchestrator.enqueue(spec())
+                val entry =
+                    withTimeout(AWAIT_MS) {
+                        orchestrator.downloads.first { it[PKG]?.stage == DownloadStage.Failed }
+                    }[PKG]!!
+
+                assertEquals(code, entry.failureCode, "outcome=$outcome")
+            }
+        }
+
+    @Test
+    fun aRebuiltFileInTheSameReleaseIsReportedAsReplaced() =
+        runBlocking {
+            val downloader = TrackingDownloader()
+            val multi = ThrowingOnceMultiSource()
+            val repo = FakeInstalledAppsRepository()
+            val refetcher = RecordingRefetcher(spec().copy(asset = newAsset()))
+            val orchestrator =
+                orchestrator(downloader, multi, RecordingVerifier(), repo, RecordingNotifier(), refetcher, scope = this)
+
+            orchestrator.enqueue(spec())
+            val entry =
+                withTimeout(AWAIT_MS) {
+                    orchestrator.downloads.first { it[PKG]?.stage == DownloadStage.AwaitingInstall }
+                }[PKG]!!
+
+            assertTrue(entry.isFileReplaced)
         }
 
     @Test
@@ -212,7 +420,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
                     primaryAsset = renamed,
                     variantWasLost = false,
                 )
-            val repo = RecordingInstalledAppsRepository(tracked = resolved)
+            val repo = FakeInstalledAppsRepository(trackedRelease = resolved)
             val notifier = RecordingNotifier()
             val refetcher = RecordingRefetcher(null)
             val orchestrator = orchestrator(downloader, multi, verifier, repo, notifier, refetcher, scope = this)
@@ -256,7 +464,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
                     primaryAsset = latest,
                     variantWasLost = false,
                 )
-            val repo = RecordingInstalledAppsRepository(tracked = resolved)
+            val repo = FakeInstalledAppsRepository(trackedRelease = resolved)
             val notifier = RecordingNotifier()
             val refetcher = RecordingRefetcher(null)
             val orchestrator = orchestrator(downloader, multi, verifier, repo, notifier, refetcher, scope = this)
@@ -269,7 +477,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
 
             assertEquals(listOf(OLD_URL), multi.calls, "a version nobody picked is never downloaded")
             assertEquals(listOf(PKG), repo.resolvedPackages)
-            assertEquals("Unexpected code 404", entry.errorMessage)
+            assertEquals(FailureCode.AssetExpired, entry.failureCode)
         }
 
     @Test
@@ -284,6 +492,15 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
 
         assertEquals(replacement, refetched?.asset)
         assertEquals(OLD_TAG, refetched?.releaseTag, "a re-upload does not move the release")
+    }
+
+    @Test
+    fun aRebuiltNightlyBringsItsOwnTime() {
+        val nightly = spec().copy(releaseTag = "nightly", releasePublishedAt = "2026-10-01T00:00:00Z")
+        val replacement = newAsset().copy(updatedAt = "2026-10-03T00:00:00Z")
+        val window = listOf(release(tag = "nightly", assets = listOf(replacement)))
+
+        assertEquals("2026-10-03T00:00:00Z", assetReplacementFor(nightly, window)?.releasePublishedAt)
     }
 
     @Test
@@ -302,6 +519,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
 
         assertEquals(newAsset(), refetched?.asset)
         assertEquals(NEW_TAG, refetched?.releaseTag)
+        assertEquals("2026-10-09T08:02:05Z", refetched?.releasePublishedAt)
     }
 
     @Test
@@ -359,10 +577,28 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
         }
     }
 
+    private class FatalMultiSource(
+        private val failure: Throwable,
+    ) : MultiSourceDownloader {
+        val calls = mutableListOf<String>()
+
+        override fun download(
+            githubUrl: String,
+            suggestedFileName: String?,
+            identity: AssetIdentity?,
+        ): Flow<DownloadProgress> {
+            calls += githubUrl
+            throw failure
+        }
+    }
+
     private class RecordingRefetcher(
         private val result: DownloadSpec?,
+        private val outcome: AssetRefetchOutcome? = null,
     ) : AssetSourceRefetcher {
         val calls = mutableListOf<DownloadSpec>()
+
+        override suspend fun refetchOutcome(spec: DownloadSpec): AssetRefetchOutcome = outcome ?: super.refetchOutcome(spec)
 
         override suspend fun refetch(spec: DownloadSpec): DownloadSpec? {
             calls += spec
@@ -385,12 +621,17 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
     }
 
     private class TrackingDownloader : Downloader {
+        val directUrls = mutableListOf<String>()
+
         override fun download(
             url: String,
             suggestedFileName: String?,
             bypassMirror: Boolean,
             identity: AssetIdentity?,
-        ): Flow<DownloadProgress> = error("the direct fallback is not part of these paths")
+        ): Flow<DownloadProgress> {
+            directUrls += url
+            error("the direct fallback is not part of these paths")
+        }
 
         override suspend fun discardPartial(fileName: String): Boolean = false
 
@@ -404,159 +645,6 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
         override suspend fun getDownloadedFilePath(fileName: String): String = "/tmp/komi-refetch-test/$fileName"
 
         override suspend fun cancelDownload(fileName: String): Boolean = false
-    }
-
-    private class RecordingInstalledAppsRepository(
-        private val tracked: zed.rainxch.core.domain.utils.ResolvedRelease? = null,
-    ) : InstalledAppsRepository {
-        var pendingPathVersion: String? = null
-        var pendingAssetName: String? = null
-        val resolvedPackages = mutableListOf<String>()
-
-        override suspend fun resolveTrackedRelease(packageName: String): zed.rainxch.core.domain.utils.ResolvedRelease? {
-            resolvedPackages += packageName
-            return tracked
-        }
-
-        override suspend fun checkForUpdatesWithReleases(
-            packageName: String,
-            releases: List<zed.rainxch.core.domain.model.account.github.GithubRelease>,
-        ): Boolean = false
-
-        override suspend fun markAwaitingInstall(
-            packageName: String,
-            path: String,
-            version: String?,
-            assetName: String?,
-            releaseId: Long?,
-            assetId: Long?,
-            releasePublishedAt: String?,
-            assetDigest: String?,
-        ) {
-            pendingPathVersion = version
-            pendingAssetName = assetName
-        }
-
-        override suspend fun discardParkedInstall(
-            packageName: String,
-            expectedPath: String?,
-        ): ParkedInstallDisposal = ParkedInstallDisposal.Discarded
-
-        override suspend fun setPendingInstallFilePath(
-            packageName: String,
-            path: String?,
-            version: String?,
-            assetName: String?,
-        ) {
-            pendingPathVersion = version
-        }
-
-        override fun getAllInstalledApps(): Flow<List<InstalledApp>> = emptyFlow()
-
-        override fun getAppsWithUpdates(): Flow<List<InstalledApp>> = emptyFlow()
-
-        override fun getUpdateCount(): Flow<Int> = flowOf(0)
-
-        override suspend fun getAppByPackage(packageName: String): InstalledApp? = null
-
-        override suspend fun getAppByRepoId(repoId: Long): InstalledApp? = null
-
-        override fun getAppByRepoIdAsFlow(repoId: Long): Flow<InstalledApp?> = flowOf(null)
-
-        override suspend fun getAppsByRepoId(repoId: Long): List<InstalledApp> = emptyList()
-
-        override fun getAppsByRepoIdAsFlow(repoId: Long): Flow<List<InstalledApp>> = emptyFlow()
-
-        override suspend fun isAppInstalled(repoId: Long): Boolean = false
-
-        override suspend fun saveInstalledApp(app: InstalledApp) = Unit
-
-        override suspend fun deleteInstalledApp(packageName: String) = Unit
-
-        override suspend fun checkForUpdates(packageName: String): Boolean = false
-
-        override suspend fun checkAllForUpdates() = Unit
-
-        override suspend fun updateAppVersion(
-            packageName: String,
-            newTag: String,
-            newReleaseId: Long?,
-            newAssetId: Long?,
-            newAssetDigest: String?,
-            newReleasePublishedAt: String?,
-            newAssetName: String?,
-            newAssetUrl: String?,
-            newVersionName: String,
-            newVersionCode: Long,
-            signingFingerprint: String?,
-            isPendingInstall: Boolean,
-        ) = Unit
-
-        override suspend fun clearInstallBinding(packageName: String) = Unit
-
-        override suspend fun updateApp(app: InstalledApp) = Unit
-
-        override suspend fun updateInstalledVersion(
-            packageName: String,
-            installedVersion: String,
-            installedVersionName: String?,
-            installedVersionCode: Long,
-            isUpdateAvailable: Boolean,
-        ) = Unit
-
-        override suspend fun updateSigningFingerprint(
-            packageName: String,
-            signingFingerprint: String,
-        ) = Unit
-
-        override suspend fun updatePendingStatus(
-            packageName: String,
-            isPending: Boolean,
-        ) = Unit
-
-        override suspend fun setIncludePreReleases(
-            packageName: String,
-            enabled: Boolean,
-        ) = Unit
-
-        override suspend fun setUpdateCheckEnabled(
-            packageName: String,
-            enabled: Boolean,
-        ) = Unit
-
-        override suspend fun setAssetFilter(
-            packageName: String,
-            regex: String?,
-            fallbackToOlderReleases: Boolean,
-        ) = Unit
-
-        override suspend fun setPreferredVariant(
-            packageName: String,
-            variant: String?,
-            tokens: String?,
-            glob: String?,
-            pickedIndex: Int?,
-            siblingCount: Int?,
-        ) = Unit
-
-        override suspend fun clearPreferredVariant(packageName: String) = Unit
-
-        override suspend fun setSkippedReleaseTag(
-            packageName: String,
-            tag: String?,
-        ) = Unit
-
-        override fun getAppsWithSkippedReleaseTag(): Flow<List<InstalledApp>> = emptyFlow()
-
-        override suspend fun previewMatchingAssets(
-            owner: String,
-            repo: String,
-            regex: String?,
-            includePreReleases: Boolean,
-            fallbackToOlderReleases: Boolean,
-        ): MatchingPreview = error("previewMatchingAssets is not part of this path")
-
-        override suspend fun <R> executeInTransaction(block: suspend () -> R): R = block()
     }
 
     private class RecordingNotifier : PendingInstallNotifier {
@@ -577,6 +665,7 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
         override suspend fun install(
             filePath: String,
             extOrMime: String,
+            allowUserActionPrompt: Boolean,
         ): InstallOutcome = error("a deferred download must not install")
 
         override fun uninstall(packageName: String) = Unit
@@ -629,6 +718,26 @@ class DefaultDownloadOrchestratorAssetRefetchTest {
         override suspend fun currentToken(): GithubDeviceTokenSuccessDto? = null
 
         override fun blockingCurrentToken(): GithubDeviceTokenSuccessDto? = null
+
+        override suspend fun save(token: GithubDeviceTokenSuccessDto) = Unit
+
+        override suspend fun clear() = Unit
+
+        override suspend fun isTokenExpired(): Boolean = false
+    }
+
+    private object AuthenticatedTokenStore : TokenStore {
+        private val token =
+            GithubDeviceTokenSuccessDto(
+                accessToken = "test-token",
+                tokenType = "bearer",
+            )
+
+        override fun tokenFlow(): Flow<GithubDeviceTokenSuccessDto?> = flowOf(token)
+
+        override suspend fun currentToken(): GithubDeviceTokenSuccessDto? = token
+
+        override fun blockingCurrentToken(): GithubDeviceTokenSuccessDto? = token
 
         override suspend fun save(token: GithubDeviceTokenSuccessDto) = Unit
 

@@ -1,3 +1,5 @@
+import org.gradle.api.tasks.PathSensitivity
+
 plugins {
     alias(libs.plugins.kotlin.jvm)
 }
@@ -9,5 +11,17 @@ dependencies {
 
 tasks.test {
     useJUnitPlatform()
-    outputs.upToDateWhen { false }
+    inputs
+        .files(
+            fileTree(rootDir) {
+                include(
+                    "core/**/src/**/*.kt",
+                    "feature/**/src/**/*.kt",
+                    "composeApp/src/**/*.kt",
+                    "androidApp/src/**/*.kt",
+                    "**/*.md",
+                )
+                exclude(".git/**", ".gradle/**", "**/build/**", ".claude/**")
+            },
+        ).withPathSensitivity(PathSensitivity.RELATIVE)
 }

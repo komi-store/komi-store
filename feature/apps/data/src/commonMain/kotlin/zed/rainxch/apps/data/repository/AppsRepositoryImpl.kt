@@ -3,13 +3,11 @@ package zed.rainxch.apps.data.repository
 import io.ktor.client.HttpClient
 import io.ktor.client.request.get
 import io.ktor.client.request.header
-import io.ktor.client.request.parameter
 import io.ktor.http.HttpHeaders
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -18,36 +16,53 @@ import zed.rainxch.apps.domain.model.GithubRepoInfo
 import zed.rainxch.apps.domain.model.ImportFormat
 import zed.rainxch.apps.domain.model.ImportResult
 import zed.rainxch.apps.domain.repository.AppsRepository
+import zed.rainxch.core.data.data_source.TokenStore
 import zed.rainxch.core.data.dto.GithubRepoNetworkModel
-import zed.rainxch.core.data.dto.ReleaseNetwork
-import zed.rainxch.core.data.mappers.toDomain
 import zed.rainxch.core.data.mappers.toExportedAppOrSkip
 import zed.rainxch.core.data.mappers.toObtainiumApp
 import zed.rainxch.core.data.network.BackendApiClient
+import zed.rainxch.core.data.network.GatewayNetworkRunner
 import zed.rainxch.core.data.network.GitHubClientProvider
+import zed.rainxch.core.data.network.HttpStatusException
 import zed.rainxch.core.data.network.executeRequest
 import zed.rainxch.core.data.network.shouldFallbackToGithubOrRethrow
+import zed.rainxch.core.data.scheduling.NetworkGateway
+import zed.rainxch.core.data.scheduling.NetworkSource
+import zed.rainxch.core.data.scheduling.NetworkTrafficClass
 import zed.rainxch.core.domain.helpers.AppLauncher
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.account.github.GithubRelease
-import zed.rainxch.core.domain.model.account.github.isEffectivelyPreRelease
 import zed.rainxch.core.domain.model.error.RateLimitException
+import zed.rainxch.core.domain.model.error.RateLimitInfo
 import zed.rainxch.core.domain.model.installation.DeviceApp
 import zed.rainxch.core.domain.model.installation.InstallSource
 import zed.rainxch.core.domain.model.installation.InstalledApp
+import zed.rainxch.core.domain.model.installation.isReallyInstalled
 import zed.rainxch.core.domain.model.repository.RepositorySource
 import zed.rainxch.core.domain.model.transfer.ExportedApp
 import zed.rainxch.core.domain.model.transfer.ExportedAppList
 import zed.rainxch.core.domain.model.transfer.ObtainiumExport
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
+import zed.rainxch.core.domain.scheduling.FailureCode
+import zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException
+import zed.rainxch.core.domain.scheduling.GatewayAccessNotice
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.TaskDemand
+import zed.rainxch.core.domain.scheduling.TaskFailure
 import zed.rainxch.core.domain.system.PackageMonitor
+import zed.rainxch.core.domain.update.ObservationFetchOptions
+import zed.rainxch.core.domain.update.ObservationFetchOutcome
+import zed.rainxch.core.domain.update.ReleaseCandidate
+import zed.rainxch.core.domain.update.ReleaseObservationPort
+import zed.rainxch.core.domain.update.RepoObservationTarget
+import zed.rainxch.core.domain.update.VersionCoordinate
 import zed.rainxch.core.domain.utils.AssetVariant
 import zed.rainxch.core.domain.utils.RepositoryUrlParser
 import zed.rainxch.core.domain.utils.VersionMath
 import kotlin.time.Clock
-import kotlin.time.TimeSource
 
+@Suppress("LargeClass", "LongParameterList")
 class AppsRepositoryImpl(
     private val appLauncher: AppLauncher,
     private val appsRepository: InstalledAppsRepository,
@@ -57,9 +72,26 @@ class AppsRepositoryImpl(
     private val packageMonitor: PackageMonitor,
     private val tweaksRepository: TweaksRepository,
     private val forgejoClientRegistry: zed.rainxch.core.data.network.ForgejoClientRegistry,
+    private val releaseObservationPort: ReleaseObservationPort,
+    gateway: NetworkGateway? = null,
+    private val tokenStore: TokenStore? = null,
 ) : AppsRepository {
     private val httpClient: HttpClient get() = clientProvider.client
+    private val networkRunner = GatewayNetworkRunner(gateway)
     private val json = Json { ignoreUnknownKeys = true }
+
+    private suspend fun isSignedIn(): Boolean =
+        try {
+            tokenStore
+                ?.currentToken()
+                ?.accessToken
+                ?.trim()
+                ?.isNotEmpty() == true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            false
+        }
 
     override suspend fun getApps(): Flow<List<InstalledApp>> = appsRepository.getAllInstalledApps()
 
@@ -86,65 +118,20 @@ class AppsRepositoryImpl(
         repo: String,
         includePreReleases: Boolean,
         sourceHost: String?,
-    ): GithubRelease? {
-        if (sourceHost != null) {
-            return fetchForgejoLatestRelease(sourceHost, owner, repo, includePreReleases)
-        }
-        val backendStart = TimeSource.Monotonic.markNow()
-        val backendResult = backendApiClient.getReleases(owner, repo, perPage = 10)
-        backendResult.fold(
-            onSuccess = { releases ->
-                logger.debug(
-                    "Backend releases for $owner/$repo took ${backendStart.elapsedNow().inWholeMilliseconds} ms",
-                )
-                return releases
-                    .asSequence()
-                    .filter { it.draft != true }
-                    .filter { includePreReleases || it.prerelease != true }
-                    .maxByOrNull { it.publishedAt ?: it.createdAt ?: "" }
-                    ?.toDomain()
-            },
-            onFailure = { error ->
-                if (!shouldFallbackToGithubOrRethrow(error)) return null
-                logger.warn(
-                    "Backend releases for $owner/$repo failed after " +
-                        "${backendStart.elapsedNow().inWholeMilliseconds} ms (${error.message}), asking GitHub directly",
-                )
-            },
-        )
-
-        val githubStart = TimeSource.Monotonic.markNow()
-        return try {
-            val releases =
-                withTimeoutOrNull(DIRECT_RELEASES_TIMEOUT_MS) {
-                    httpClient
-                        .executeRequest<List<ReleaseNetwork>> {
-                            get("/repos/$owner/$repo/releases") {
-                                header(HttpHeaders.Accept, "application/vnd.github+json")
-                                parameter("per_page", 10)
-                            }
-                        }.getOrThrow()
-                } ?: throw IllegalStateException("GitHub did not answer within ${DIRECT_RELEASES_TIMEOUT_MS / 1000} s")
-            logger.debug("GitHub releases for $owner/$repo took ${githubStart.elapsedNow().inWholeMilliseconds} ms")
-
-            releases
-                .asSequence()
-                .filter { it.draft != true }
-                .filter { includePreReleases || it.prerelease != true }
-                .maxByOrNull { it.publishedAt ?: it.createdAt ?: "" }
-                ?.toDomain()
-        } catch (e: RateLimitException) {
-            throw e
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            logger.error(
-                "Failed to fetch latest release for $owner/$repo from GitHub after " +
-                    "${githubStart.elapsedNow().inWholeMilliseconds} ms: ${e.message}",
-            )
-            null
-        }
-    }
+    ): GithubRelease? =
+        releaseObservationPort
+            .fetchLatestChannelRelease(
+                target = RepoObservationTarget(sourceHost = sourceHost, owner = owner, repo = repo),
+                options =
+                    ObservationFetchOptions(
+                        demand = TaskDemand.ForegroundNeeded,
+                        userInitiated = true,
+                        residency = RequestResidency.BackgroundResident,
+                    ),
+                includePreReleases = includePreReleases,
+                logger = logger,
+                action = "fetch latest release for $owner/$repo",
+            )?.toGithubRelease()
 
     override suspend fun getDeviceApps(): List<DeviceApp> = packageMonitor.getAllInstalledApps()
 
@@ -159,48 +146,87 @@ class AppsRepositoryImpl(
         owner: String,
         repo: String,
         sourceHost: String?,
+    ): GithubRepoInfo? = fetchRepoInfoInternal(owner, repo, sourceHost, NetworkTrafficClass.InteractiveUi)
+
+    private suspend fun fetchRepoInfoInternal(
+        owner: String,
+        repo: String,
+        sourceHost: String?,
+        trafficClass: NetworkTrafficClass,
     ): GithubRepoInfo? {
         if (sourceHost != null) {
-            return fetchForgejoRepoInfo(sourceHost, owner, repo)
+            return fetchForgejoRepoInfo(sourceHost, owner, repo, trafficClass)
         }
-        val backendResult = backendApiClient.getRepo(owner, repo)
-        backendResult.fold(
-            onSuccess = { backendRepo ->
-                val includePreReleases = tweaksRepository.getIncludePreReleases().first()
-                val latestTag =
-                    if (includePreReleases || backendRepo.latestReleaseTag == null) {
-                        resolveLatestTagViaReleases(owner, repo, includePreReleases)
-                            ?: backendRepo.latestReleaseTag
-                    } else {
-                        backendRepo.latestReleaseTag
-                    }
-                return GithubRepoInfo(
-                    id = backendRepo.id,
-                    name = backendRepo.name,
-                    owner = backendRepo.owner.login,
-                    ownerAvatarUrl = backendRepo.owner.avatarUrl.orEmpty(),
-                    description = backendRepo.description,
-                    language = backendRepo.language,
-                    htmlUrl = backendRepo.htmlUrl,
-                    latestReleaseTag = latestTag,
-                )
-            },
-            onFailure = { error ->
-                if (!shouldFallbackToGithubOrRethrow(error)) return null
-            },
-        )
+        val signedIn = isSignedIn()
+        val demand = GatewayNetworkRunner.defaultDemandFor(trafficClass)
+        val backendResult =
+            networkRunner.runBackendResult(
+                OWNER,
+                "apps-repo:$owner/$repo",
+                NetworkSource.Browse,
+                trafficClass,
+                demand,
+                hasNextHop = signedIn,
+            ) {
+                backendApiClient.getRepo(owner, repo)
+            }
+        return if (backendResult.isSuccess) {
+            buildBackendRepoInfo(owner, repo, backendResult.getOrThrow(), trafficClass)
+        } else {
+            val backendError = backendResult.exceptionOrNull()
+            val canFallback =
+                backendError == null ||
+                    shouldFallbackToGithubOrRethrow(backendError, isSignedIn = signedIn)
+            if (canFallback) fetchRepoInfoFromGithub(owner, repo, trafficClass, demand) else null
+        }
+    }
 
-        return try {
+    private suspend fun buildBackendRepoInfo(
+        owner: String,
+        repo: String,
+        backendRepo: zed.rainxch.core.data.dto.BackendRepoResponse,
+        trafficClass: NetworkTrafficClass,
+    ): GithubRepoInfo {
+        val includePreReleases = tweaksRepository.getIncludePreReleases().first()
+        val latestTag =
+            if (includePreReleases || backendRepo.latestReleaseTag == null) {
+                resolveLatestTagViaReleases(owner, repo, includePreReleases, trafficClass)
+                    ?: backendRepo.latestReleaseTag
+            } else {
+                backendRepo.latestReleaseTag
+            }
+        return GithubRepoInfo(
+            id = backendRepo.id,
+            name = backendRepo.name,
+            owner = backendRepo.owner.login,
+            ownerAvatarUrl = backendRepo.owner.avatarUrl.orEmpty(),
+            description = backendRepo.description,
+            language = backendRepo.language,
+            htmlUrl = backendRepo.htmlUrl,
+            latestReleaseTag = latestTag,
+        )
+    }
+
+    @Suppress("SwallowedException")
+    private suspend fun fetchRepoInfoFromGithub(
+        owner: String,
+        repo: String,
+        trafficClass: NetworkTrafficClass,
+        demand: TaskDemand,
+    ): GithubRepoInfo? =
+        try {
             val repoModel =
-                httpClient
-                    .executeRequest<GithubRepoNetworkModel> {
-                        get("/repos/$owner/$repo") {
-                            header(HttpHeaders.Accept, "application/vnd.github+json")
+                networkRunner
+                    .runGithubResult(OWNER, "apps-repo-gh:$owner/$repo", NetworkSource.Browse, trafficClass, demand) {
+                        httpClient.executeRequest<GithubRepoNetworkModel> {
+                            get("/repos/$owner/$repo") {
+                                header(HttpHeaders.Accept, "application/vnd.github+json")
+                            }
                         }
                     }.getOrThrow()
 
             val includePreReleases = tweaksRepository.getIncludePreReleases().first()
-            val latestTag = resolveLatestTagViaReleases(owner, repo, includePreReleases)
+            val latestTag = resolveLatestTagViaReleases(owner, repo, includePreReleases, trafficClass)
 
             GithubRepoInfo(
                 id = repoModel.id,
@@ -212,58 +238,40 @@ class AppsRepositoryImpl(
                 htmlUrl = repoModel.htmlUrl,
                 latestReleaseTag = latestTag,
             )
-        } catch (e: RateLimitException) {
-            throw e
         } catch (e: CancellationException) {
             throw e
+        } catch (e: GatewayAccessDeniedException) {
+            throw e
+        } catch (e: RateLimitException) {
+            throw e
+        } catch (e: HttpStatusException) {
+            if (e.isRateLimitedResponse) throw e.toRateLimitExceptionOrNull()!!
+            logger.error("Failed to fetch repo info for $owner/$repo: ${e.message}")
+            null
         } catch (e: Exception) {
             logger.error("Failed to fetch repo info for $owner/$repo: ${e.message}")
             null
         }
-    }
 
     private suspend fun resolveLatestTagViaReleases(
         owner: String,
         repo: String,
         includePreReleases: Boolean,
-    ): String? {
-        val backendReleases = backendApiClient.getReleases(owner, repo, perPage = 5)
-        backendReleases.fold(
-            onSuccess = { releases ->
-                return releases
-                    .asSequence()
-                    .filter { it.draft != true }
-                    .filter { includePreReleases || it.prerelease != true }
-                    .maxByOrNull { it.publishedAt ?: it.createdAt ?: "" }
-                    ?.tagName
-            },
-            onFailure = { error ->
-                if (!shouldFallbackToGithubOrRethrow(error)) return null
-            },
-        )
-
-        return try {
-            val releases =
-                httpClient
-                    .executeRequest<List<ReleaseNetwork>> {
-                        get("/repos/$owner/$repo/releases") {
-                            header(HttpHeaders.Accept, "application/vnd.github+json")
-                            parameter("per_page", 5)
-                        }
-                    }.getOrThrow()
-
-            releases
-                .asSequence()
-                .filter { it.draft != true }
-                .filter { includePreReleases || it.prerelease != true }
-                .maxByOrNull { it.publishedAt ?: it.createdAt ?: "" }
-                ?.tagName
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            null
-        }
-    }
+        trafficClass: NetworkTrafficClass,
+    ): String? =
+        releaseObservationPort
+            .fetchLatestChannelRelease(
+                target = RepoObservationTarget(sourceHost = null, owner = owner, repo = repo),
+                options =
+                    ObservationFetchOptions(
+                        demand = GatewayNetworkRunner.defaultDemandFor(trafficClass),
+                        userInitiated = trafficClass == NetworkTrafficClass.InteractiveUi,
+                        residency = RequestResidency.BackgroundResident,
+                    ),
+                includePreReleases = includePreReleases,
+                logger = logger,
+                action = "resolve latest tag for $owner/$repo",
+            )?.tagName
 
     override suspend fun linkAppToRepo(
         deviceApp: DeviceApp,
@@ -301,22 +309,13 @@ class AppsRepositoryImpl(
         val resolvedGlob = assetGlobPattern ?: freshFingerprint?.glob
         val resolvedSiblingCount = pickedAssetSiblingCount.takeIf { it > 0 }
 
-        // Store the release tag (not the APK versionName) when the two can't be reconciled,
-        // so update checks compare tag-vs-tag instead of false-nagging (GH#729).
-        val reconcilable =
-            VersionMath.versionsReconcilable(deviceApp.versionName, repoInfo.latestReleaseTag)
-        val initialIsUpdateAvailable =
-            reconcilable &&
-                VersionMath.isVersionNewer(
-                    candidate = repoInfo.latestReleaseTag,
-                    current = deviceApp.versionName,
-                )
-        val initialInstalledVersion =
-            if (reconcilable) {
-                deviceApp.versionName ?: "unknown"
-            } else {
-                repoInfo.latestReleaseTag ?: deviceApp.versionName ?: "unknown"
-            }
+        val (initialInstalledVersion, initialIsUpdateAvailable) =
+            resolveInitialLinkState(
+                versionName = deviceApp.versionName,
+                latestReleaseTag = repoInfo.latestReleaseTag,
+            )
+
+        val systemLastUpdateTime = packageMonitor.safeLastUpdateTime(deviceApp.packageName)
 
         val installedApp =
             InstalledApp(
@@ -349,6 +348,7 @@ class AppsRepositoryImpl(
                 installedVersionName = deviceApp.versionName,
                 installedVersionCode = deviceApp.versionCode,
                 signingFingerprint = deviceApp.signingFingerprint,
+                boundAt = systemLastUpdateTime,
                 includePreReleases = globalPreRelease,
                 assetFilterRegex = normalizedFilter,
                 fallbackToOlderReleases = fallbackToOlderReleases,
@@ -365,7 +365,7 @@ class AppsRepositoryImpl(
     }
 
     override suspend fun exportApps(): String {
-        val apps = appsRepository.getAllInstalledApps().first()
+        val apps = appsRepository.getAllInstalledApps().first().filter { it.isReallyInstalled() }
         val exported =
             ExportedAppList(
                 version = 4,
@@ -391,7 +391,7 @@ class AppsRepositoryImpl(
     }
 
     override suspend fun exportObtainium(): String {
-        val apps = appsRepository.getAllInstalledApps().first()
+        val apps = appsRepository.getAllInstalledApps().first().filter { it.isReallyInstalled() }
         val export =
             ObtainiumExport(
                 apps = apps.map { it.toObtainiumApp() },
@@ -506,7 +506,13 @@ class AppsRepositoryImpl(
                     continue
                 }
                 val sourceHost = (source as? RepositorySource.Forgejo)?.host
-                val repoInfo = fetchRepoInfo(exportedApp.repoOwner, exportedApp.repoName, sourceHost)
+                val repoInfo =
+                    fetchRepoInfoInternal(
+                        exportedApp.repoOwner,
+                        exportedApp.repoName,
+                        sourceHost,
+                        NetworkTrafficClass.BatchScan,
+                    )
                 if (repoInfo == null) {
                     failed += label
                     continue
@@ -533,6 +539,8 @@ class AppsRepositoryImpl(
                     sourceHost = sourceHost,
                 )
                 imported += label
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 logger.error("Failed to import $label: ${e.message}")
                 failed += label
@@ -592,7 +600,8 @@ class AppsRepositoryImpl(
                     notInstalled += label
                     continue
                 }
-                val repoInfo = fetchRepoInfo(exportedApp.repoOwner, exportedApp.repoName)
+                val repoInfo =
+                    fetchRepoInfoInternal(exportedApp.repoOwner, exportedApp.repoName, null, NetworkTrafficClass.BatchScan)
                 if (repoInfo == null) {
                     failed += label
                     continue
@@ -613,6 +622,8 @@ class AppsRepositoryImpl(
                     pickedAssetIndex = exportedApp.pickedAssetIndex,
                 )
                 imported += label
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 logger.error("Failed to import Obtainium app $label: ${e.message}")
                 failed += label
@@ -634,41 +645,26 @@ class AppsRepositoryImpl(
         )
     }
 
-    private suspend fun fetchForgejoLatestRelease(
-        host: String,
-        owner: String,
-        repo: String,
-        includePreReleases: Boolean,
-    ): GithubRelease? {
-        val client = forgejoClientRegistry.clientFor(host)
-        return try {
-            val releases =
-                client.getReleases(owner, repo, perPage = 10).getOrNull()
-                    ?: return null
-            releases
-                .asSequence()
-                .filter { it.draft != true }
-                .map { it.toDomain() }
-                .filter {
-                    includePreReleases || !it.isEffectivelyPreRelease()
-                }.maxByOrNull { it.publishedAt }
-        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            logger.error("Forgejo latest-release fetch failed for $host/$owner/$repo: ${e.message}")
-            null
-        }
-    }
-
     private suspend fun fetchForgejoRepoInfo(
         host: String,
         owner: String,
         repo: String,
+        trafficClass: NetworkTrafficClass,
     ): GithubRepoInfo? {
         val client = forgejoClientRegistry.clientFor(host)
+        val demand = GatewayNetworkRunner.defaultDemandFor(trafficClass)
         return try {
-            val repoModel = client.getRepository(owner, repo).getOrNull() ?: return null
-            val latestTag = client.getLatestRelease(owner, repo).getOrNull()?.tagName
+            val repoModel =
+                networkRunner
+                    .runForgejoResult(host, OWNER, "apps-fj-repo:$owner/$repo", NetworkSource.Browse, trafficClass, demand) {
+                        client.getRepository(owner, repo)
+                    }.getOrNull() ?: return null
+            val latestTag =
+                networkRunner
+                    .runForgejoResult(host, OWNER, "apps-fj-tag:$owner/$repo", NetworkSource.Browse, trafficClass, demand) {
+                        client.getLatestRelease(owner, repo)
+                    }.getOrNull()
+                    ?.tagName
             GithubRepoInfo(
                 id =
                     zed.rainxch.core.domain.utils.RepoIdCodec
@@ -681,7 +677,7 @@ class AppsRepositoryImpl(
                 htmlUrl = repoModel.htmlUrl,
                 latestReleaseTag = latestTag,
             )
-        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+        } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             logger.error("Forgejo repo fetch failed for $host/$owner/$repo: ${e.message}")
@@ -690,8 +686,114 @@ class AppsRepositoryImpl(
     }
 
     private companion object {
+        const val OWNER = "AppsRepository"
         const val UNKNOWN_PREVIEW_CHARS = 200
         const val OBTAINIUM_EXPORT_FORMAT_VERSION = 1
-        const val DIRECT_RELEASES_TIMEOUT_MS = 20_000L
     }
+}
+
+private const val MILLIS_PER_SECOND = 1_000L
+
+// Keep rolling tags unbound until the first probe verifies the installed bytes;
+// adopt non-rolling tags only when versionName cannot be reconciled (GH#729).
+private fun resolveInitialLinkState(
+    versionName: String?,
+    latestReleaseTag: String?,
+): Pair<String, Boolean> {
+    val latestIsRolling =
+        VersionCoordinate.classify(latestReleaseTag) is VersionCoordinate.OpaqueOrRolling
+    val reconcilable =
+        !latestIsRolling &&
+            VersionMath.versionsReconcilable(versionName, latestReleaseTag)
+    val updateAvailable =
+        reconcilable &&
+            VersionMath.isVersionNewer(candidate = latestReleaseTag, current = versionName)
+    val installedVersion =
+        if (reconcilable || latestIsRolling) {
+            versionName ?: "unknown"
+        } else {
+            latestReleaseTag ?: versionName ?: "unknown"
+        }
+    return installedVersion to updateAvailable
+}
+
+private suspend fun ReleaseObservationPort.fetchLatestChannelRelease(
+    target: RepoObservationTarget,
+    options: ObservationFetchOptions,
+    includePreReleases: Boolean,
+    logger: KomiStoreLogger,
+    action: String,
+): ReleaseCandidate? =
+    when (val outcome = fetchWindow(target = target, options = options)) {
+        is ObservationFetchOutcome.Success -> {
+            outcome.batch.releases.firstOrNull { includePreReleases || !it.isEffectivelyPreRelease }
+        }
+
+        ObservationFetchOutcome.Skipped -> {
+            null
+        }
+
+        is ObservationFetchOutcome.Failed -> {
+            handleObservationFailure(logger, outcome.failure, action)
+        }
+    }
+
+private fun handleObservationFailure(
+    logger: KomiStoreLogger,
+    failure: TaskFailure,
+    action: String,
+): Nothing? =
+    when (failure.code) {
+        FailureCode.CooldownActive -> {
+            throw RateLimitException(
+                RateLimitInfo(
+                    limit = 0,
+                    remaining = 0,
+                    resetTimestamp = 0L,
+                    resource = "apps",
+                    retryAfterSeconds = failure.retryAfterMs?.div(MILLIS_PER_SECOND),
+                ),
+            )
+        }
+
+        FailureCode.AuthRequired,
+        FailureCode.ResourceStuck,
+        -> {
+            throw GatewayAccessDeniedException(
+                notice = GatewayAccessNotice.AuthRequired,
+                failureCode = failure.code,
+                reason = failure.detail ?: failure.reasonCode,
+            )
+        }
+
+        else -> {
+            logger.error("Failed to $action: ${failure.detail ?: failure.reasonCode}")
+            null
+        }
+    }
+
+@Suppress("TooGenericExceptionCaught")
+private suspend fun PackageMonitor.safeLastUpdateTime(packageName: String): Long? =
+    try {
+        getInstalledPackageInfo(packageName)?.lastUpdateTime
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Exception) {
+        null
+    }
+
+private fun HttpStatusException.toRateLimitExceptionOrNull(): RateLimitException? {
+    if (!isRateLimitedResponse) return null
+    return RateLimitException(
+        rateLimitInfo =
+            RateLimitInfo(
+                limit = limit ?: 0,
+                remaining = remaining ?: 0,
+                resetTimestamp = resetEpochSeconds ?: 0L,
+                resource = "apps",
+                retryAfterSeconds = retryAfterSeconds,
+                serverDateHeader = httpDateHeader,
+                retryAfterHeader = retryAfterHeader,
+            ),
+    )
 }

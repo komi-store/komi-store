@@ -20,7 +20,7 @@ internal fun ImportStarsState.withFilteredCandidates(): ImportStarsState {
         }
     return copy(
         filteredCandidates = filtered,
-        pendingCount = candidates.count { !it.isAlreadyFavourited },
+        pendingCount = candidates.count { it.hasApp && !it.isAlreadyFavourited },
     )
 }
 

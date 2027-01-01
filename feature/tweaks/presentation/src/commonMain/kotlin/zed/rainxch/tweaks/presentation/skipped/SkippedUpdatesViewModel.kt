@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.repository.InstalledAppsRepository
+import zed.rainxch.core.domain.scheduling.TaskDemand
 
 class SkippedUpdatesViewModel(
     private val installedAppsRepository: InstalledAppsRepository,
@@ -60,7 +61,11 @@ class SkippedUpdatesViewModel(
         viewModelScope.launch {
             try {
                 installedAppsRepository.setSkippedReleaseTag(packageName, null)
-                installedAppsRepository.checkForUpdates(packageName)
+                installedAppsRepository.checkForUpdates(
+                    packageName = packageName,
+                    demand = TaskDemand.ForegroundNeeded,
+                    userInitiated = true,
+                )
                 _events.send(SkippedUpdatesEvent.Unskipped(appName.orEmpty()))
             } catch (e: CancellationException) {
                 throw e

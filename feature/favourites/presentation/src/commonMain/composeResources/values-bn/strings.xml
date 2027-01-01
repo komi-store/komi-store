@@ -1,0 +1,4 @@
+<resources>
+    <string name="import_stars_load_more">আরও লোড করুন</string>
+    <string name="import_stars_load_more_failed">আরও স্টার করা রিপোজিটরি লোড করা যায়নি। আবার চেষ্টা করুন।</string>
+</resources>

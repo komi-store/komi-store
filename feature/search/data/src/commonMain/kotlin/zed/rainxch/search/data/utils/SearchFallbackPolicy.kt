@@ -6,7 +6,8 @@ import zed.rainxch.core.data.network.HttpStatusException
 import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
 import zed.rainxch.core.domain.model.repository.PaginatedDiscoveryRepositories
 
-private const val MAX_AUTO_SKIP_PAGES = 3
+// With the first step, that is one whole GitHub page of 100 results.
+private const val MAX_AUTO_SKIP_PAGES = 4
 private val WORD_SEPARATORS = Regex("""[\s/_.\-"]+""")
 
 internal inline fun firstInstallablePage(

@@ -7,6 +7,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+@Suppress("LargeClass")
 class PartialDownloadLogicTest {
     @Test
     fun a_partial_is_named_from_the_deterministic_asset_name_with_no_uuid() {
@@ -48,7 +49,12 @@ class PartialDownloadLogicTest {
 
     @Test
     fun identity_survives_a_serialize_parse_round_trip() {
-        val identity = PartialIdentity(assetId = 42L, digest = "sha256:abc123", size = 1_000L)
+        val identity =
+            PartialIdentity(
+                assetId = 42L,
+                digest = "sha256:6ca13d52ca70c883e0f0bb101e425a89e8624de51db2d2392593af6a84118090",
+                size = 1_000L,
+            )
 
         assertEquals(identity, PartialIdentity.parse(identity.serialize()))
     }
@@ -73,11 +79,11 @@ class PartialDownloadLogicTest {
                 |
                 |futureField=whatever
                 |assetId=42
-                |digest=sha256:abc
+                |digest=sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
                 """.trimMargin(),
             )
 
-        assertEquals(PartialIdentity(42L, "sha256:abc", 1_000L), parsed)
+        assertEquals(PartialIdentity(42L, "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", 1_000L), parsed)
     }
 
     @Test
@@ -88,11 +94,17 @@ class PartialDownloadLogicTest {
         assertNull(PartialIdentity.parse("assetId=alsobad\nsize=10"), "assetId is garbage")
     }
 
-    private val incoming = PartialIdentity(assetId = 42L, digest = "sha256:new", size = 1_000L)
+    private val incoming =
+        PartialIdentity(assetId = 42L, digest = "sha256:11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437", size = 1_000L)
 
     @Test
     fun an_unknown_identity_never_resumes_a_valid_partial() {
-        val onDisk = PartialIdentity(assetId = 42L, digest = "sha256:old", size = 1_000L)
+        val onDisk =
+            PartialIdentity(
+                assetId = 42L,
+                digest = "sha256:cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4",
+                size = 1_000L,
+            )
         assertEquals(
             PartialReuse.DISCARD,
             PartialOwnership.decideReuse(
@@ -111,8 +123,18 @@ class PartialDownloadLogicTest {
             PartialOwnership.decideReuse(
                 partExists = true,
                 partLength = 500L,
-                meta = PartialIdentity(assetId = 42L, digest = "sha256:same", size = 1_000L),
-                incoming = AssetIdentity(assetId = 42L, digest = "sha256:same", size = 1_000L),
+                meta =
+                    PartialIdentity(
+                        assetId = 42L,
+                        digest = "sha256:0967115f2813a3541eaef77de9d9d5773f1c0c04314b0bbfe4ff3b3b1c55b5d5",
+                        size = 1_000L,
+                    ),
+                incoming =
+                    AssetIdentity(
+                        assetId = 42L,
+                        digest = "sha256:0967115f2813a3541eaef77de9d9d5773f1c0c04314b0bbfe4ff3b3b1c55b5d5",
+                        size = 1_000L,
+                    ),
             ),
         )
     }
@@ -124,8 +146,18 @@ class PartialDownloadLogicTest {
             PartialOwnership.decideReuse(
                 partExists = true,
                 partLength = 500L,
-                meta = PartialIdentity(assetId = 42L, digest = "sha256:old", size = 1_000L),
-                incoming = AssetIdentity(assetId = 42L, digest = "sha256:new", size = 1_000L),
+                meta =
+                    PartialIdentity(
+                        assetId = 42L,
+                        digest = "sha256:cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4",
+                        size = 1_000L,
+                    ),
+                incoming =
+                    AssetIdentity(
+                        assetId = 42L,
+                        digest = "sha256:11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437",
+                        size = 1_000L,
+                    ),
             ),
         )
     }
@@ -174,8 +206,18 @@ class PartialDownloadLogicTest {
             PartialOwnership.decideReuse(
                 partExists = true,
                 partLength = 500L,
-                meta = PartialIdentity(assetId = 1L, digest = "sha256:same", size = 1_000L),
-                incoming = PartialIdentity(assetId = 2L, digest = "sha256:same", size = 1_000L),
+                meta =
+                    PartialIdentity(
+                        assetId = 1L,
+                        digest = "sha256:0967115f2813a3541eaef77de9d9d5773f1c0c04314b0bbfe4ff3b3b1c55b5d5",
+                        size = 1_000L,
+                    ),
+                incoming =
+                    PartialIdentity(
+                        assetId = 2L,
+                        digest = "sha256:0967115f2813a3541eaef77de9d9d5773f1c0c04314b0bbfe4ff3b3b1c55b5d5",
+                        size = 1_000L,
+                    ),
             ),
         )
     }
@@ -187,8 +229,18 @@ class PartialDownloadLogicTest {
             PartialOwnership.decideReuse(
                 partExists = true,
                 partLength = 500L,
-                meta = PartialIdentity(assetId = 42L, digest = "sha256:old", size = 1_000L),
-                incoming = PartialIdentity(assetId = 42L, digest = "sha256:new", size = 1_000L),
+                meta =
+                    PartialIdentity(
+                        assetId = 42L,
+                        digest = "sha256:cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4",
+                        size = 1_000L,
+                    ),
+                incoming =
+                    PartialIdentity(
+                        assetId = 42L,
+                        digest = "sha256:11507a0e2f5e69d5dfa40a62a1bd7b6ee57e6bcd85c67c9b8431b36fff21c437",
+                        size = 1_000L,
+                    ),
             ),
             "resuming across a digest change produces a corrupt APK",
         )
@@ -201,7 +253,12 @@ class PartialDownloadLogicTest {
             PartialOwnership.decideReuse(
                 partExists = true,
                 partLength = 500L,
-                meta = PartialIdentity(assetId = 42L, digest = "sha256:old", size = 1_000L),
+                meta =
+                    PartialIdentity(
+                        assetId = 42L,
+                        digest = "sha256:cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4",
+                        size = 1_000L,
+                    ),
                 incoming = PartialIdentity(assetId = 42L, digest = null, size = 1_000L),
             ),
         )
@@ -210,7 +267,12 @@ class PartialDownloadLogicTest {
             PartialOwnership.decideReuse(
                 partExists = true,
                 partLength = 500L,
-                meta = PartialIdentity(assetId = 42L, digest = "sha256:old", size = 1_000L),
+                meta =
+                    PartialIdentity(
+                        assetId = 42L,
+                        digest = "sha256:cba06b5736faf67e54b07b561eae94395e774c517a7d910a54369e1263ccfbd4",
+                        size = 1_000L,
+                    ),
                 incoming = PartialIdentity(assetId = 99L, digest = null, size = 1_000L),
             ),
         )
@@ -272,6 +334,13 @@ class PartialDownloadLogicTest {
             RangeDecision.RESTART,
             RangeRequest.decide(statusCode = 416, partLength = 500L, contentRange = null),
         )
+    }
+
+    @Test
+    fun a_416_finishes_a_partial_that_ends_where_the_file_ends() {
+        val fileEnd = ContentRange.parse("bytes */500")
+        assertEquals(RangeDecision.COMPLETE, RangeRequest.decide(statusCode = 416, partLength = 500L, contentRange = fileEnd))
+        assertEquals(RangeDecision.RESTART, RangeRequest.decide(statusCode = 416, partLength = 501L, contentRange = fileEnd))
     }
 
     @Test
@@ -501,7 +570,7 @@ class PartialDownloadLogicTest {
             FinishedFileReuse.digestToVerify(
                 destinationExists = false,
                 destinationLength = 1_000L,
-                expectedDigest = "sha256:abc",
+                expectedDigest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
                 expectedSize = 1_000L,
             ),
             "no file on disk means nothing to hash, whatever the identity claims",
@@ -547,7 +616,7 @@ class PartialDownloadLogicTest {
             FinishedFileReuse.digestToVerify(
                 destinationExists = true,
                 destinationLength = 999L,
-                expectedDigest = "sha256:abc",
+                expectedDigest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
                 expectedSize = 1_000L,
             ),
             "a size mismatch means the file is not the wanted bytes; do not even spend a hash on it",
@@ -557,11 +626,11 @@ class PartialDownloadLogicTest {
     @Test
     fun a_known_size_that_agrees_returns_the_digest_to_verify() {
         assertEquals(
-            "sha256:abc",
+            "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             FinishedFileReuse.digestToVerify(
                 destinationExists = true,
                 destinationLength = 1_000L,
-                expectedDigest = "sha256:abc",
+                expectedDigest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
                 expectedSize = 1_000L,
             ),
         )
@@ -570,20 +639,20 @@ class PartialDownloadLogicTest {
     @Test
     fun an_unknown_size_skips_the_length_check_instead_of_treating_it_as_empty() {
         assertEquals(
-            "sha256:abc",
+            "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             FinishedFileReuse.digestToVerify(
                 destinationExists = true,
                 destinationLength = 1_000L,
-                expectedDigest = "sha256:abc",
+                expectedDigest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
                 expectedSize = 0L,
             ),
         )
         assertEquals(
-            "sha256:abc",
+            "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
             FinishedFileReuse.digestToVerify(
                 destinationExists = true,
                 destinationLength = 1_000L,
-                expectedDigest = "sha256:abc",
+                expectedDigest = "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
                 expectedSize = -1L,
             ),
         )
@@ -591,7 +660,7 @@ class PartialDownloadLogicTest {
 
     @Test
     fun the_digest_is_returned_verbatim_without_normalisation() {
-        val digest = "sha256:AbC123"
+        val digest = "sha256:6cA13d52Ca70C883E0F0Bb101e425a89E8624dE51dB2D2392593Af6a84118090"
         assertEquals(
             digest,
             FinishedFileReuse.digestToVerify(

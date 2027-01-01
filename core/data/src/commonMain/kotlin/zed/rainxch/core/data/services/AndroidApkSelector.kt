@@ -8,6 +8,7 @@ import zed.rainxch.core.domain.utils.isAndroidApk
 
 internal class AndroidApkSelector(
     abis: List<String>,
+    private val preferTv: Boolean = false,
 ) {
     private val supported = abis.map { SystemArchitecture.fromString(it) }.filterNot { it == SystemArchitecture.UNKNOWN }
     val preferredArchitecture = supported.firstOrNull() ?: SystemArchitecture.UNKNOWN
@@ -27,5 +28,6 @@ internal class AndroidApkSelector(
             assets = assets.filter { isInstallable(it.name) },
             deviceArch = preferredArchitecture,
             extensionPriority = listOf(".apk"),
+            preferTv = preferTv,
         )
 }
