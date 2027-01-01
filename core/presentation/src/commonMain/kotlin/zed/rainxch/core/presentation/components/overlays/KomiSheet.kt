@@ -32,6 +32,7 @@ import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,6 +42,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -82,6 +84,11 @@ fun KomiSheet(
 ) {
     val windowSize = currentWindowSize()
     val screenHeight = windowSize.height
+    // Compose gives every dialog a fresh platform clipboard, which would hide the one the app provides.
+    val clipboard = LocalClipboard.current
+    val sheetContent: @Composable ColumnScope.() -> Unit = {
+        CompositionLocalProvider(LocalClipboard provides clipboard) { content() }
+    }
     val resolved =
         when (placement) {
             KomiSheetPlacement.Bottom -> {
@@ -109,7 +116,7 @@ fun KomiSheet(
                     screentone = screentone,
                     screenHeight = screenHeight,
                     modifier = modifier,
-                    content = content
+                    content = sheetContent
                 )
             } else {
                 MangaCenterDialog(
@@ -123,7 +130,7 @@ fun KomiSheet(
                     screentone = screentone,
                     screenHeight = screenHeight,
                     modifier = modifier,
-                    content = content,
+                    content = sheetContent,
                 )
             }
         }
@@ -136,7 +143,7 @@ fun KomiSheet(
                     footer = footer,
                     screenHeight = screenHeight,
                     modifier = modifier,
-                    content = content
+                    content = sheetContent
                 )
             } else {
                 ClassicCenterDialog(
@@ -147,7 +154,7 @@ fun KomiSheet(
                     dismissible = dismissible,
                     screenHeight = screenHeight,
                     modifier = modifier,
-                    content = content
+                    content = sheetContent
                 )
             }
         }

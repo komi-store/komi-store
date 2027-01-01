@@ -17,11 +17,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -89,6 +91,8 @@ fun FeedbackBottomSheet(
             )
         }
     } else {
+        // Compose gives every dialog a fresh platform clipboard, which would hide the one the app provides.
+        val clipboard = LocalClipboard.current
         Dialog(
             onDismissRequest = dismiss,
             properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -100,12 +104,14 @@ fun FeedbackBottomSheet(
                     .clip(RoundedCornerShape(LocalPersonality.current.shape.corner))
                     .background(LocalPersonality.current.colors.surface),
             ) {
-                FeedbackContent(
-                    state = state,
-                    onAction = viewModel::onAction,
-                    onDismiss = dismiss,
-                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
-                )
+                CompositionLocalProvider(LocalClipboard provides clipboard) {
+                    FeedbackContent(
+                        state = state,
+                        onAction = viewModel::onAction,
+                        onDismiss = dismiss,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 20.dp),
+                    )
+                }
             }
         }
     }
