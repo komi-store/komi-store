@@ -1,5 +1,6 @@
 package zed.rainxch.search.data.utils
 
+import zed.rainxch.core.data.cache.CacheManager.CacheTtl.SEARCH_RESULTS
 import zed.rainxch.core.data.dto.GithubOwnerNetworkModel
 import zed.rainxch.core.data.dto.GithubRepoNetworkModel
 import zed.rainxch.core.data.network.HttpStatusException
@@ -22,14 +23,23 @@ class SearchFallbackPolicyTest {
 
         assertNotEquals(checkKey(old), checkKey(old.copy(id = 2)))
         assertNotEquals(checkKey(old), checkKey(old, DiscoveryPlatform.Windows))
-        assertEquals(checkKey(old), checkKey(old.copy()))
     }
 
     @Test
-    fun a_newer_repo_snapshot_rechecks_a_cached_missing_installer() {
+    fun a_repo_keeps_its_release_check_when_only_updated_at_moves() {
         val old = githubRepo(id = 1, fullName = "acme/app").copy(updatedAt = "2026-01-01T00:00:00Z")
 
-        assertNotEquals(checkKey(old), checkKey(old.copy(updatedAt = "2026-01-02T00:00:00Z")))
+        assertEquals(checkKey(old), checkKey(old.copy(updatedAt = "2026-01-02T00:00:00Z")))
+    }
+
+    @Test
+    fun a_release_check_counts_as_long_as_a_cached_page() {
+        val check = CachedReleaseCheck(summary = null, checkedAt = 1_000L)
+
+        assertTrue(check.isCurrent(now = 1_000L))
+        assertTrue(check.isCurrent(now = 1_000L + SEARCH_RESULTS - 1))
+        assertFalse(check.isCurrent(now = 1_000L + SEARCH_RESULTS))
+        assertFalse(check.isCurrent(now = 999L), "the clock went back")
     }
 
     @Test

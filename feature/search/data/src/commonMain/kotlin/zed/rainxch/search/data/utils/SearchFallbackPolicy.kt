@@ -1,6 +1,7 @@
 package zed.rainxch.search.data.utils
 
 import io.ktor.http.HttpStatusCode
+import zed.rainxch.core.data.cache.CacheManager.CacheTtl.SEARCH_RESULTS
 import zed.rainxch.core.data.dto.GithubRepoNetworkModel
 import zed.rainxch.core.data.network.HttpStatusException
 import zed.rainxch.core.domain.model.account.github.GithubRepoSummary
@@ -78,4 +79,12 @@ internal fun releaseCheckKey(
     targetPlatform: DiscoveryPlatform,
     credentialGeneration: String,
     viaBackend: Boolean,
-): String = "$credentialGeneration:${repo.id}:${repo.owner.login}/${repo.name}:${repo.updatedAt}:${targetPlatform.name}:$viaBackend"
+): String = "$credentialGeneration:${repo.id}:${repo.owner.login}/${repo.name}:${targetPlatform.name}:$viaBackend"
+
+// Publishing a release often leaves updated_at as it was, so only the age of an answer says that it may be outdated.
+internal class CachedReleaseCheck(
+    val summary: GithubRepoSummary?,
+    private val checkedAt: Long,
+) {
+    fun isCurrent(now: Long): Boolean = now - checkedAt in 0 until SEARCH_RESULTS
+}
