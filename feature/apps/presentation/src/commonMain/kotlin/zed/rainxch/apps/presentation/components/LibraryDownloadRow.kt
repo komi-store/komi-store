@@ -22,7 +22,6 @@ import zed.rainxch.core.presentation.utils.formatFileSize
 import zed.rainxch.core.presentation.utils.messageResource
 import zed.rainxch.core.presentation.utils.rememberTapCooldown
 import zed.rainxch.githubstore.core.presentation.res.Res
-import zed.rainxch.githubstore.core.presentation.res.apps_version_update
 import zed.rainxch.githubstore.core.presentation.res.delete_task
 import zed.rainxch.githubstore.core.presentation.res.dismiss
 import zed.rainxch.githubstore.core.presentation.res.download_file_replaced
@@ -55,7 +54,7 @@ fun LibraryDownloadRow(
     onOpenRepo: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val (status, tone) = download.status(installedVersion)
+    val status = download.status(installedVersion)
     LibraryRow(
         app =
             LibraryRowApp(
@@ -67,7 +66,6 @@ fun LibraryDownloadRow(
                 sourceHost = download.sourceHost,
             ),
         status = status,
-        statusTone = tone,
         onClick = onOpenRepo,
         modifier = modifier,
         progress = download.progress(),
@@ -85,38 +83,47 @@ fun LibraryDownloadRow(
 }
 
 @Composable
-private fun OrchestratedDownload.status(installedVersion: String?): Pair<String, LibraryStatusTone> =
+private fun OrchestratedDownload.status(installedVersion: String?): LibraryStatus =
     when (stage) {
         DownloadStage.Queued -> {
-            "${stringResource(Res.string.download_queued)} · ${sizeLabel()}" to LibraryStatusTone.Plain
+            LibraryStatus("${stringResource(Res.string.download_queued)} · ${sizeLabel()}", LibraryStatusTone.Plain)
         }
 
         DownloadStage.Downloading -> {
             val status = "${stringResource(Res.string.downloading)} · ${sizeLabel()}"
             val replaced = if (isFileReplaced) "\n${stringResource(Res.string.download_file_replaced)}" else ""
-            status + replaced to LibraryStatusTone.Plain
+            LibraryStatus(status + replaced, LibraryStatusTone.Plain)
         }
 
         DownloadStage.Paused -> {
-            "${stringResource(Res.string.paused)} · ${sizeLabel()}" to LibraryStatusTone.Plain
+            LibraryStatus("${stringResource(Res.string.paused)} · ${sizeLabel()}", LibraryStatusTone.Plain)
         }
 
         DownloadStage.Installing -> {
-            "${stringResource(Res.string.installing)} · $releaseTag" to LibraryStatusTone.Plain
+            LibraryStatus("${stringResource(Res.string.installing)} · $releaseTag", LibraryStatusTone.Plain)
         }
 
         DownloadStage.AwaitingInstall -> {
-            val version = versionText(installedVersion)
+            val ready = stringResource(Res.string.ready_to_install)
+            val version = "$releaseTag · ${formatFileSize(assetSize)}"
             val tone = if (isVersionDowngrade(installedVersion, releaseTag)) LibraryStatusTone.Downgrade else LibraryStatusTone.Accent
-            "${stringResource(Res.string.ready_to_install)} · $version · ${formatFileSize(assetSize)}" to tone
+            if (installedVersion.isNullOrBlank()) {
+                LibraryStatus("$ready · $version", tone)
+            } else {
+                LibraryStatus("$ready · $installedVersion", tone, version)
+            }
         }
 
         DownloadStage.Failed -> {
-            stringResource(Res.string.error_with_message, failureText()) to LibraryStatusTone.Error
+            LibraryStatus(stringResource(Res.string.error_with_message, failureText()), LibraryStatusTone.Error)
         }
 
         DownloadStage.Completed, DownloadStage.Cancelled -> {
-            versionText(installedVersion) to LibraryStatusTone.Plain
+            if (installedVersion.isNullOrBlank()) {
+                LibraryStatus(releaseTag, LibraryStatusTone.Plain)
+            } else {
+                LibraryStatus(installedVersion, LibraryStatusTone.Plain, releaseTag)
+            }
         }
     }
 
@@ -143,14 +150,6 @@ private fun OrchestratedDownload.failureText(): String =
             installFailureReason?.let { stringResource(it.messageResource) }
                 ?: stringResource(failureCode.downloadFailureResource())
         }
-    }
-
-@Composable
-private fun OrchestratedDownload.versionText(installedVersion: String?): String =
-    if (installedVersion.isNullOrBlank()) {
-        releaseTag
-    } else {
-        stringResource(Res.string.apps_version_update, installedVersion, releaseTag)
     }
 
 private fun OrchestratedDownload.sizeLabel(): String {

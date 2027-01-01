@@ -39,6 +39,7 @@ import zed.rainxch.core.presentation.components.inputs.KomiSwitch
 import zed.rainxch.core.presentation.components.inputs.KomiTextField
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
+import zed.rainxch.core.presentation.icons.automirrored.rounded.OpenInNew
 import zed.rainxch.core.presentation.icons.filled.ExpandMore
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.githubstore.core.presentation.res.*
@@ -380,6 +381,7 @@ private fun BaiduCredentialsForm(
             label = stringResource(Res.string.translation_baidu_get_key),
             variant = KomiButtonVariant.Text,
             size = KomiButtonSize.Sm,
+            trailingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
             modifier = Modifier.align(Alignment.Start),
         )
         KomiTextField(
@@ -463,6 +465,7 @@ private fun DeeplCredentialsForm(
             label = stringResource(Res.string.translation_deepl_get_free_key),
             variant = KomiButtonVariant.Text,
             size = KomiButtonSize.Sm,
+            trailingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
             modifier = Modifier.align(Alignment.Start),
         )
         KomiTextField(
@@ -510,6 +513,7 @@ private fun MicrosoftCredentialsForm(
             label = stringResource(Res.string.translation_microsoft_get_free_key),
             variant = KomiButtonVariant.Text,
             size = KomiButtonSize.Sm,
+            trailingIcon = Icons.AutoMirrored.Rounded.OpenInNew,
             modifier = Modifier.align(Alignment.Start),
         )
         KomiTextField(

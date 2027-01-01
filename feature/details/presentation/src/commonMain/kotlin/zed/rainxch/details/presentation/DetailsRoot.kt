@@ -945,26 +945,24 @@ private fun buildInstalledAppActionItems(
     onAction: (DetailsAction) -> Unit,
 ): List<KomiActionRowItem> =
     buildList {
-        val preReleaseLabel = stringResource(Res.string.pre_release_badge)
-        val preReleaseOnLabel = stringResource(Res.string.apps_menu_item_active, preReleaseLabel)
         add(
             KomiActionRowItem(
                 icon = Icons.Default.Science,
-                title = if (installedApp.includePreReleases) preReleaseOnLabel else preReleaseLabel,
+                title = stringResource(Res.string.pre_release_badge),
                 onClick = { onAction(DetailsAction.ToggleIncludeBetas) },
+                checked = installedApp.includePreReleases,
             ),
         )
         val isRollingSlot =
             VersionCoordinate.classify(installedApp.installedVersion).isMutableRollingSlot ||
                 installedApp.latestVersion?.let { VersionCoordinate.classify(it).isMutableRollingSlot } == true
         if (!isRollingSlot) {
-            val detectLabel = stringResource(Res.string.apps_detect_rebuilds_in_release)
-            val detectOnLabel = stringResource(Res.string.apps_menu_item_active, detectLabel)
             add(
                 KomiActionRowItem(
                     icon = Icons.Rounded.Refresh,
-                    title = if (installedApp.detectAssetRebuildsInRelease) detectOnLabel else detectLabel,
+                    title = stringResource(Res.string.apps_detect_rebuilds_in_release),
                     onClick = { onAction(DetailsAction.ToggleDetectAssetRebuilds) },
+                    checked = installedApp.detectAssetRebuildsInRelease,
                 ),
             )
         }

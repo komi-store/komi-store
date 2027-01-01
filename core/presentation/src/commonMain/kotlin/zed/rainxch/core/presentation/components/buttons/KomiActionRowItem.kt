@@ -10,4 +10,6 @@ data class KomiActionRowItem(
     val onClick: () -> Unit,
     val enabled: Boolean = true,
     val variant: KomiButtonVariant = KomiButtonVariant.Tonal,
+    // Shown in the overflow menu only.
+    val checked: Boolean? = null,
 )

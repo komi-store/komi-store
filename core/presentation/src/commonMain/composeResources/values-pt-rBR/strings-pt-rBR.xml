@@ -357,7 +357,7 @@
     <string name="rate_limit_used_all">Você usou todas as %1$d requisições à API.</string>
     <string name="rate_limit_used_all_free">Você usou todas as %1$d requisições gratuitas à API.</string>
     <string name="rate_limit_resets_in_minutes">Será restaurado em %1$d minutos</string>
-    <string name="rate_limit_tip_sign_in">💡 Faça login para ter 5.000 requisições por hora em vez de 60!</string>
+    <string name="rate_limit_tip_sign_in">Faça login para ter 5.000 requisições por hora em vez de 60!</string>
     <string name="releases_unavailable_temporarily">As versões estão temporariamente indisponíveis. Tente novamente daqui a pouco.</string>
     <string name="rate_limit_sign_in">Entrar</string>
     <string name="rate_limit_ok">OK</string>
@@ -703,7 +703,7 @@
     <string name="starred_picker_progress">Verificando %1$d / %2$d…</string>
     <string name="starred_picker_search_hint">Pesquisar proprietário / repositório / descrição</string>
     <string name="starred_picker_sort_recent">Estrela mais recente</string>
-    <string name="starred_picker_sort_alphabetical">A → Z</string>
+    <string name="starred_picker_sort_alphabetical">De A a Z</string>
     <string name="starred_picker_sort_stars">Mais estrelas</string>
     <string name="starred_picker_filter_show_all">Mostrar repositórios sem versões em APK</string>
     <string name="starred_picker_apk_badge">APK</string>
@@ -919,14 +919,14 @@
     <string name="translation_deepl_auth_key">Chave de autenticação</string>
     <string name="translation_deepl_save">Salvar chave</string>
     <string name="translation_deepl_saved">Chave do DeepL salva</string>
-    <string name="translation_deepl_get_free_key">Obter uma chave gratuita do DeepL →</string>
+    <string name="translation_deepl_get_free_key">Obter uma chave gratuita do DeepL</string>
     <string name="translation_provider_microsoft">Microsoft</string>
     <string name="translation_microsoft_help">O Azure Translator respeita a privacidade (No-Trace por padrão — seu texto nunca é armazenado nem usado em treinamento). O plano gratuito cobre 2 milhões de caracteres por mês. A região só é necessária para recursos não globais.</string>
     <string name="translation_microsoft_key">Chave de assinatura</string>
     <string name="translation_microsoft_region">Região (ex.: westeurope; deixe vazio para Global)</string>
     <string name="translation_microsoft_save">Salvar credenciais</string>
     <string name="translation_microsoft_saved">Credenciais do Microsoft Translator salvas</string>
-    <string name="translation_microsoft_get_free_key">Obter uma chave gratuita do Azure →</string>
+    <string name="translation_microsoft_get_free_key">Obter uma chave gratuita do Azure</string>
 
     <!-- E1: External import wizard -->
     <string name="external_import_top_bar_title">Importar apps instalados</string>
@@ -1130,8 +1130,7 @@
     <string name="apps_section_state_expanded">Expandida</string>
     <string name="apps_section_state_collapsed">Recolhida</string>
     <string name="apps_compact_more_actions">Mais ações para %1$s</string>
-    <string name="apps_menu_item_active">%1$s ✓</string>
-    <string name="apps_version_update">%1$s → %2$s</string>
+    <string name="apps_version_update_cd">%1$s para %2$s</string>
     <string name="apps_version_dated">%1$s (%2$s)</string>
     <string name="apps_variant_subtitle">%1$s · %2$s</string>
     <string name="apps_section_header_cd">%1$s, %2$d, %3$s</string>
@@ -1675,7 +1674,6 @@
     <string name="reviews_sort_newest">Mais recentes</string>
     <string name="reviews_sort_highest">Maiores notas</string>
     <string name="reviews_sort_lowest">Menores notas</string>
-    <string name="reviews_filter_stars">%1$d★</string>
     <string name="reviews_hidden_notice">Um moderador ocultou esta avaliação. Só você pode vê-la, e ela não conta na nota.</string>
     <string name="reviews_composer_title_new">Avalie este app</string>
     <string name="reviews_composer_title_edit">Editar sua avaliação</string>

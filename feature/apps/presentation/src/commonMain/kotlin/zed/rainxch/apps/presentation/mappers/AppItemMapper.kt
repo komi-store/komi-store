@@ -4,6 +4,7 @@ import org.jetbrains.compose.resources.getString
 import zed.rainxch.apps.presentation.model.AppItem
 import zed.rainxch.apps.presentation.model.InstalledAppUi
 import zed.rainxch.apps.presentation.model.UpdateState
+import zed.rainxch.apps.presentation.model.VersionLabel
 import zed.rainxch.apps.presentation.resolveVersionLine
 import zed.rainxch.core.domain.update.UpdateAdvisory
 import zed.rainxch.core.presentation.utils.formatEpochDate
@@ -13,7 +14,6 @@ import zed.rainxch.githubstore.core.presentation.res.apps_local_ahead_neutral
 import zed.rainxch.githubstore.core.presentation.res.apps_rebuilt_same_version
 import zed.rainxch.githubstore.core.presentation.res.apps_recheck_pending
 import zed.rainxch.githubstore.core.presentation.res.apps_version_dated
-import zed.rainxch.githubstore.core.presentation.res.apps_version_update
 
 fun computeIsBusy(
     isPendingInstall: Boolean,
@@ -87,10 +87,10 @@ suspend fun InstalledAppUi.toAppItem(
 private suspend fun InstalledAppUi.resolvePrimaryVersionLabel(
     targetVersion: String?,
     isRecheckPending: Boolean,
-): String {
+): VersionLabel {
     val label =
         if (isRebuiltUpdate) {
-            getString(Res.string.apps_rebuilt_same_version)
+            VersionLabel(getString(Res.string.apps_rebuilt_same_version))
         } else {
             buildVersionLabel(
                 installedVersion = installedVersion,
@@ -99,16 +99,16 @@ private suspend fun InstalledAppUi.resolvePrimaryVersionLabel(
                 lastUpdatedAt = lastUpdatedAt,
             )
         }
-    return if (isRecheckPending && hasActualUpdate) "$label · ${getString(Res.string.apps_recheck_pending)}" else label
+    return if (isRecheckPending && hasActualUpdate) label.withRecheckPending() else label
 }
 
 private suspend fun InstalledAppUi.resolveIdleVersionLabel(
     targetVersion: String?,
     isRecheckPending: Boolean,
-): String {
+): VersionLabel {
     val label =
         if (advisory == UpdateAdvisory.LOCAL_AHEAD_OF_REMOTE && !isUpdateAvailable) {
-            getString(Res.string.apps_local_ahead_neutral)
+            VersionLabel(getString(Res.string.apps_local_ahead_neutral))
         } else {
             buildVersionLabel(
                 installedVersion = installedVersion,
@@ -117,7 +117,12 @@ private suspend fun InstalledAppUi.resolveIdleVersionLabel(
                 lastUpdatedAt = lastUpdatedAt,
             )
         }
-    return if (isRecheckPending && !hasActualUpdate) "$label · ${getString(Res.string.apps_recheck_pending)}" else label
+    return if (isRecheckPending && !hasActualUpdate) label.withRecheckPending() else label
+}
+
+private suspend fun VersionLabel.withRecheckPending(): VersionLabel {
+    val suffix = " · ${getString(Res.string.apps_recheck_pending)}"
+    return if (target == null) copy(text = text + suffix) else copy(target = target + suffix)
 }
 
 private suspend fun buildVersionLabel(
@@ -125,7 +130,7 @@ private suspend fun buildVersionLabel(
     targetVersion: String?,
     targetPublishedAt: String?,
     lastUpdatedAt: Long,
-): String {
+): VersionLabel {
     val displayDate =
         if (targetVersion != null) {
             // Release publish times can arrive as a bare date. Formatting one through the local
@@ -136,16 +141,12 @@ private suspend fun buildVersionLabel(
             formatEpochDate(lastUpdatedAt)
         }
 
-    val base =
-        when {
-            targetVersion == null -> installedVersion
-            installedVersion.isBlank() -> targetVersion
-            else -> getString(Res.string.apps_version_update, installedVersion, targetVersion)
-        }
+    val version = targetVersion ?: installedVersion
+    val dated = if (displayDate != null) getString(Res.string.apps_version_dated, version, displayDate) else version
 
-    return if (displayDate != null) {
-        getString(Res.string.apps_version_dated, base, displayDate)
+    return if (targetVersion == null || installedVersion.isBlank()) {
+        VersionLabel(dated)
     } else {
-        base
+        VersionLabel(text = installedVersion, target = dated)
     }
 }
