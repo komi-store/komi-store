@@ -384,7 +384,11 @@ class ReviewsReplaceCancelTest {
                 releaseSubmit.complete(Unit)
                 assertTrue(withTimeout(5_000L) { submitFinished.await() })
                 withTimeout(5_000L) {
-                    while (vm.state.value.mine?.id != "rev-2") delay(10L)
+                    while (vm.state.value.mine
+                            ?.id != "rev-2"
+                    ) {
+                        delay(10L)
+                    }
                 }
                 assertEquals(1, submitCalls.get(), "Dismissing composer must not cancel or retry in-flight submit")
 
@@ -500,7 +504,11 @@ class ReviewsReplaceCancelTest {
                 vm.onAction(ReviewsAction.OnComposerTextChange("One more thing"))
                 releaseSubmit.complete(Unit)
                 withTimeout(5_000L) {
-                    while (vm.state.value.mine?.id != "rev-2") delay(10L)
+                    while (vm.state.value.mine
+                            ?.id != "rev-2"
+                    ) {
+                        delay(10L)
+                    }
                 }
 
                 assertEquals("One more thing", assertNotNull(vm.state.value.composer).text)
