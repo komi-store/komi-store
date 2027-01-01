@@ -38,6 +38,9 @@ class MainViewModel(
     private val _state = MutableStateFlow(MainState())
     val state = _state.asStateFlow()
 
+    // The store reports an answer only after its last write, and the sheet must not come back before that.
+    private var isThemeOnboardingAnswered = false
+
     init {
         viewModelScope.launch(Dispatchers.IO + RequestResidencyElement(RequestResidency.BackgroundResident)) {
             try {
@@ -117,7 +120,7 @@ class MainViewModel(
                 }.combine(tweaksRepository.getAppLanguage()) { appearance, appLanguageTag ->
                     appearance.copy(appLanguageTag = appLanguageTag)
                 }.combine(tweaksRepository.getThemeOnboardingCompleted()) { appearance, onboardingCompleted ->
-                    appearance.copy(showThemeOnboarding = !onboardingCompleted)
+                    appearance.copy(showThemeOnboarding = !onboardingCompleted && !isThemeOnboardingAnswered)
                 }.collect { snapshot ->
                     localizationManager.setActiveLanguageTag(snapshot.appLanguageTag)
                     _state.update { it.withAppearance(snapshot).copy(isAppearanceLoaded = true) }
@@ -192,13 +195,12 @@ class MainViewModel(
             }
 
             is MainAction.CompleteThemeOnboarding -> {
+                isThemeOnboardingAnswered = true
                 _state.update {
                     it.copy(
-                        personality = action.personality,
-                        accent = action.accent,
                         showThemeOnboarding = false,
-                        onboardingPreviewPersonality = null,
-                        onboardingPreviewAccent = null,
+                        onboardingPreviewPersonality = action.personality,
+                        onboardingPreviewAccent = action.accent,
                     )
                 }
                 viewModelScope.launch {
@@ -209,6 +211,7 @@ class MainViewModel(
             }
 
             MainAction.SkipThemeOnboarding -> {
+                isThemeOnboardingAnswered = true
                 _state.update {
                     it.copy(
                         showThemeOnboarding = false,
@@ -247,4 +250,7 @@ private fun MainState.withAppearance(snapshot: Appearance): MainState =
         isDarkTheme = snapshot.isDarkTheme,
         appLanguageTag = snapshot.appLanguageTag,
         showThemeOnboarding = snapshot.showThemeOnboarding,
+        // A saved choice arrives one value at a time, so each preview stays until the stored value changes.
+        onboardingPreviewPersonality = onboardingPreviewPersonality.takeIf { snapshot.personality == personality },
+        onboardingPreviewAccent = onboardingPreviewAccent.takeIf { snapshot.accent == accent },
     )
