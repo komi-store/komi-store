@@ -182,7 +182,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: agnix
-        uses: agent-sh/agnix@be90e22ebdfb216b12367209f5f19a4483678c19 # v0.66.2
+        uses: agent-sh/agnix@2bc1c8b327e024b0323be25a3b966a8009892c18 # v0.67.0
         with:
           target: claude-code
           version: v0.59.0
