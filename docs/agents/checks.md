@@ -12,7 +12,7 @@ CI (`.github/workflows/pr-checks.yml`) runs on every pull request and every push
 ./gradlew spotlessInstallGitPrePushHook                   # opt-in pre-push format check
 ```
 
-CodeQL (`codeql.yml`) and Dependabot (`dependabot.yml`) run separately.
+CodeQL (`codeql.yml`) runs separately. Dependency updates are made by hand; no bot opens them.
 
 ## Spotless
 
