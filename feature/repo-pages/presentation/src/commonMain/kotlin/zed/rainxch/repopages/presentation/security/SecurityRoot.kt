@@ -48,11 +48,13 @@ import zed.rainxch.repopages.presentation.components.RepoPagesTopBar
 fun SecurityRoot(
     onNavigateBack: () -> Unit,
     viewModel: SecurityViewModel,
+    onNavigateToAuthentication: (() -> Unit)? = null,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     SecurityScreen(
         state = state,
+        onNavigateToAuthentication = onNavigateToAuthentication,
         onAction = { action ->
             when (action) {
                 SecurityAction.OnBackClick -> onNavigateBack()
@@ -66,6 +68,7 @@ fun SecurityRoot(
 private fun SecurityScreen(
     state: SecurityUiState,
     onAction: (SecurityAction) -> Unit,
+    onNavigateToAuthentication: (() -> Unit)? = null,
 ) {
     KomiScaffold(
         topBar = {
@@ -89,6 +92,8 @@ private fun SecurityScreen(
                     message = state.errorMessage,
                     onRetry = { onAction(SecurityAction.OnRetry) },
                     modifier = contentModifier,
+                    isAuthRequired = state.isAuthRequired,
+                    onSignIn = onNavigateToAuthentication,
                 )
             }
 

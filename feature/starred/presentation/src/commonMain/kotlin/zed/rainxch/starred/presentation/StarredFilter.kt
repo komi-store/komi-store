@@ -25,10 +25,12 @@ internal data class StarredFilter(
                 }
             }
         val installable = matching.filter { it.latestRelease != null }
+        val notCheckedCount = matching.count { it.latestRelease == null && !it.isReleaseChecked }
         return FilteredStars(
             inputs = this,
             rows = (if (showAll) matching else installable).toImmutableList(),
-            notInstallableCount = matching.size - installable.size,
+            notInstallableCount = matching.size - installable.size - notCheckedCount,
+            notCheckedCount = notCheckedCount,
         )
     }
 }
@@ -37,10 +39,15 @@ internal class FilteredStars(
     private val inputs: StarredFilter,
     private val rows: ImmutableList<StarredRepositoryUi>,
     private val notInstallableCount: Int,
+    private val notCheckedCount: Int,
 ) {
     fun applyTo(state: StarredReposState): StarredReposState {
         // A delayed filter must never replay older edits or roll back a sync.
         if (state.filterInputs() != inputs) return state
-        return state.copy(filteredRepositories = rows, notInstallableCount = notInstallableCount)
+        return state.copy(
+            filteredRepositories = rows,
+            notInstallableCount = notInstallableCount,
+            notCheckedCount = notCheckedCount,
+        )
     }
 }

@@ -23,34 +23,42 @@ object AssetArchitectureMatcher {
             "bravearm64universal.apk" to SystemArchitecture.AARCH64,
         )
 
-    private val universalRegex = boundary("universal", "noarch", "all-arch", "fat")
-    private val universal2Regex = boundary("universal2")
-    private val x86_64Regex = boundary("x86[_-]64", "amd64", "win64", "x64")
-    private val arm64Regex =
-        boundary("aarch64", "arm64", "arm64-v8a", "arm64v8a", "arm64v8", "armv8a", "armv8l", "armv8", "arm-v8", "v8a")
-    private val x86Regex = boundary("i386", "i586", "i686", "ia32", "win32", "x86")
+    private val camelBoundary = Regex("(?<=[a-z0-9])(?=[A-Z])")
+    private val zeroXLiteral = Regex("0x[a-z0-9]+")
+    private val longHexLiteral = Regex("[0-9a-f]{16,}")
+    private val boxRootWord = Regex("(?i)(^|[^a-z0-9])[a-z0-9]*box(?:64|86)[a-z0-9]*(?=[^a-z0-9]|$)")
+
+    private val universalRegex = tokenRegex("universal", "noarch", "fat", "all[-_.\\s()+]+arch")
+    private val universal2Regex = tokenRegex("universal2")
+
+    // High-specificity ABI tokens may be attached directly to the tail of a letter word
+    // (BraveMonox64, BraveMonoarm64). Generic/ambiguous tokens still require a separator.
+    private val x86_64AbiRegex = tailTokenRegex("x86[_-]64", "amd64", "x64")
+    private val x86_64PlatformRegex = tokenRegex("win64")
+    private val aarch64AbiRegex =
+        tailTokenRegex(
+            "aarch64",
+            "arm64-v8a",
+            "arm64v8a",
+            "arm64v8",
+            "arm64",
+            "armv8a",
+            "armv8l",
+            "armv8",
+            "arm-v8",
+            "v8a",
+        )
+    private val x86HighAbiRegex = tailTokenRegex("i386", "i586", "i686")
+    private val x86LowAbiRegex = tokenRegex("ia32", "x86")
 
     // A bare Go 386 tag also matches Mac version numbers such as 1.0.386.
-    private val go386Regex = boundary("386")
-    private val armRegex =
-        boundary(
-            "armeabi-v7a",
-            "armeabi",
-            "armv7l",
-            "armv7a",
-            "armv7",
-            "armv6l",
-            "armv6",
-            "armhf",
-            "armel",
-            "arm-v7",
-            "arm32v7",
-            "arm32",
-            "v7a",
-            "arm",
-        )
+    private val go386Regex = tokenRegex("386")
+    private val x86PlatformRegex = tokenRegex("win32")
+    private val armHighAbiRegex =
+        tailTokenRegex("armv7l", "armv7a", "armv7", "arm-v7", "armv6l", "armv6", "arm32v7", "arm32", "v7a")
+    private val armLowAbiRegex = tokenRegex("armeabi-v7a", "armeabi", "armhf", "armel", "arm")
     private val foreignRegex =
-        boundary(
+        tokenRegex(
             "riscv64",
             "riscv",
             "ppc64le",
@@ -67,24 +75,69 @@ object AssetArchitectureMatcher {
         )
 
     fun matchArchitecture(assetName: String): Match {
-        val name = assetName.lowercase().replace('_', '-')
-        braveApkArchitectures[name]?.let { return Match.Known(it) }
-        val macInstaller = name.endsWith(".dmg") || name.endsWith(".pkg")
+        val lower = assetName.lowercase().replace('_', '-')
+        val braveArch = braveApkArchitectures[lower]
+        val macInstaller = lower.endsWith(".dmg") || lower.endsWith(".pkg")
+        val normalized = normalize(assetName)
         return when {
-            universalRegex.containsMatchIn(name) -> Match.Universal
-            macInstaller && isUniversalMacBuild(name) -> Match.Universal
-            x86_64Regex.containsMatchIn(name) -> Match.Known(SystemArchitecture.X86_64)
-            arm64Regex.containsMatchIn(name) -> Match.Known(SystemArchitecture.AARCH64)
-            x86Regex.containsMatchIn(name) -> Match.Known(SystemArchitecture.X86)
-            !macInstaller && go386Regex.containsMatchIn(name) -> Match.Known(SystemArchitecture.X86)
-            armRegex.containsMatchIn(name) -> Match.Known(SystemArchitecture.ARM)
-            foreignRegex.containsMatchIn(name) -> Match.Foreign
-            else -> Match.Universal
+            braveArch != null -> {
+                Match.Known(braveArch)
+            }
+
+            macInstaller && isUniversalMacBuild(normalized) -> {
+                Match.Universal
+            }
+
+            else -> {
+                val abiArchs = mutableSetOf<SystemArchitecture>()
+                var remaining = normalized
+                remaining = collectHighAbi(x86_64AbiRegex, remaining, SystemArchitecture.X86_64, abiArchs)
+                remaining = collectHighAbi(aarch64AbiRegex, remaining, SystemArchitecture.AARCH64, abiArchs)
+                remaining = collectHighAbi(x86HighAbiRegex, remaining, SystemArchitecture.X86, abiArchs)
+                remaining = collectHighAbi(armHighAbiRegex, remaining, SystemArchitecture.ARM, abiArchs)
+                if (x86LowAbiRegex.containsMatchIn(remaining) || (!macInstaller && go386Regex.containsMatchIn(remaining))) {
+                    abiArchs += SystemArchitecture.X86
+                }
+                if (armLowAbiRegex.containsMatchIn(remaining)) abiArchs += SystemArchitecture.ARM
+                resolveMatch(abiArchs, normalized)
+            }
         }
     }
 
+    private fun resolveMatch(
+        abiArchs: Set<SystemArchitecture>,
+        normalized: String,
+    ): Match =
+        when {
+            universalRegex.containsMatchIn(normalized) -> {
+                Match.Universal
+            }
+
+            abiArchs.size == 1 -> {
+                Match.Known(abiArchs.single())
+            }
+
+            abiArchs.size > 1 -> {
+                Match.Universal
+            }
+
+            else -> {
+                val platformArchs =
+                    buildSet {
+                        if (x86_64PlatformRegex.containsMatchIn(normalized)) add(SystemArchitecture.X86_64)
+                        if (x86PlatformRegex.containsMatchIn(normalized)) add(SystemArchitecture.X86)
+                    }
+                when (platformArchs.size) {
+                    1 -> Match.Known(platformArchs.single())
+                    0 -> if (foreignRegex.containsMatchIn(normalized)) Match.Foreign else Match.Universal
+                    else -> Match.Universal
+                }
+            }
+        }
+
     private fun isUniversalMacBuild(name: String): Boolean =
-        universal2Regex.containsMatchIn(name) || (x86_64Regex.containsMatchIn(name) && arm64Regex.containsMatchIn(name))
+        universal2Regex.containsMatchIn(name) ||
+            (x86_64AbiRegex.containsMatchIn(name) && aarch64AbiRegex.containsMatchIn(name))
 
     fun detectArchitecture(assetName: String): SystemArchitecture? = (matchArchitecture(assetName) as? Match.Known)?.arch
 
@@ -93,34 +146,22 @@ object AssetArchitectureMatcher {
         systemArch: SystemArchitecture,
     ): Boolean =
         when (val match = matchArchitecture(assetName)) {
-            Match.Universal -> true
-            Match.Foreign -> false
-            is Match.Known -> isKnownCompatible(match.arch, systemArch)
-        }
-
-    private fun isKnownCompatible(
-        assetArch: SystemArchitecture,
-        systemArch: SystemArchitecture,
-    ): Boolean =
-        when (systemArch) {
-            SystemArchitecture.X86_64 -> {
-                assetArch == SystemArchitecture.X86_64 || assetArch == SystemArchitecture.X86
-            }
-
-            SystemArchitecture.AARCH64 -> {
-                assetArch == SystemArchitecture.AARCH64 || assetArch == SystemArchitecture.ARM
-            }
-
-            SystemArchitecture.X86 -> {
-                assetArch == SystemArchitecture.X86
-            }
-
-            SystemArchitecture.ARM -> {
-                assetArch == SystemArchitecture.ARM
-            }
-
-            SystemArchitecture.UNKNOWN -> {
+            Match.Universal -> {
                 true
+            }
+
+            Match.Foreign -> {
+                false
+            }
+
+            is Match.Known -> {
+                when (systemArch) {
+                    SystemArchitecture.X86_64 -> match.arch == SystemArchitecture.X86_64 || match.arch == SystemArchitecture.X86
+                    SystemArchitecture.AARCH64 -> match.arch == SystemArchitecture.AARCH64 || match.arch == SystemArchitecture.ARM
+                    SystemArchitecture.X86 -> match.arch == SystemArchitecture.X86
+                    SystemArchitecture.ARM -> match.arch == SystemArchitecture.ARM
+                    SystemArchitecture.UNKNOWN -> true
+                }
             }
         }
 
@@ -129,5 +170,30 @@ object AssetArchitectureMatcher {
         systemArch: SystemArchitecture,
     ): Boolean = detectArchitecture(assetName) == systemArch
 
-    private fun boundary(vararg tokens: String): Regex = Regex("(^|[^a-z0-9])(${tokens.joinToString("|")})([^a-z0-9]|$)")
+    private fun normalize(assetName: String): String =
+        camelBoundary
+            .replace(assetName, "-")
+            .lowercase()
+            .replace('_', '-')
+            .let { name ->
+                boxRootWord
+                    .replace(name, " ")
+                    .let { withoutBox -> zeroXLiteral.replace(withoutBox, " ") }
+                    .let { withoutZeroX -> longHexLiteral.replace(withoutZeroX, " ") }
+            }
+
+    private fun collectHighAbi(
+        regex: Regex,
+        remaining: String,
+        arch: SystemArchitecture,
+        into: MutableSet<SystemArchitecture>,
+    ): String {
+        if (!regex.containsMatchIn(remaining)) return remaining
+        into += arch
+        return regex.replace(remaining, " ")
+    }
+
+    private fun tokenRegex(vararg tokens: String): Regex = Regex("(^|[^a-z0-9])(?:${tokens.joinToString("|")})(?=[^a-z0-9]|$)")
+
+    private fun tailTokenRegex(vararg tokens: String): Regex = Regex("(^|[^a-z0-9]|[a-z]+)(?:${tokens.joinToString("|")})(?=[^a-z0-9]|$)")
 }

@@ -1,0 +1,27 @@
+<resources>
+    <string name="tweaks_download_directory_title">Папка для загрузок</string>
+    <string name="tweaks_download_directory_effective">Сейчас: %1$s</string>
+    <string name="tweaks_download_directory_configured">Выбрана тобой: %1$s</string>
+    <string name="tweaks_download_directory_default">Используется папка по умолчанию</string>
+    <string name="tweaks_download_directory_custom">Используется выбранная тобой папка</string>
+    <string name="tweaks_download_directory_internal_fallback">Используется внутренняя папка для совместимости</string>
+    <string name="tweaks_download_directory_fallback_reason">Возврат к папке по умолчанию, причина: %1$s</string>
+    <string name="tweaks_download_directory_choose">Выбрать папку</string>
+    <string name="tweaks_download_directory_reset">Вернуть по умолчанию</string>
+    <string name="tweaks_download_directory_exit_fallback">Не использовать внутреннюю папку</string>
+    <string name="tweaks_download_directory_invalid">Эту папку нельзя использовать для загрузок. Выбери локальную папку, доступную для записи.</string>
+    <string name="tweaks_download_directory_not_writable">Эта папка не существует или недоступна для записи.</string>
+    <string name="tweaks_download_directory_save_failed">Не удалось сохранить папку для загрузок. Попробуй снова.</string>
+    <string name="tweaks_archive_destination_title">Копирование загрузок в папку</string>
+    <string name="tweaks_archive_destination_body">Выбери папку и нажми «Копировать».</string>
+    <string name="tweaks_archive_destination_none">Папка не выбрана</string>
+    <string name="tweaks_archive_destination_selected">Папка: %1$s</string>
+    <string name="tweaks_archive_destination_choose">Выбрать папку</string>
+    <string name="tweaks_archive_destination_clear">Сбросить</string>
+    <string name="tweaks_archive_destination_export">Копировать</string>
+    <string name="tweaks_archive_destination_exporting">Копирование…</string>
+    <string name="tweaks_archive_destination_invalid">Эту папку нельзя использовать. Выбери другую.</string>
+    <string name="tweaks_archive_destination_export_done">Скопировано загрузок: %1$d.</string>
+    <string name="tweaks_archive_destination_export_failed">Не удалось скопировать загрузки. Попробуй снова.</string>
+    <string name="tweaks_archive_destination_no_downloads">Нет завершённых загрузок для копирования.</string>
+</resources>

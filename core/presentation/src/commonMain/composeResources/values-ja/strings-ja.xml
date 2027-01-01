@@ -114,6 +114,7 @@
     <string name="install_logs">インストールログ</string>
     <string name="whats_new">新機能</string>
     <string name="report_issue">問題を報告</string>
+    <string name="download_queued">ダウンロード待ち</string>
 
     <string name="installed">インストール済み</string>
     <string name="update_available">更新あり</string>
@@ -212,6 +213,10 @@
     <plurals name="starred_including_not_installable">
         <item quantity="other">インストール可能なリリースがないスター付きリポジトリ %1$d 件を含む</item>
     </plurals>
+    <plurals name="starred_not_checked_count">
+        <item quantity="other">まだ確認していないスター付きリポジトリが %1$d 件あります</item>
+    </plurals>
+    <string name="starred_not_checked">未確認</string>
     <string name="starred_show_all">すべて表示</string>
     <string name="starred_installable_only">インストール可能のみ</string>
     <string name="sign_in_with_github_for_stars">GitHubでログインしてスター付きリポジトリを表示します</string>
@@ -352,6 +357,8 @@
     <string name="proxy_test_error_auth_required">プロキシ認証が必要です。</string>
     <string name="proxy_test_error_status">予期しない応答：HTTP %1$d</string>
     <string name="proxy_test_error_unknown">接続テストに失敗しました</string>
+    <string name="local_network_access_denied">ローカルネットワークへのアクセスが拒否されました。このホストに接続するには、アクセスを許可してください。</string>
+    <string name="local_network_access_denied_permanently">ローカルネットワークへのアクセスがブロックされています。システムのアプリ設定で許可してください。</string>
     <string name="proxy_test_master_result">検索: %1$s、ダウンロード: %2$s、翻訳: %3$s</string>
     <string name="proxy_test_probe_ok">%1$d ms</string>
     <string name="proxy_test_probe_failed">失敗</string>
@@ -372,6 +379,15 @@
     <string name="session_expired_hint">制限されたAPIリクエストでゲストとして閲覧を続けることができます。</string>
     <string name="sign_in_again">再度サインイン</string>
     <string name="continue_as_guest">ゲストとして続行</string>
+    <string name="database_restored_title">ライブラリを修復しました</string>
+    <string name="database_restored_message">Komi Store のデータベースを開けなかったため、アプリ、お気に入り、履歴を新しいデータベースに移しました。古いファイルのコピーは残してあります。</string>
+    <string name="database_partly_restored_title">ライブラリの一部を復元しました</string>
+    <string name="database_partly_restored_message">Komi Store のデータベースを開けなかったため、読み取れたデータだけを新しいデータベースに移しました。一部の項目は移せませんでした。古いファイルのコピーは残してあります。</string>
+    <string name="database_started_empty_title">ライブラリを読み取れませんでした</string>
+    <string name="database_started_empty_message">古いデータベースからは何も復元できなかったため、Komi Store は空のライブラリで起動しました。デバイス上のアプリに影響はありません。古いファイルのコピーは残してあります。</string>
+    <string name="database_unavailable_title">現在ライブラリを開けません</string>
+    <string name="database_unavailable_message">何も削除されていません。ストレージに空きがあることを確認し、Komi Store を完全に終了してからもう一度開いてください。それまではライブラリが空に見え、変更は保存されません。</string>
+    <string name="database_backup_path">コピーの場所: %1$s</string>
     <string name="logout_revocation_note">ローカルセッションとキャッシュデータが消去されます。アクセスを完全に取り消すには、GitHub Settings > Applicationsにアクセスしてください。</string>
     <string name="auth_error_code_expired">デバイスコードの有効期限が切れました。</string>
     <string name="auth_hint_try_again">新しいコードを取得するために再度サインインしてください。</string>
@@ -440,7 +456,7 @@
     <string name="update_check_interval_title">アップデート確認間隔</string>
     <string name="update_check_interval_description">バックグラウンドでアプリのアップデートを確認する頻度</string>
     <string name="update_check_enabled_title">バックグラウンド更新確認</string>
-    <string name="update_check_enabled_description">バックグラウンドで定期的に更新を確認します。バッテリー節約のためオフにできます — 各アプリの詳細画面から手動で確認できます。</string>
+    <string name="update_check_enabled_description">定期的に、またアプリやライブラリを開いたときに、新しいリリースを確認します。オフにすると、手動で画面を更新したときだけ確認します。</string>
     <string name="battery_optimization_card_title">バックグラウンド更新を許可</string>
     <string name="battery_optimization_card_description">このデバイスはバックグラウンドタスクを積極的に終了します。バッテリー最適化からKomi Storeを除外して、定期的な更新チェックとサイレントインストールが確実に動作するようにしましょう。</string>
     <string name="battery_optimization_card_open">設定を開く</string>
@@ -469,7 +485,6 @@
     <string name="invalid_github_url">無効なGitHub URL。形式を使用してください：github.com/owner/repo</string>
     <string name="repo_not_found">リポジトリが見つかりません：%1$s/%2$s</string>
     <string name="rate_limit_try_again">GitHub APIのレート制限を超えました。後でもう一度お試しください。</string>
-    <string name="failed_to_link">リンクに失敗：%1$s</string>
     <string name="failed_to_load_apps">インストール済みアプリの読み込みに失敗</string>
     <string name="app_linked_success">%1$sを%2$s/%3$sにリンクしました</string>
     <string name="export_failed">エクスポート失敗：%1$s</string>
@@ -489,6 +504,14 @@
     <string name="select_language">言語を選択</string>
     <string name="update_package_mismatch">パッケージの不一致: APKは%1$sですが、インストール済みアプリは%2$sです。更新がブロックされました。</string>
     <string name="update_signing_key_mismatch">署名キーの不一致: 更新は別の開発者によって署名されています。更新がブロックされました。</string>
+    <string name="update_downgrade_blocked">このバージョンは、インストール済みのものより古いバージョンです。アプリのページからはインストールできます。</string>
+    <string name="install_failed_conflict">このデバイスにすでにあるアプリと競合するため、インストールできません。多くの場合、別の入手元からインストールした同じアプリが原因です。</string>
+    <string name="install_failed_storage">インストールに必要な空き容量がありません。空き容量を増やしてから、もう一度お試しください。</string>
+    <string name="install_failed_incompatible">このアプリは、このデバイスまたはその Android バージョンでは動作しません。</string>
+    <string name="install_failed_blocked">Android、またはこのデバイス上の別のアプリがインストールをブロックしました。</string>
+    <string name="install_failed_invalid">Android がこのファイルを受け付けませんでした。ファイルが破損しているか、インストール済みのバージョンより古い可能性があります。</string>
+    <string name="install_failed_permission">Android の設定で、Komi Store に不明なアプリのインストールを許可してから、もう一度お試しください。</string>
+    <string name="install_failed_unknown">アプリをインストールできませんでした。もう一度お試しください。</string>
 
     <string name="scrollbar_option_title">スクロールバー</string>
     <string name="scrollbar_option_description">スクロール可能なリストでスクロールバーを表示（デスクトップ）</string>
@@ -508,8 +531,8 @@
     <string name="profile_recently_viewed_description">訪問したリポジトリ</string>
     <string name="delete_all">すべて削除</string>
     <string name="delete_downloads_confirmation_title">すべてのダウンロードを削除しますか？</string>
-    <string name="delete_downloads_confirmation_message">すべてのAPKとインストーラーが完全に削除されます（%1$s）。いつでも再ダウンロードできます。</string>
-    <string name="downloads_cleared">すべてのダウンロード済みパッケージが削除されました。</string>
+    <string name="delete_downloads_confirmation_message">ダウンロード済みの APK とインストーラーが完全に削除されます（%1$s）。ダウンロード中のファイルとインストール待ちのファイルは残ります。削除したファイルはいつでも再ダウンロードできます。</string>
+    <string name="downloads_cleared">ダウンロードを削除しました。ダウンロード中のファイルとインストール待ちのファイルは残してあります。</string>
     <string name="unable_to_verify_attestation">確認できませんでした</string>
     <string name="details_attestation_verified_explainer">このファイルの SHA-256 は、リポジトリが GitHub で公開したビルド証明と一致します。リポジトリ自身のビルドから作られたファイルです。</string>
     <string name="details_attestation_unverified_explainer">Komi Store はこのファイルをリポジトリのビルド証明と照合できませんでした。それだけで安全でないとは限りません。</string>
@@ -733,12 +756,7 @@
     <!-- ═══════════════════════════════════════════════════════════════
          E1 — Details unlink dialog
          ═══════════════════════════════════════════════════════════════ -->
-    <string name="details_unlink_external_app_menu">このリポジトリからリンクを解除</string>
-    <string name="details_unlink_external_app_dialog_title">このアプリのリンクを解除しますか？</string>
-    <string name="details_unlink_external_app_dialog_body">このリポジトリからインストールされたものとして %1$s の追跡を停止します。アプリはデバイスに残ります — リンクのみ削除されます。</string>
     <string name="details_unlink_external_app_dialog_confirm">リンクを解除</string>
-    <string name="details_unlink_external_app_success">リンクを解除しました。次回のスキャンで再度一致候補を提示します。</string>
-    <string name="details_unlink_external_app_failure">リンクを解除できませんでした — もう一度お試しください。</string>
     <string name="details_linked_repo_banner_title">%1$s/%2$s にリンク済み</string>
     <string name="details_linked_repo_banner_body">手動リンク — あなたが確認済み。再スキャンするにはリンク解除。</string>
 
@@ -800,7 +818,6 @@
     <string name="done">完了</string>
 
     <string name="mirror_picker_title">ダウンロードミラー</string>
-    <string name="mirror_picker_description">リリースアセットのダウンロードに使用されます。GitHub API の呼び出しは常に直接行われます。ほとんどのユーザーは「GitHub 直接」のままにしておくことをお勧めします。</string>
     <string name="mirror_section_official">公式</string>
     <string name="mirror_section_community">コミュニティ</string>
     <string name="mirror_pick_fastest">最速を選択</string>
@@ -808,7 +825,6 @@
     <string name="mirror_measuring">このデバイスから計測中…</string>
     <string name="mirror_measure_latency">レイテンシを計測</string>
     <string name="mirror_latency_local">このデバイスから %1$d ms</string>
-    <string name="mirror_fastest_badge">%1$s · 最速</string>
     <string name="mirror_fastest_chosen">%1$s に切り替えました（%2$d ms）。</string>
     <string name="mirror_no_mirror_responded">応答したミラーはありません。接続を確認して再試行してください。</string>
     <string name="mirror_status_ok">%1$dms</string>
@@ -819,7 +835,6 @@
     <string name="mirror_custom_dialog_title">カスタムミラー</string>
     <string name="mirror_custom_dialog_hint">https://your-mirror.example/{url}</string>
     <string name="mirror_custom_validation_https">テンプレートは https:// で始まる必要があります</string>
-    <string name="mirror_custom_validation_template">テンプレートには {url} がちょうど 1 回含まれている必要があります</string>
     <string name="mirror_custom_save">保存</string>
     <string name="mirror_test_button">選択したものをテスト</string>
     <string name="mirror_test_success">%1$dms で到達</string>
@@ -896,6 +911,10 @@
     <string name="apps_section_state_expanded">展開</string>
     <string name="apps_section_up_to_date">最新</string>
     <string name="confirm_discard_pending_message">%1$sの保留中インストーラーを破棄してアプリ一覧から行を削除しますか？ダウンロード済みのAPKは削除されます。</string>
+    <string name="confirm_discard_staged_update_title">ダウンロード済みの更新を破棄しますか？</string>
+    <string name="confirm_discard_staged_update_message">%1$s のダウンロード済みの更新を破棄しますか？ダウンロードした APK は削除されますが、アプリはライブラリに残ります。</string>
+    <string name="remove_from_library_message">Komi Store は %1$s の追跡を停止し、今後は自動で候補に出しません。アプリはデバイスに残り、手動またはスキャンでいつでもリンクし直せます。インストール待ちの更新を含め、このアプリのダウンロードは削除されます。</string>
+    <string name="remove_from_library_done">%1$s をライブラリから削除しました</string>
     <string name="confirm_discard_pending_title">保留中のインストールを破棄しますか？</string>
     <string name="dhizuku_grant_permission">権限を付与</string>
     <string name="dhizuku_install_hint">サイレントインストールを有効化するには、DhizukuをインストールしてDevice Ownerとして有効化してください</string>
@@ -918,10 +937,12 @@
     <string name="dhizuku_status_permission_needed">権限が必要</string>
     <string name="dhizuku_status_ready">準備完了</string>
     <string name="discard_pending_install">破棄</string>
+    <string name="discard_staged_update">ダウンロード済みの更新を破棄</string>
     <string name="delete_task">タスクを削除</string>
     <string name="error_state_go_back">戻る</string>
     <string name="error_state_subtitle_generic">このリポジトリを読み込めませんでした。下の再試行ボタンを使用してください。</string>
     <string name="error_state_subtitle_not_found">リポジトリは非公開、名前変更、または削除された可能性があります。</string>
+    <string name="error_action_not_allowed">お使いのアカウントでは、ここでこの操作を行えません。</string>
     <string name="error_state_subtitle_offline">接続を確認してもう一度お試しください。</string>
     <string name="error_state_subtitle_rate_limit">GitHubまたはバックエンドがクォータに達しました。少し時間をおいてからお試しください。</string>
     <string name="error_state_title_generic">問題が発生しました</string>
@@ -982,13 +1003,17 @@
     <string name="starred_picker_cd_already_tracked">すでに追跡中</string>
     <string name="starred_picker_cd_latest">最新 %1$s</string>
     <string name="import_stars_title">ユーザー名でスター付きリポジトリをインポート</string>
-    <string name="import_stars_subtitle">任意のGitHubユーザー名を入力して、公開スター付きリポジトリを見てお気に入りに追加できます。サインイン不要。</string>
+    <string name="import_stars_subtitle">GitHub でサインインしてユーザー名を入力すると、そのユーザーのスター付きリポジトリが表示されます。インストールできるアプリがあるものには印が付きます。</string>
     <string name="import_stars_hint">GitHubユーザー名</string>
     <string name="import_stars_user_not_found">この名前のGitHubユーザーは見つかりません。</string>
     <string name="import_stars_button">スター付きリポジトリを見る</string>
     <string name="import_stars_header_count">@%1$s · スター付きリポジトリ %2$d 件</string>
     <string name="import_stars_search_hint">オーナー / リポ / 説明を検索</string>
     <string name="import_stars_add_all">%1$d 件をお気に入りに追加</string>
+    <string name="import_stars_add_all_apps">アプリがあるものをすべてお気に入りに追加</string>
+    <string name="import_stars_add_all_progress">お気に入りに追加: %1$d 件。スターの確認: %3$d 件中 %2$d 件。</string>
+    <string name="import_stars_has_app">インストールできるアプリあり</string>
+    <string name="import_stars_no_app">インストールできるアプリなし</string>
     <string name="import_stars_empty">@%1$s にはスター付きリポジトリがありません。</string>
     <string name="import_stars_no_match">一致する項目はありません。</string>
     <string name="import_stars_add">お気に入りに追加</string>
@@ -1050,6 +1075,11 @@
     <string name="apps_section_pending_installs">インストール待ち</string>
     <string name="apps_section_in_progress">進行中</string>
     <string name="download_failed">ダウンロードに失敗しました</string>
+    <string name="download_file_gone">このファイルは差し替えられたか、削除されました。画面を更新して、もう一度お試しください。</string>
+    <string name="download_file_gone_sign_in">このファイルは差し替えられたか、削除されました。新しいファイルを見つけるには、GitHub でサインインしてください。</string>
+    <string name="download_mirror_failed">ミラーからファイルを取得できませんでした。接続を確認するか、「調整」で別のミラーを選んでください。</string>
+    <string name="download_file_damaged">このファイルは壊れているか、開発者が公開したものではありません。画面を更新して、もう一度お試しください。</string>
+    <string name="download_file_replaced">開発者がこのファイルを差し替えました。新しいファイルをダウンロードします。</string>
     <string name="apps_updates_banner_hide">リストを隠す</string>
     <string name="apps_updates_banner_show">リストを見る</string>
     <string name="apps_updates_banner_subtitle">すべてをまとめて確認・更新できます。</string>
@@ -1270,7 +1300,6 @@
     <string name="tweaks_sources_intro_body">デフォルトでは GitHub を検索します。地域ミラー経由でルーティングしたり、独自の Forgejo / Gitea ホストを追加したりできます。</string>
     <string name="tweaks_sources_intro_title">アプリがリポジトリを探す場所</string>
     <string name="tweaks_sources_mirror_default">デフォルト（github.com）</string>
-    <string name="tweaks_storage_downloaded_apks_body">更新を素早く再開できるよう、インストーラーを保持しています。</string>
     <string name="tweaks_storage_downloaded_apks_clear">消去</string>
     <string name="tweaks_storage_download_dir_title">アーカイブの保存先フォルダー</string>
     <string name="tweaks_storage_download_dir_default">ダウンロードフォルダー</string>
@@ -1280,6 +1309,7 @@
     <string name="tweaks_storage_download_dir_unavailable">%1$s には保存できません。アーカイブはダウンロードフォルダーに保存されます。</string>
     <string name="tweaks_storage_downloaded_apks_title">ダウンロード済み APK</string>
     <string name="tweaks_storage_empty_size">0 B</string>
+    <string name="tweaks_archive_export_partial">%2$d 件中 %1$d 件のダウンロードをコピーしました。残りはコピーできませんでした。</string>
     <string name="tweaks_storage_using_label">使用中: %1$s</string>
     <string name="tweaks_stub_coming_soon_body">この画面は進行中のリデザインの一部です。設定は引き続き動作します — 旧来のレイアウトからここへ移動している途中です。</string>
     <string name="tweaks_stub_coming_soon_title">今後のアップデートで実装予定</string>
@@ -1353,6 +1383,7 @@
     <string name="tweaks_licenses_load_failed">ライセンスを読み込めませんでした。</string>
     <string name="tweaks_app_info_website">ウェブサイト</string>
     <string name="tweaks_clear_downloads_failed">ダウンロードの消去に失敗しました</string>
+    <string name="tweaks_clear_downloads_some_left">一部のファイルは使用中のため削除できませんでした。それ以外は削除しました。</string>
     <string name="tweaks_custom_forge_invalid_hostname">有効なホスト名を入力してください（例: forgejo.example.com）。</string>
     <string name="tweaks_custom_forge_save_failed">ホストを保存できませんでした。再試行してください。</string>
     <string name="tweaks_custom_forge_remove_failed">ホストを削除できませんでした。再試行してください。</string>
@@ -1491,10 +1522,23 @@
 
     <!-- Tweaks: developer diagnostics -->
     <string name="tweaks_diagnostics_section_title">開発者と診断</string>
-    <string name="tweaks_diagnostics_share_title">診断ログを共有</string>
-    <string name="tweaks_diagnostics_share_body">セッションログ、直近のクラッシュレポート、端末情報を 1 つのテキストファイルにまとめます。</string>
+    <string name="tweaks_diagnostics_display_title">表示するレベル</string>
+    <string name="tweaks_diagnostics_display_hint">非表示のレベルも引き続き記録されます。</string>
+    <string name="tweaks_diagnostics_capacity_title">ログの最大サイズ (MiB)</string>
+    <string name="tweaks_diagnostics_capacity_error">4 MiB 以上の整数を入力してください。</string>
+    <string name="tweaks_diagnostics_storage_title">ログファイル (log.txt)</string>
+    <string name="tweaks_diagnostics_records_title">最近の記録</string>
+    <string name="tweaks_diagnostics_load_more">さらに読み込む</string>
+    <string name="tweaks_diagnostics_empty_hidden">レベルが選択されていません。</string>
+    <string name="tweaks_diagnostics_empty_filtered">一致する記録はありません。</string>
+    <string name="tweaks_diagnostics_clear_action">消去</string>
+    <string name="tweaks_diagnostics_clear_confirm">診断ログを消去しますか？この操作は元に戻せません。</string>
+    <string name="tweaks_diagnostics_clear_confirm_action">すべて消去</string>
+    <string name="tweaks_diagnostics_cancel">キャンセル</string>
+    <string name="tweaks_diagnostics_export_current">表示分をエクスポート</string>
+    <string name="tweaks_diagnostics_export_all">すべてエクスポート</string>
     <string name="tweaks_diagnostics_share_action">共有</string>
-    <string name="tweaks_diagnostics_warning">ログはこの端末に残り、アプリのデータが含まれる場合があります。自動でアップロードされることはありません。</string>
+    <string name="tweaks_diagnostics_warning">このファイルには、リポジトリ名、検索内容、その他のアプリのデータが含まれる場合があります。共有するまで、この端末の外に送信されることはありません。</string>
     <string name="tweaks_diagnostics_share_error">診断ログを準備できませんでした</string>
 
     <!-- Reviews -->
@@ -1610,4 +1654,54 @@
     <string name="reviews_moderation_dismissed_done">報告を却下しました</string>
     <string name="reviews_moderation_deleted_done">レビューを削除しました</string>
     <string name="reviews_moderation_banned_done">投稿者をレビューから利用停止にしました</string>
+    <string name="gateway_auth_required_title">続けるには GitHub でサインインしてください</string>
+    <string name="gateway_auth_required_message">匿名リクエストのレート制限を避けるため、GitHub への直接リクエストにはサインインが必要です。</string>
+    <string name="gateway_auth_required_action">サインイン</string>
+    <string name="gateway_cooldown_active_title">一時的にクールダウン中</string>
+    <string name="gateway_cooldown_active_message">レート制限のためリクエストを一時停止しています。%1$d 秒後に再試行してください。</string>
+    <string name="gateway_cooldown_active_message_host">レート制限のため、%1$s へのリクエストを一時停止しています。%2$d 秒後に再試行してください。</string>
+    <string name="gateway_cooldown_active_message_short">レート制限のためリクエストを一時停止しています。しばらくしてから再試行してください。</string>
+    <string name="gateway_notice_retry">再試行</string>
+    <!-- Details content deferred until asked -->
+    <string name="tweaks_detail_auto_load_sections_title">README とリリースノート</string>
+    <string name="tweaks_detail_auto_load_sections_description">詳細ページを開くと自動的に読み込みます。オフの場合、コンテンツを読み込むを押した後にのみ取得と解析を行います。</string>
+    <string name="details_sections_deferred_title">README とリリースノート</string>
+    <string name="details_sections_deferred_body">まだ読み込まれていません。コンテンツを読み込むと、このリポジトリの内容を取得して表示します。</string>
+    <string name="details_sections_deferred_load">コンテンツを読み込む</string>
+    <string name="tweaks_connection_max_threads_title">最大同時リクエストスレッド数</string>
+    <string name="tweaks_connection_max_threads_description">すべてのソース全体で許可される並列ネットワークリクエストの合計数 (2-32)。サイトごとの安全上限は引き続き適用されます。</string>
+
+    <string name="mirror_mode_direct_only">直接のみ</string>
+    <string name="mirror_mode_auto_pool">自動プール</string>
+    <string name="mirror_mode_pinned_single">単一固定</string>
+    <string name="mirror_mode_direct_only_desc">常に GitHub へ直接接続します。サードパーティミラーへは一切通信しません。</string>
+    <string name="mirror_mode_auto_pool_desc">使用する経路を選択します。正常時は切り替えず、失敗時のみ次の候補へ切り替えます。未選択の経路には接続しません。</string>
+    <string name="mirror_mode_pinned_single_desc">ダウンロードでは、まず選択したミラーを使います。失敗した場合は GitHub に直接接続します。</string>
+    <string name="mirror_pool_min_release_hint">リリース取得に対応した経路を少なくとも 1 つ有効にしてください。</string>
+    <string name="mirror_raw_only_badge">テキストのみ (リリース取得非対応)</string>
+    <string name="mirror_raw_only_pinned_hint">テキストのみ - 自動プールでリリース対応経路と併用してください</string>
+    <string name="mirror_custom_configured">設定済み: %1$s</string>
+    <string name="mirror_custom_not_configured">カスタムミラー URL テンプレートを設定</string>
+    <string name="mirror_custom_validation_invalid">https:// で {url} を 1 回、または {owner}/{repo}/{ref}/{path} を指定してください</string>
+    <string name="mirror_custom_clear">クリア</string>
+    <string name="mirror_open_connectivity_settings">プロキシと接続設定</string>
+    <string name="mirror_measure_active">すべてのミラーをテスト</string>
+    <string name="mirror_measure_active_sub">現在のモードに関係なく、GitHub とすべてのミラーの応答時間を計測します</string>
+
+    <string name="gateway_escape_connection_settings">経路と接続設定</string>
+    <string name="apps_local_ahead_neutral">最新リリースより新しいバージョン</string>
+    <string name="apps_detect_rebuilds_in_release">同一バージョンの再ビルドを検出</string>
+    <string name="apps_rebuilt_same_version">再ビルド済み・同じバージョン</string>
+    <string name="apps_recheck_pending">再確認待ち</string>
+    <string name="mirror_pinned_choose_hint">使用するミラーを下から選択してください。選択するまでは何も変わりません。</string>
+    <string name="mirror_pinned_only_this_mirror">このミラーのみ</string>
+    <string name="mirror_pinned_only_this_mirror_desc">このミラーが失敗しても GitHub 直接接続に切り替えません。</string>
+    <string name="tweaks_auto_update_default_title">バックグラウンド更新（既定のインストーラー）</string>
+    <string name="tweaks_auto_update_default_desc">Komi が管理するアプリの対象更新をバックグラウンドでインストールします。既定ではオフです。</string>
+    <string name="tweaks_auto_update_allow_metered_title">従量制ネットワークを許可</string>
+    <string name="tweaks_auto_update_allow_metered_desc">モバイルデータでのバックグラウンド更新を許可します。オフの場合は Wi-Fi のみです。</string>
+    <string name="markdown_oversized_image_title">大きな画像 (5 MB 超)</string>
+    <string name="markdown_oversized_image_title_with_size">大きな画像 (%1$s)</string>
+    <string name="markdown_oversized_image_action">タップして読み込む</string>
+    <string name="markdown_oversized_image_open_link">リンクを開く</string>
 </resources>

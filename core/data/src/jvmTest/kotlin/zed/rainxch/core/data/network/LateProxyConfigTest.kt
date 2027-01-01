@@ -174,7 +174,7 @@ class LateProxyConfigTest {
             DesktopDownloader(
                 files = FakeFileLocations(dir),
                 tokenStore = FakeTokenStore(),
-                digestVerifier = DesktopDigestVerifier(),
+                digestVerifier = StreamDigestVerifier,
                 proxyConfigFlow = loading,
             )
 
@@ -377,7 +377,7 @@ class LateProxyConfigTest {
                         server.accept().use { socket ->
                             val input = socket.getInputStream().bufferedReader()
                             requestLines += input.readLine().orEmpty()
-                            input.lineSequence().takeWhile { it.isNotEmpty() }.count()
+                            val _ = input.lineSequence().takeWhile { it.isNotEmpty() }.count()
                             socket.getOutputStream().write(NOT_FOUND.toByteArray())
                         }
                     } catch (_: IOException) {

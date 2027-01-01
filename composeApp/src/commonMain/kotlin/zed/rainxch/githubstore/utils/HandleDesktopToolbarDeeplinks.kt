@@ -7,9 +7,9 @@ import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.first
 import zed.rainxch.auth.presentation.AuthDeepLinkBus
 import zed.rainxch.auth.presentation.AuthDeepLinkEvent
+import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.githubstore.app.deeplink.DeepLinkDestination
 import zed.rainxch.githubstore.app.deeplink.DeepLinkParser
-import zed.rainxch.githubstore.app.navigation.GithubStoreGraph
 import zed.rainxch.githubstore.app.navigation.getCurrentScreen
 import zed.rainxch.tweaks.presentation.utils.TweaksDeepLinkBus
 

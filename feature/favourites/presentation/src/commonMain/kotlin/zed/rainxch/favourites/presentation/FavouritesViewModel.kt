@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,17 +18,24 @@ import zed.rainxch.core.domain.model.repository.FavoriteRepo
 import zed.rainxch.core.domain.repository.FavouritesRepository
 import zed.rainxch.core.domain.repository.TweaksRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
+import zed.rainxch.core.domain.scheduling.RequestResidency
+import zed.rainxch.core.domain.scheduling.RequestResidencyElement
+import zed.rainxch.core.domain.scheduling.SceneSlot
+import zed.rainxch.core.domain.scheduling.SceneTicket
 import zed.rainxch.core.presentation.utils.TimeZoneChangeSignal
 import zed.rainxch.favourites.presentation.mappers.toFavouriteRepositoryUi
 import zed.rainxch.favourites.presentation.model.FavouritesSortRule
 import kotlin.time.Clock
-import kotlin.time.ExperimentalTime
 
 class FavouritesViewModel(
     private val favouritesRepository: FavouritesRepository,
     private val tweaksRepository: TweaksRepository,
     private val userSessionRepository: UserSessionRepository,
 ) : ViewModel() {
+    val sceneTicket: SceneTicket = SceneTicket(SceneSlot.StackScreen, "favourites:${hashCode()}")
+    private val sceneScope: CoroutineScope
+        get() = CoroutineScope(viewModelScope.coroutineContext + RequestResidencyElement(RequestResidency.SceneBound(sceneTicket)))
+
     private val _state = MutableStateFlow(FavouritesState())
     val state = _state.asStateFlow()
 
@@ -43,7 +51,7 @@ class FavouritesViewModel(
     }
 
     private fun loadFavouriteRepos() {
-        viewModelScope.launch {
+        sceneScope.launch {
             combine(
                 favouritesRepository.getAllFavorites(),
                 userSessionRepository.getUser(),
@@ -87,7 +95,6 @@ class FavouritesViewModel(
             }
         }
 
-    @OptIn(ExperimentalTime::class)
     fun onAction(action: FavouritesAction) {
         when (action) {
             FavouritesAction.OnNavigateBackClick -> {}
@@ -103,7 +110,7 @@ class FavouritesViewModel(
             }
 
             is FavouritesAction.OnSortRuleSelected -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     try {
                         tweaksRepository.setFavouritesSortRule(action.sortRule.name)
                     } catch (e: CancellationException) {
@@ -114,7 +121,7 @@ class FavouritesViewModel(
             }
 
             is FavouritesAction.OnToggleFavorite -> {
-                viewModelScope.launch {
+                sceneScope.launch {
                     val repo = action.favouriteRepository
 
                     val favoriteRepo =

@@ -1,0 +1,4 @@
+<resources>
+    <string name="starred_load_more">تحميل المزيد</string>
+    <string name="starred_load_more_failed">تعذّر تحميل المزيد من المستودعات المميّزة بنجمة. حاول مرة أخرى.</string>
+</resources>

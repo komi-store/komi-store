@@ -15,12 +15,23 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
 
             extensions.configure<ApplicationExtension> {
                 namespace = "zed.rainxch.githubstore"
-                compileSdk =
-                    libs
-                        .findVersion("projectCompileSdkVersion")
-                        .get()
-                        .toString()
-                        .toInt()
+                compileSdk {
+                    version =
+                        release(
+                            libs
+                                .findVersion("projectCompileSdkVersion")
+                                .get()
+                                .toString()
+                                .toInt(),
+                        ) {
+                            minorApiLevel =
+                                libs
+                                    .findVersion("projectCompileSdkMinorVersion")
+                                    .get()
+                                    .toString()
+                                    .toInt()
+                        }
+                }
 
                 defaultConfig {
                     applicationId = libs.findVersion("projectApplicationId").get().toString()

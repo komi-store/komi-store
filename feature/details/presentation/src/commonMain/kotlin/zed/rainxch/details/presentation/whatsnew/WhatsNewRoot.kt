@@ -19,9 +19,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.outlined.Language
-import androidx.compose.material.icons.outlined.Translate
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -32,12 +29,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.mikepenz.markdown.compose.Markdown
-import io.ktor.client.HttpClient
 import org.jetbrains.compose.resources.stringResource
-import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
-import org.koin.core.qualifier.named
+import zed.rainxch.core.domain.utils.applyThemeAwareImages
 import zed.rainxch.core.presentation.components.bars.KomiTopBar
 import zed.rainxch.core.presentation.components.buttons.KomiButton
 import zed.rainxch.core.presentation.components.buttons.KomiButtonSize
@@ -52,6 +47,9 @@ import zed.rainxch.core.presentation.components.progress.KomiLoadingIndicator
 import zed.rainxch.core.presentation.components.scaffold.KomiScaffold
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
+import zed.rainxch.core.presentation.icons.filled.ExpandMore
+import zed.rainxch.core.presentation.icons.outlined.Language
+import zed.rainxch.core.presentation.icons.outlined.Translate
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.details.presentation.components.LanguagePicker
 import zed.rainxch.details.presentation.model.SupportedLanguages
@@ -101,8 +99,7 @@ private fun WhatsNewScreen(
     modifier: Modifier = Modifier,
 ) {
     val isDark = LocalPersonality.current.colors.isDark
-    val probeClient = koinInject<HttpClient>(qualifier = named("test"))
-    val imageTransformer = remember(probeClient) { MarkdownImageTransformer(probeClient) }
+    val imageTransformer = remember { MarkdownImageTransformer() }
     val colors = rememberMarkdownColors()
     val typography = rememberMarkdownTypography()
     val components =
@@ -179,7 +176,11 @@ private fun WhatsNewScreen(
                                 Spacer(Modifier.height(6.dp))
 
                                 Markdown(
-                                    content = release.body ?: stringResource(Res.string.no_release_notes),
+                                    content =
+                                        applyThemeAwareImages(
+                                            release.body ?: stringResource(Res.string.no_release_notes),
+                                            isDark = isDark,
+                                        ),
                                     colors = colors,
                                     typography = typography,
                                     imageTransformer = imageTransformer,

@@ -60,6 +60,16 @@ class RateLimitInterceptorTest {
             assertEquals("search", limits.getCurrentRateLimit()?.resource)
         }
 
+    @Test
+    fun a_check_the_user_joined_announces_a_used_up_limit() =
+        runBlocking {
+            withContext(BackgroundRequest(isActive = { false })) {
+                assertFailsWith<RateLimitException> { client.get(SEARCH_URL) }
+            }
+
+            assertEquals(listOf(true), limits.notified)
+        }
+
     private class RecordingRateLimitRepository : RateLimitRepository {
         val notified = mutableListOf<Boolean>()
         private val state = MutableStateFlow<RateLimitInfo?>(null)

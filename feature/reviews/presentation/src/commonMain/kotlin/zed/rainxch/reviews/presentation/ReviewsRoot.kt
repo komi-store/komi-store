@@ -15,8 +15,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.RateReview
-import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -34,6 +32,7 @@ import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.core.domain.model.reviews.CannotReviewReason
 import zed.rainxch.core.domain.model.reviews.ReviewSort
 import zed.rainxch.core.domain.model.reviews.ReviewVote
+import zed.rainxch.core.presentation.components.ObserveLazyLoadMore
 import zed.rainxch.core.presentation.components.bars.KomiTopBar
 import zed.rainxch.core.presentation.components.bars.KomiTopBarSize
 import zed.rainxch.core.presentation.components.buttons.KomiButton
@@ -55,6 +54,8 @@ import zed.rainxch.core.presentation.components.reviews.ReviewCard
 import zed.rainxch.core.presentation.components.scaffold.KomiScaffold
 import zed.rainxch.core.presentation.components.text.KomiText
 import zed.rainxch.core.presentation.components.text.KomiTextRole
+import zed.rainxch.core.presentation.icons.rounded.RateReview
+import zed.rainxch.core.presentation.icons.rounded.Shield
 import zed.rainxch.core.presentation.locals.LocalPersonality
 import zed.rainxch.core.presentation.utils.ObserveAsEvents
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -226,21 +227,15 @@ private fun ReviewsList(
     onAction: (ReviewsAction) -> Unit,
 ) {
     val listState = rememberLazyListState()
-    val nearEnd by remember {
-        derivedStateOf {
-            val last =
-                listState.layoutInfo.visibleItemsInfo
-                    .lastOrNull()
-                    ?.index ?: 0
-            last >= listState.layoutInfo.totalItemsCount - LOAD_MORE_THRESHOLD
-        }
-    }
-    val currentOnAction by rememberUpdatedState(onAction)
-    // isLoadingMore is a key so a page that added nothing new asks for the next one; after a failure the
-    // retry item asks instead, or this would retry forever.
-    LaunchedEffect(nearEnd, state.reviews.size, state.isLoadingMore, state.loadMoreFailed) {
-        if (nearEnd && !state.loadMoreFailed) currentOnAction(ReviewsAction.OnLoadMore)
-    }
+    // isLoadingMore/reviews.size are passed as refreshKey so a page that added nothing new asks for the next one;
+    // after a failure the retry item asks instead, or this would retry forever.
+    ObserveLazyLoadMore(
+        listState = listState,
+        enabled = !state.endReached && !state.isLoadingMore && !state.isLoading && !state.loadMoreFailed && state.errorMessage == null,
+        onLoadMore = { onAction(ReviewsAction.OnLoadMore) },
+        prefetchCount = LOAD_MORE_THRESHOLD,
+        refreshKey = state.reviews.size to state.isLoadingMore,
+    )
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),

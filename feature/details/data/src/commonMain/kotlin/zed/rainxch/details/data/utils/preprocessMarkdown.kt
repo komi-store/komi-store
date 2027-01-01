@@ -240,11 +240,19 @@ fun preprocessMarkdown(
     processed =
         processed.replace(
             Regex(
-                """<a\s[^>]*?>\s*(<img\s[^>]*?>)\s*</a>""",
+                """<a\s+([^>]*?)>\s*<img\s+([^>]*?)\s*/?>\s*</a>""",
                 setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
             ),
         ) { match ->
-            match.groupValues[1]
+            val aAttrs = match.groupValues[1]
+            val imgAttrs = match.groupValues[2]
+            val href = extractHtmlAttr(aAttrs, "href")
+            val imgMd = convertHtmlImgTag(imgAttrs, ::resolveUrl, ::shouldSkipImage)
+            when {
+                imgMd.isEmpty() -> ""
+                imgMd.startsWith("![") && href.isNotEmpty() -> "[$imgMd](${resolveUrl(href, asImage = false)})"
+                else -> imgMd
+            }
         }
 
     processed =
@@ -254,30 +262,28 @@ fun preprocessMarkdown(
                 setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL),
             ),
         ) { imgMatch ->
-            val imgTag = imgMatch.groupValues[1]
+            convertHtmlImgTag(imgMatch.groupValues[1], ::resolveUrl, ::shouldSkipImage)
+        }
 
-            val srcMatch = Regex("""src\s*=\s*(["'])([^"']+)\1""").find(imgTag)
-            val src = srcMatch?.groupValues?.get(2) ?: ""
-
-            val altMatch = Regex("""alt\s*=\s*(["'])([^"']*)\1""").find(imgTag)
-            val alt = altMatch?.groupValues?.get(2) ?: ""
-
-            if (src.isNotEmpty()) {
-                val normalizedSrc = resolveUrl(src, asImage = true)
-
-                if (shouldSkipImage(normalizedSrc)) {
-                    if (alt.isNotEmpty()) "**$alt**" else ""
-                } else {
-                    "![$alt]($normalizedSrc)"
-                }
+    processed =
+        processed.replace(
+            Regex("""\[!\[([^\]]*)\]\(([^)]+)\)\]\(([^)]+)\)"""),
+        ) { match ->
+            val alt = match.groupValues[1]
+            val originalImgPath = match.groupValues[2].trim()
+            val originalHref = match.groupValues[3].trim()
+            val finalImgUrl = resolveUrl(originalImgPath, asImage = true)
+            val finalHref = resolveUrl(originalHref, asImage = false)
+            if (shouldSkipImage(finalImgUrl)) {
+                if (alt.isNotEmpty()) "[$alt]($finalHref)" else ""
             } else {
-                ""
+                "[![$alt]($finalImgUrl)]($finalHref)"
             }
         }
 
     processed =
         processed.replace(
-            Regex("""!\[([^\]]*)\]\(([^)]+)\)"""),
+            Regex("""(?<!\[)!\[([^\]]*)\]\(([^)]+)\)"""),
         ) { match ->
             val alt = match.groupValues[1]
             val originalPath = match.groupValues[2].trim()
@@ -292,7 +298,7 @@ fun preprocessMarkdown(
 
     processed =
         processed.replace(
-            Regex("""(?<!\!)\[([^\]]*)\]\(([^)]+)\)"""),
+            Regex("""(?<!\!)\[([^\[\]]*)\]\(([^)]+)\)"""),
         ) { match ->
             val text = match.groupValues[1]
             val originalPath = match.groupValues[2].trim()
@@ -558,8 +564,6 @@ fun preprocessMarkdown(
         zed.rainxch.core.domain.utils.EmojiShortcodes
             .render(processed)
 
-    processed = joinAdjacentImageLines(processed)
-
     return fencedCode.restore(processed.trim())
 }
 
@@ -661,135 +665,57 @@ private fun encodeDetailsSummary(text: String): String {
     return safe.toString()
 }
 
-private fun joinAdjacentImageLines(content: String): String {
-    val imageOnlyLine =
-        Regex("""^\s*(?:!\[[^\]]*]\([^)]+\)\s*){1,}\s*$""")
-    val lines = content.split('\n')
-    val out = StringBuilder()
-    var i = 0
-    while (i < lines.size) {
-        val line = lines[i]
-        if (imageOnlyLine.matches(line)) {
-            val group = StringBuilder(line.trim())
-            var j = i + 1
-            while (j < lines.size && imageOnlyLine.matches(lines[j])) {
-                group.append(' ').append(lines[j].trim())
-                j++
-            }
-            out.append(group)
-            if (j < lines.size) out.append('\n')
-            i = j
-        } else {
-            out.append(line)
-            if (i + 1 < lines.size) out.append('\n')
-            i++
-        }
-    }
-    return out.toString()
+private fun extractHtmlAttr(
+    attrs: String,
+    name: String,
+): String =
+    Regex("""\b$name\s*=\s*(["'])([^"']*)\1""", RegexOption.IGNORE_CASE)
+        .find(attrs)
+        ?.groupValues
+        ?.get(2)
+        ?.trim()
+        .orEmpty()
+
+private fun extractHtmlDimensionPx(
+    attrs: String,
+    name: String,
+): Int? {
+    val match =
+        Regex("""\b$name\s*=\s*(?:(["'])(\d+)(?:px)?\1|(\d+)(?:px)?(?![%\w]))""", RegexOption.IGNORE_CASE)
+            .find(attrs)
+            ?: return null
+    val raw = match.groupValues[2].ifEmpty { match.groupValues[3] }
+    return raw.toIntOrNull()?.takeIf { it in 1..MAX_HTML_IMAGE_DIMENSION_PX }
 }
 
-private val HTML_ENTITIES: Map<String, String> =
-    mapOf(
-        "&amp;" to "&",
-        "&lt;" to "<",
-        "&gt;" to ">",
-        "&quot;" to "\"",
-        "&apos;" to "'",
-        "&#39;" to "'",
-        "&nbsp;" to " ",
-        "&ensp;" to " ",
-        "&emsp;" to " ",
-        "&thinsp;" to " ",
-        "&hellip;" to "…",
-        "&mdash;" to "—",
-        "&ndash;" to "–",
-        "&laquo;" to "«",
-        "&raquo;" to "»",
-        "&ldquo;" to "“",
-        "&rdquo;" to "”",
-        "&lsquo;" to "‘",
-        "&rsquo;" to "’",
-        "&sbquo;" to "‚",
-        "&bdquo;" to "„",
-        "&bull;" to "•",
-        "&middot;" to "·",
-        "&sect;" to "§",
-        "&para;" to "¶",
-        "&times;" to "×",
-        "&divide;" to "÷",
-        "&plusmn;" to "±",
-        "&deg;" to "°",
-        "&micro;" to "µ",
-        "&fnof;" to "ƒ",
-        "&infin;" to "∞",
-        "&asymp;" to "≈",
-        "&ne;" to "≠",
-        "&le;" to "≤",
-        "&ge;" to "≥",
-        "&larr;" to "←",
-        "&rarr;" to "→",
-        "&uarr;" to "↑",
-        "&darr;" to "↓",
-        "&harr;" to "↔",
-        "&lArr;" to "⇐",
-        "&rArr;" to "⇒",
-        "&copy;" to "©",
-        "&reg;" to "®",
-        "&trade;" to "™",
-        "&euro;" to "€",
-        "&pound;" to "£",
-        "&yen;" to "¥",
-        "&cent;" to "¢",
-    )
+private fun appendImageDimensionsFragment(
+    resolvedSrc: String,
+    widthPx: Int?,
+    heightPx: Int?,
+): String {
+    if (widthPx == null && heightPx == null) return resolvedSrc
+    val frag = "ghs-wh=${widthPx ?: 0}x${heightPx ?: 0}"
+    val separator = if ('#' in resolvedSrc) '&' else '#'
+    return "$resolvedSrc$separator$frag"
+}
 
-private val SUPERSCRIPTS: Map<Char, Char> =
-    mapOf(
-        '0' to '⁰',
-        '1' to '¹',
-        '2' to '²',
-        '3' to '³',
-        '4' to '⁴',
-        '5' to '⁵',
-        '6' to '⁶',
-        '7' to '⁷',
-        '8' to '⁸',
-        '9' to '⁹',
-        '+' to '⁺',
-        '-' to '⁻',
-        '=' to '⁼',
-        '(' to '⁽',
-        ')' to '⁾',
-        'n' to 'ⁿ',
-        'i' to 'ⁱ',
-    )
+private fun convertHtmlImgTag(
+    imgTag: String,
+    resolveUrl: (String, Boolean) -> String,
+    shouldSkipImage: (String) -> Boolean,
+): String {
+    val src = extractHtmlAttr(imgTag, "src")
+    if (src.isEmpty()) return ""
+    val alt = extractHtmlAttr(imgTag, "alt")
+    val normalizedSrc = resolveUrl(src, true)
+    return if (shouldSkipImage(normalizedSrc)) {
+        if (alt.isNotEmpty()) "**$alt**" else ""
+    } else {
+        val widthPx = extractHtmlDimensionPx(imgTag, "width")
+        val heightPx = extractHtmlDimensionPx(imgTag, "height")
+        val annotatedSrc = appendImageDimensionsFragment(normalizedSrc, widthPx, heightPx)
+        "![$alt]($annotatedSrc)"
+    }
+}
 
-private val SUBSCRIPTS: Map<Char, Char> =
-    mapOf(
-        '0' to '₀',
-        '1' to '₁',
-        '2' to '₂',
-        '3' to '₃',
-        '4' to '₄',
-        '5' to '₅',
-        '6' to '₆',
-        '7' to '₇',
-        '8' to '₈',
-        '9' to '₉',
-        '+' to '₊',
-        '-' to '₋',
-        '=' to '₌',
-        '(' to '₍',
-        ')' to '₎',
-        'a' to 'ₐ',
-        'e' to 'ₑ',
-        'o' to 'ₒ',
-        'x' to 'ₓ',
-        'h' to 'ₕ',
-        'k' to 'ₖ',
-        'l' to 'ₗ',
-        'm' to 'ₘ',
-        'n' to 'ₙ',
-        'p' to 'ₚ',
-        's' to 'ₛ',
-        't' to 'ₜ',
-    )
+private const val MAX_HTML_IMAGE_DIMENSION_PX = 4096

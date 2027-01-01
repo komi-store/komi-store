@@ -1,16 +1,12 @@
+import org.jetbrains.compose.desktop.application.dsl.AotMode
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
     alias(libs.plugins.convention.cmp.library)
-    alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.compose.hot.reload)
 }
 
 kotlin {
-    compilerOptions {
-        freeCompilerArgs.add("-Xexpect-actual-classes")
-    }
-
     sourceSets {
         commonMain.dependencies {
             implementation(projects.core.data)
@@ -70,17 +66,16 @@ kotlin {
             implementation(projects.feature.tweaks.presentation)
 
             implementation(libs.jetbrains.compose.navigation)
+            implementation(libs.jetbrains.compose.material3.adaptive)
+            implementation(libs.jetbrains.compose.material3.adaptive.layout)
+            implementation(libs.jetbrains.compose.material3.adaptive.navigation)
+            implementation(libs.koin.compose.viewmodel.navigation)
             implementation(libs.bundles.koin.common)
-            implementation(libs.jetbrains.compose.material.icons.extended)
 
             implementation(libs.touchlab.kermit)
             implementation(libs.kotlinx.collections.immutable)
-            implementation(libs.kotlinx.serialization.json)
 
             implementation(libs.jetbrains.compose.runtime)
-            implementation(libs.jetbrains.compose.foundation)
-            implementation(libs.jetbrains.compose.material3)
-            implementation(libs.jetbrains.compose.ui)
             implementation(libs.jetbrains.compose.components.resources)
 
             implementation(libs.androidx.compose.ui.tooling.preview)
@@ -90,13 +85,8 @@ kotlin {
 
         jvmMain {
             dependencies {
-                implementation(projects.core.presentation)
                 implementation(compose.desktop.currentOs)
                 implementation(libs.kotlinx.coroutines.swing)
-                implementation(libs.kotlin.stdlib)
-                implementation(libs.koin.compose)
-                implementation(libs.koin.compose.viewmodel)
-                implementation(libs.koin.compose.viewmodel)
 
                 implementation(libs.slf4j.simple)
                 implementation(libs.jna.platform)
@@ -106,6 +96,13 @@ kotlin {
         jvmTest {
             dependencies {
                 implementation(kotlin("test"))
+                implementation(libs.kotlinx.coroutines.core)
+                implementation(libs.kotlinx.coroutines.swing)
+                implementation(libs.androidx.room.runtime)
+                implementation(libs.sqlite.bundled)
+                implementation(libs.ksafe)
+                implementation(libs.datastore.preferences)
+                implementation(libs.ktor.client.mock)
             }
         }
     }
@@ -114,6 +111,9 @@ kotlin {
 compose.desktop {
     application {
         mainClass = "zed.rainxch.githubstore.DesktopAppKt"
+        buildTypes.release.aot {
+            mode = AotMode.AppCdsAuto
+        }
         nativeDistributions {
             packageName = "Komi-Store"
             packageVersion =

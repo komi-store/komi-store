@@ -4,8 +4,12 @@ import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.core.content.pm.PackageInfoCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import zed.rainxch.core.data.services.SigningFingerprint
+import zed.rainxch.core.data.services.getInstalledPackagesCompat
+import zed.rainxch.core.data.services.getPackageInfoCompat
 import zed.rainxch.core.domain.system.ExternalAppCandidate
 import zed.rainxch.core.domain.system.ExternalAppScanner
 import zed.rainxch.core.domain.system.InstallerKind
@@ -67,28 +71,15 @@ class AndroidExternalAppScanner(
         }
 
     private fun listInstalledPackages(includeMeta: Boolean): List<PackageInfo> {
-        val baseFlags =
-            if (includeMeta) PackageManager.GET_META_DATA.toLong() else 0L
-
+        val baseFlags = if (includeMeta) PackageManager.GET_META_DATA else 0
         return runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                packageManager.getInstalledPackages(PackageManager.PackageInfoFlags.of(baseFlags))
-            } else {
-                @Suppress("DEPRECATION")
-                packageManager.getInstalledPackages(baseFlags.toInt())
-            }
+            packageManager.getInstalledPackagesCompat(baseFlags)
         }.getOrDefault(emptyList())
     }
 
     private fun loadSinglePackage(packageName: String): PackageInfo? =
         runCatching {
-            val flags = PackageManager.GET_META_DATA.toLong()
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                packageManager.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(flags))
-            } else {
-                @Suppress("DEPRECATION")
-                packageManager.getPackageInfo(packageName, flags.toInt())
-            }
+            packageManager.getPackageInfoCompat(packageName, PackageManager.GET_META_DATA)
         }.getOrNull()
 
     private fun toCandidate(
@@ -104,9 +95,17 @@ class AndroidExternalAppScanner(
                 ?: packageName
 
         val installerKind = installerSourceClassifier.classify(packageName, appInfo)
-        val manifestHint = manifestHintExtractor.extract(appInfo.metaData)
-        val versionCode = longVersionCode(pkgInfo)
-        val fingerprint = SigningFingerprintComputer.compute(packageManager, packageName)
+        val isArchived =
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM &&
+                appInfo.isArchived
+        val manifestHint =
+            if (isArchived || appInfo.sourceDir.isNullOrBlank()) {
+                appInfo.metaData?.let { meta -> runCatching { manifestHintExtractor.extract(meta) }.getOrNull() }
+            } else {
+                manifestHintExtractor.extract(appInfo.metaData)
+            }
+        val versionCode = PackageInfoCompat.getLongVersionCode(pkgInfo)
+        val fingerprint = SigningFingerprint.fromInstalledPackage(packageManager, packageName)
 
         return ExternalAppCandidate(
             packageName = packageName,
@@ -119,14 +118,6 @@ class AndroidExternalAppScanner(
             firstSeenAt = firstSeenAt,
         )
     }
-
-    private fun longVersionCode(pkgInfo: PackageInfo): Long =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            pkgInfo.longVersionCode
-        } else {
-            @Suppress("DEPRECATION")
-            pkgInfo.versionCode.toLong()
-        }
 
     private fun nowMillis(): Long = System.currentTimeMillis()
 

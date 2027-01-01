@@ -8,6 +8,7 @@ import org.jetbrains.compose.resources.stringResource
 import zed.rainxch.core.presentation.components.bars.KomiBottomBar
 import zed.rainxch.core.presentation.components.bars.KomiNavItem
 import zed.rainxch.core.presentation.components.bars.KomiTabCardState
+import zed.rainxch.core.presentation.navigation.GithubStoreGraph
 import zed.rainxch.core.presentation.personality.utils.PersonalityPreview
 
 @Composable

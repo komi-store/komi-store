@@ -13,17 +13,6 @@
     </issue>
 
     <issue
-        id="InlinedApi"
-        message="Field requires API level 28 (current min is 26): `android.content.pm.PackageManager#GET_SIGNING_CERTIFICATES`"
-        errorLine1="                GET_SIGNING_CERTIFICATES"
-        errorLine2="                ~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/androidMain/kotlin/zed/rainxch/core/data/services/AndroidInstallerInfoExtractor.kt"
-            line="69"
-            column="17"/>
-    </issue>
-
-    <issue
         id="PrivateApi"
         message="Accessing internal APIs via reflection is not supported and may not work on all devices or in the future"
         errorLine1="                val cls = Class.forName(&quot;android.app.AppGlobals&quot;)"
@@ -53,84 +42,6 @@
         <location
             file="src/androidMain/kotlin/zed/rainxch/core/data/services/AutoUpdateWorker.kt"
             line="261"
-            column="13"/>
-    </issue>
-
-    <issue
-        id="SpecifyForegroundServiceType"
-        message="Missing dataSync foregroundServiceType in the AndroidManifest.xml"
-        errorLine1="            ForegroundInfo("
-        errorLine2="            ^">
-        <location
-            file="src/androidMain/kotlin/zed/rainxch/core/data/services/UpdateCheckWorker.kt"
-            line="133"
-            column="13"/>
-    </issue>
-
-    <issue
-        id="ObsoleteSdkInt"
-        message="Unnecessary; `SDK_INT` is always >= 26"
-        errorLine1="                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) appInfo?.minSdkVersion"
-        errorLine2="                    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/androidMain/kotlin/zed/rainxch/core/data/services/AndroidApkInspector.kt"
-            line="128"
-            column="21"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `String.toUri` instead?"
-        errorLine1="                    data = Uri.parse(&quot;package:${context.packageName}&quot;)"
-        errorLine2="                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/androidMain/kotlin/zed/rainxch/core/data/services/AndroidAggressiveOemDetector.kt"
-            line="31"
-            column="28"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `String.toUri` instead?"
-        errorLine1="                    data = Uri.parse(&quot;package:${context.packageName}&quot;)"
-        errorLine2="                           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/androidMain/kotlin/zed/rainxch/core/data/services/AndroidAggressiveOemDetector.kt"
-            line="31"
-            column="28"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `String.toUri` instead?"
-        errorLine1="                data = Uri.parse(&quot;githubstore-cancel://$packageName&quot;)"
-        errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/androidMain/kotlin/zed/rainxch/core/data/services/AndroidDownloadProgressNotifier.kt"
-            line="33"
-            column="24"/>
-    </issue>
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `String.toUri` instead?"
-        errorLine1="                data = Uri.parse(&quot;githubstore-cancel://$packageName&quot;)"
-        errorLine2="                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
-        <location
-            file="src/androidMain/kotlin/zed/rainxch/core/data/services/AndroidDownloadProgressNotifier.kt"
-            line="33"
-            column="24"/>
-    </issue>
-
-
-    <issue
-        id="UseKtx"
-        message="Use the KTX extension function `SharedPreferences.edit` instead?"
-        errorLine1="            prefs.edit().putBoolean(KEY_GRANTED_BEFORE, granted).apply()"
-        errorLine2="            ~~~~~~~~~~~~">
-        <location
-            file="src/androidMain/kotlin/zed/rainxch/core/data/services/root/RootServiceManager.kt"
-            line="28"
             column="13"/>
     </issue>
 

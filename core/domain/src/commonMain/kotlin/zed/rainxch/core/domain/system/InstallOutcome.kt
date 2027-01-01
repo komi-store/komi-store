@@ -4,4 +4,6 @@ enum class InstallOutcome {
     COMPLETED,
 
     DELEGATED_TO_SYSTEM,
+
+    USER_ACTION_REQUIRED,
 }

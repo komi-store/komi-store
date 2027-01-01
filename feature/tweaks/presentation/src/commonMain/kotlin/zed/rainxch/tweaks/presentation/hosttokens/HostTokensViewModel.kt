@@ -15,6 +15,8 @@ import zed.rainxch.core.domain.logging.KomiStoreLogger
 import zed.rainxch.core.domain.model.account.ForgeKind
 import zed.rainxch.core.domain.model.account.HostNames
 import zed.rainxch.core.domain.model.error.TokenValidationException
+import zed.rainxch.core.domain.network.LocalNetworkAccessGate
+import zed.rainxch.core.domain.network.LocalNetworkAccessResult
 import zed.rainxch.core.domain.repository.HostTokenRepository
 import zed.rainxch.core.domain.repository.UserSessionRepository
 import zed.rainxch.githubstore.core.presentation.res.Res
@@ -30,12 +32,15 @@ import zed.rainxch.githubstore.core.presentation.res.host_tokens_validation_http
 import zed.rainxch.githubstore.core.presentation.res.host_tokens_validation_token_required
 import zed.rainxch.githubstore.core.presentation.res.host_tokens_validation_token_short
 import zed.rainxch.githubstore.core.presentation.res.host_tokens_validation_unreachable
+import zed.rainxch.githubstore.core.presentation.res.local_network_access_denied
+import zed.rainxch.githubstore.core.presentation.res.local_network_access_denied_permanently
 
 @Suppress("TooGenericExceptionCaught")
 class HostTokensViewModel(
     private val repository: HostTokenRepository,
     private val userSessionRepository: UserSessionRepository,
     private val logger: KomiStoreLogger,
+    private val localNetworkAccessGate: LocalNetworkAccessGate,
 ) : ViewModel() {
     private val _state = MutableStateFlow(HostTokensState(isLoading = true))
     val state = _state.asStateFlow()
@@ -212,22 +217,6 @@ class HostTokensViewModel(
         }
     }
 
-    private fun validateHost(normalized: String): org.jetbrains.compose.resources.StringResource? =
-        when {
-            normalized.isEmpty() -> Res.string.host_tokens_validation_host_required
-            !normalized.contains('.') -> Res.string.host_tokens_validation_host_invalid
-            else -> null
-        }
-
-    private fun validateToken(value: String): org.jetbrains.compose.resources.StringResource? {
-        val trimmed = value.trim()
-        return when {
-            trimmed.isEmpty() -> Res.string.host_tokens_validation_token_required
-            trimmed.length < 8 -> Res.string.host_tokens_validation_token_short
-            else -> null
-        }
-    }
-
     private fun persistDraft() {
         val current = state.value
         val mode = current.draftMode as? DraftMode.Compose ?: return
@@ -318,64 +307,120 @@ class HostTokensViewModel(
                     null
                 } ?: return@launch
             _state.update { it.copy(validatingHosts = it.validatingHosts + host) }
-            val result = repository.validate(host, token)
-            val line =
-                result.fold(
-                    onSuccess = { v ->
-                        ValidationLine(
-                            login = v.login,
-                            scopes = v.scopes,
-                            rateLimitRemaining = v.rateLimitRemaining,
-                            errorMessage = null,
-                        )
-                    },
-                    onFailure = { t ->
-                        ValidationLine(
-                            login = null,
-                            scopes = emptyList(),
-                            rateLimitRemaining = null,
-                            errorMessage = validationErrorMessage(host, t),
-                        )
-                    },
-                )
-            _state.update {
-                it.copy(
-                    validatingHosts = it.validatingHosts - host,
-                    validationByHost = it.validationByHost + (host to line),
-                )
-            }
-            if (fromAdd && line.isSuccess && !line.login.isNullOrBlank()) {
-                val current = repository.get(host)
-                if (current != null && current.displayName.isNullOrBlank()) {
-                    try {
-                        repository.set(host, current.token, line.login)
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        logger.error("HostTokensViewModel: failed to save the label for $host", e)
-                    }
-                }
+            try {
+                runHostValidation(host = host, token = token, fromAdd = fromAdd)
+            } finally {
+                _state.update { it.copy(validatingHosts = it.validatingHosts - host) }
             }
         }
     }
 
-    private suspend fun validationErrorMessage(
+    private suspend fun runHostValidation(
         host: String,
-        error: Throwable,
-    ): String =
-        when (error) {
-            is TokenValidationException.HttpStatus -> {
-                getString(Res.string.host_tokens_validation_http, error.status)
-            }
+        token: String,
+        fromAdd: Boolean,
+    ) {
+        val access = localNetworkAccessGate.ensureAccessForHost(host)
+        if (access != LocalNetworkAccessResult.Granted) {
+            val deniedLine =
+                ValidationLine(
+                    login = null,
+                    scopes = emptyList(),
+                    rateLimitRemaining = null,
+                    errorMessage = localNetworkDeniedMessage(access),
+                )
+            _state.update { it.copy(validationByHost = it.validationByHost + (host to deniedLine)) }
+            return
+        }
+        val result = repository.validate(host, token)
+        val line =
+            result.fold(
+                onSuccess = { v ->
+                    ValidationLine(
+                        login = v.login,
+                        scopes = v.scopes,
+                        rateLimitRemaining = v.rateLimitRemaining,
+                        errorMessage = null,
+                    )
+                },
+                onFailure = { t ->
+                    ValidationLine(
+                        login = null,
+                        scopes = emptyList(),
+                        rateLimitRemaining = null,
+                        errorMessage = formatValidationErrorMessage(host, t, logger),
+                    )
+                },
+            )
+        _state.update { it.copy(validationByHost = it.validationByHost + (host to line)) }
+        if (fromAdd && line.isSuccess && !line.login.isNullOrBlank()) {
+            persistAutoDetectedLabel(host, line.login)
+        }
+    }
 
-            is TokenValidationException.Unreachable -> {
-                logger.error("HostTokensViewModel: couldn't reach $host", error)
-                getString(Res.string.host_tokens_validation_unreachable)
-            }
-
-            else -> {
-                logger.error("HostTokensViewModel: validation failed for $host", error)
-                getString(Res.string.host_tokens_validation_failed_fallback)
+    private suspend fun persistAutoDetectedLabel(
+        host: String,
+        login: String,
+    ) {
+        val current = repository.get(host)
+        if (current != null && current.displayName.isNullOrBlank()) {
+            try {
+                repository.set(host, current.token, login)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.error("HostTokensViewModel: failed to save the label for $host", e)
             }
         }
+    }
 }
+
+private fun validateHost(normalized: String): org.jetbrains.compose.resources.StringResource? =
+    when {
+        normalized.isEmpty() -> Res.string.host_tokens_validation_host_required
+        !normalized.contains('.') -> Res.string.host_tokens_validation_host_invalid
+        else -> null
+    }
+
+private const val MIN_TOKEN_LENGTH = 8
+
+private fun validateToken(value: String): org.jetbrains.compose.resources.StringResource? {
+    val trimmed = value.trim()
+    return when {
+        trimmed.isEmpty() -> Res.string.host_tokens_validation_token_required
+        trimmed.length < MIN_TOKEN_LENGTH -> Res.string.host_tokens_validation_token_short
+        else -> null
+    }
+}
+
+private suspend fun localNetworkDeniedMessage(result: LocalNetworkAccessResult): String =
+    when (result) {
+        LocalNetworkAccessResult.DeniedPermanently -> {
+            getString(Res.string.local_network_access_denied_permanently)
+        }
+
+        LocalNetworkAccessResult.Denied, LocalNetworkAccessResult.Granted -> {
+            getString(Res.string.local_network_access_denied)
+        }
+    }
+
+private suspend fun formatValidationErrorMessage(
+    host: String,
+    error: Throwable,
+    logger: KomiStoreLogger,
+): String =
+    when (error) {
+        is TokenValidationException.HttpStatus -> {
+            getString(Res.string.host_tokens_validation_http, error.status)
+        }
+
+        is TokenValidationException.Unreachable -> {
+            logger.error("HostTokensViewModel: couldn't reach $host", error)
+            getString(Res.string.host_tokens_validation_unreachable)
+        }
+
+        else -> {
+            logger.error("HostTokensViewModel: validation failed for $host", error)
+            getString(Res.string.host_tokens_validation_failed_fallback)
+        }
+    }

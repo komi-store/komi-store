@@ -12,13 +12,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.staggeredgrid.LazyStaggeredGridScope
 import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Sort
+import zed.rainxch.core.presentation.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
@@ -62,6 +63,8 @@ import zed.rainxch.core.presentation.utils.arrowKeyScroll
 import zed.rainxch.githubstore.core.presentation.res.*
 import zed.rainxch.starred.presentation.components.StarredRepositoryItem
 import zed.rainxch.starred.presentation.model.StarredSortRule
+import zed.rainxch.starred.presentation.res.Res as StarredRes
+import zed.rainxch.starred.presentation.res.starred_load_more
 
 @Composable
 fun StarredReposRoot(
@@ -182,20 +185,7 @@ fun StarredReposScreen(
                                     modifier = Modifier.fillMaxSize()
                                         .arrowKeyScroll(gridState, autoFocus = true),
                                 ) {
-                                    if (state.notInstallableCount > 0) {
-                                        item(
-                                            key = "not_installable_hint",
-                                            span = StaggeredGridItemSpan.FullLine,
-                                        ) {
-                                            NotInstallableHint(
-                                                count = state.notInstallableCount,
-                                                showingAll = state.showAllStarred,
-                                                onToggle = {
-                                                    onAction(StarredReposAction.OnToggleShowAllStarred)
-                                                },
-                                            )
-                                        }
-                                    }
+                                    notInstallableHint(state, onAction)
                                     items(
                                         items = state.filteredRepositories,
                                         key = { it.repoId },
@@ -217,6 +207,64 @@ fun StarredReposScreen(
                                             },
                                             modifier = Modifier.animateItem(),
                                         )
+                                    }
+                                    if (state.isLoadingMore) {
+                                        item(
+                                            key = "load_more_progress",
+                                            span = StaggeredGridItemSpan.FullLine,
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.fillMaxWidth().padding(16.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                KomiCircularProgress(modifier = Modifier.size(24.dp))
+                                            }
+                                        }
+                                    } else if (state.loadMoreErrorMessage != null) {
+                                        item(
+                                            key = "load_more_error",
+                                            span = StaggeredGridItemSpan.FullLine,
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                KomiText(
+                                                    text = state.loadMoreErrorMessage,
+                                                    role = KomiTextRole.Body,
+                                                    color = LocalPersonality.current.colors.error,
+                                                    textAlign = TextAlign.Center,
+                                                )
+                                                KomiButton(
+                                                    onClick = {
+                                                        onAction(StarredReposAction.OnLoadMore)
+                                                    },
+                                                    label = stringResource(Res.string.retry),
+                                                    variant = KomiButtonVariant.Text,
+                                                    size = KomiButtonSize.Sm,
+                                                )
+                                            }
+                                        }
+                                    } else if (state.hasMore) {
+                                        item(
+                                            key = "load_more",
+                                            span = StaggeredGridItemSpan.FullLine,
+                                        ) {
+                                            Box(
+                                                modifier = Modifier.fillMaxWidth().padding(12.dp),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                KomiButton(
+                                                    onClick = {
+                                                        onAction(StarredReposAction.OnLoadMore)
+                                                    },
+                                                    label = stringResource(StarredRes.string.starred_load_more),
+                                                    variant = KomiButtonVariant.Tonal,
+                                                    size = KomiButtonSize.Sm,
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -272,6 +320,27 @@ fun StarredReposScreen(
                     }
                 }
             }
+        }
+    }
+}
+
+private fun LazyStaggeredGridScope.notInstallableHint(
+    state: StarredReposState,
+    onAction: (StarredReposAction) -> Unit,
+) {
+    if (state.notInstallableCount > 0 || state.notCheckedCount > 0) {
+        item(
+            key = "not_installable_hint",
+            span = StaggeredGridItemSpan.FullLine,
+        ) {
+            NotInstallableHint(
+                count = state.notInstallableCount,
+                notCheckedCount = state.notCheckedCount,
+                showingAll = state.showAllStarred,
+                onToggle = {
+                    onAction(StarredReposAction.OnToggleShowAllStarred)
+                },
+            )
         }
     }
 }
@@ -422,6 +491,7 @@ private fun PreviewStarred() {
 @Composable
 private fun NotInstallableHint(
     count: Int,
+    notCheckedCount: Int,
     showingAll: Boolean,
     onToggle: () -> Unit,
     modifier: Modifier = Modifier,
@@ -432,21 +502,31 @@ private fun NotInstallableHint(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        KomiText(
-            text =
-                pluralStringResource(
-                    if (showingAll) {
-                        Res.plurals.starred_including_not_installable
-                    } else {
-                        Res.plurals.starred_hidden_not_installable
-                    },
-                    count,
-                    count,
-                ),
-            role = KomiTextRole.Body,
-            color = colors.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
-        )
+        Column(modifier = Modifier.weight(1f)) {
+            if (count > 0) {
+                KomiText(
+                    text =
+                        pluralStringResource(
+                            if (showingAll) {
+                                Res.plurals.starred_including_not_installable
+                            } else {
+                                Res.plurals.starred_hidden_not_installable
+                            },
+                            count,
+                            count,
+                        ),
+                    role = KomiTextRole.Body,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+            if (notCheckedCount > 0) {
+                KomiText(
+                    text = pluralStringResource(Res.plurals.starred_not_checked_count, notCheckedCount, notCheckedCount),
+                    role = KomiTextRole.Body,
+                    color = colors.onSurfaceVariant,
+                )
+            }
+        }
         KomiButton(
             onClick = onToggle,
             label =

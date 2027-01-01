@@ -14,10 +14,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.HourglassEmpty
-import androidx.compose.material.icons.outlined.SearchOff
-import androidx.compose.material.icons.outlined.SentimentDissatisfied
+import zed.rainxch.core.presentation.icons.outlined.CloudOff
+import zed.rainxch.core.presentation.icons.outlined.HourglassEmpty
+import zed.rainxch.core.presentation.icons.outlined.SearchOff
+import zed.rainxch.core.presentation.icons.outlined.SentimentDissatisfied
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -191,9 +191,24 @@ private fun ErrorKind.tint(): Color {
 internal fun Throwable.toErrorKind(): ErrorKind {
     val text = message.orEmpty().lowercase()
     return when {
-        this is IOException -> ErrorKind.OFFLINE
-        text.contains("rate limit") || text.contains("429") -> ErrorKind.RATE_LIMIT
+        this is zed.rainxch.core.domain.scheduling.GatewayAccessDeniedException -> {
+            when (notice) {
+                zed.rainxch.core.domain.scheduling.GatewayAccessNotice.AuthRequired -> ErrorKind.GENERIC
+                is zed.rainxch.core.domain.scheduling.GatewayAccessNotice.CooldownActive -> ErrorKind.RATE_LIMIT
+            }
+        }
+
+        this is IOException ||
+            text.contains("offlinesuspended") ||
+            text.contains("hostsuspended") -> ErrorKind.OFFLINE
+
+        text.contains("rate limit") ||
+            text.contains("429") ||
+            text.contains("cooldownactive") ||
+            text.contains("busy") -> ErrorKind.RATE_LIMIT
+
         text.contains("404") || text.contains("not found") -> ErrorKind.NOT_FOUND
+
         else -> ErrorKind.GENERIC
     }
 }

@@ -60,6 +60,14 @@ public fun zed.rainxch.favourites.presentation.components.FavouriteRepositoryIte
     - modifier: STABLE (marked @Stable or @Immutable)
 
 @Composable
+private fun zed.rainxch.favourites.presentation.import.AddAllProgress(state: zed.rainxch.favourites.presentation.import.ImportStarsState, onAction: kotlin.Function1<zed.rainxch.favourites.presentation.import.ImportStarsAction, kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - state: STABLE (class with no mutable properties)
+    - onAction: STABLE (function type)
+
+@Composable
 private fun zed.rainxch.favourites.presentation.import.CandidateRow(candidate: zed.rainxch.favourites.presentation.import.ImportCandidateUi, onClick: kotlin.Function0<kotlin.Unit>, onToggle: kotlin.Function0<kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
@@ -69,16 +77,33 @@ private fun zed.rainxch.favourites.presentation.import.CandidateRow(candidate: z
     - onToggle: STABLE (function type)
 
 @Composable
-public fun zed.rainxch.favourites.presentation.import.ImportStarsRoot(viewModel: zed.rainxch.favourites.presentation.import.ImportStarsViewModel, onNavigateBack: kotlin.Function0<kotlin.Unit>, onNavigateToDetails: kotlin.Function3<@[ParameterName(name = \): kotlin.Unit
+private fun zed.rainxch.favourites.presentation.import.EmptyResults(state: zed.rainxch.favourites.presentation.import.ImportStarsState, onAction: kotlin.Function1<zed.rainxch.favourites.presentation.import.ImportStarsAction, kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - state: STABLE (class with no mutable properties)
+    - onAction: STABLE (function type)
+
+@Composable
+public fun zed.rainxch.favourites.presentation.import.ImportStarsRoot(viewModel: zed.rainxch.favourites.presentation.import.ImportStarsViewModel, onNavigateBack: kotlin.Function0<kotlin.Unit>, onNavigateToAuthentication: kotlin.Function0<kotlin.Unit>, onNavigateToDetails: kotlin.Function3<@[ParameterName(name = \): kotlin.Unit
   skippable: true
   restartable: true
   params:
     - viewModel: UNSTABLE (has mutable properties or unstable members)
     - onNavigateBack: STABLE (function type)
+    - onNavigateToAuthentication: STABLE (function type)
     - onNavigateToDetails: STABLE (function type)
 
 @Composable
 private fun zed.rainxch.favourites.presentation.import.ImportStarsScreen(state: zed.rainxch.favourites.presentation.import.ImportStarsState, onAction: kotlin.Function1<zed.rainxch.favourites.presentation.import.ImportStarsAction, kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - state: STABLE (class with no mutable properties)
+    - onAction: STABLE (function type)
+
+@Composable
+private fun zed.rainxch.favourites.presentation.import.LoadMoreFooter(state: zed.rainxch.favourites.presentation.import.ImportStarsState, onAction: kotlin.Function1<zed.rainxch.favourites.presentation.import.ImportStarsAction, kotlin.Unit>): kotlin.Unit
   skippable: true
   restartable: true
   params:
@@ -92,6 +117,15 @@ private fun zed.rainxch.favourites.presentation.import.ResultsPanel(state: zed.r
   params:
     - state: STABLE (class with no mutable properties)
     - onAction: STABLE (function type)
+
+@Composable
+private fun zed.rainxch.favourites.presentation.import.StoppedRow(message: kotlin.String, actionLabel: kotlin.String, onClick: kotlin.Function0<kotlin.Unit>): kotlin.Unit
+  skippable: true
+  restartable: true
+  params:
+    - message: STABLE (String is immutable)
+    - actionLabel: STABLE (String is immutable)
+    - onClick: STABLE (function type)
 
 @Composable
 private fun zed.rainxch.favourites.presentation.import.UsernameInputPanel(state: zed.rainxch.favourites.presentation.import.ImportStarsState, onAction: kotlin.Function1<zed.rainxch.favourites.presentation.import.ImportStarsAction, kotlin.Unit>): kotlin.Unit

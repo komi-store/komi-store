@@ -1,93 +1,31 @@
 package zed.rainxch.core.data.network
 
-import io.ktor.client.*
-import io.ktor.client.engine.okhttp.*
-import okhttp3.Credentials
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.okhttp.OkHttp
+import okhttp3.Dispatcher
+import okhttp3.OkHttpClient
 import zed.rainxch.core.domain.model.settings.ProxyConfig
-import java.net.Authenticator
-import java.net.InetSocketAddress
-import java.net.PasswordAuthentication
-import java.net.Proxy
 
-actual fun createPlatformHttpClient(proxyConfig: ProxyConfig): HttpClient {
-    Authenticator.setDefault(null)
+internal actual fun OkHttpClient.Builder.applyPlatformTls() = Unit
 
-    return HttpClient(OkHttp) {
+actual fun createPlatformHttpClient(
+    proxyConfig: ProxyConfig,
+    maxRequests: Int?,
+    maxRequestsPerHost: Int?,
+): HttpClient =
+    HttpClient(OkHttp) {
         engine {
-            when (proxyConfig) {
-                is ProxyConfig.None -> {
-                    proxy = Proxy.NO_PROXY
-                }
-
-                is ProxyConfig.System -> {
-                    proxy = resolveAndroidSystemProxy()
-                }
-
-                is ProxyConfig.Http -> {
-                    proxy =
-                        Proxy(
-                            Proxy.Type.HTTP,
-                            InetSocketAddress.createUnresolved(proxyConfig.host, proxyConfig.port),
-                        )
-                    if (proxyConfig.username != null) {
-                        config {
-                            proxyAuthenticator { _, response ->
-                                response.request
-                                    .newBuilder()
-                                    .header(
-                                        "Proxy-Authorization",
-                                        Credentials.basic(
-                                            proxyConfig.username!!,
-                                            proxyConfig.password.orEmpty(),
-                                        ),
-                                    ).build()
-                            }
+            config {
+                applyPlatformTls()
+                OkHttpClientSupport.configureProxy(this, proxyConfig)
+                if (maxRequests != null || maxRequestsPerHost != null) {
+                    val customDispatcher =
+                        Dispatcher().apply {
+                            if (maxRequests != null) this.maxRequests = maxRequests
+                            if (maxRequestsPerHost != null) this.maxRequestsPerHost = maxRequestsPerHost
                         }
-                    }
-                }
-
-                is ProxyConfig.Socks -> {
-                    proxy =
-                        Proxy(
-                            Proxy.Type.SOCKS,
-                            InetSocketAddress.createUnresolved(proxyConfig.host, proxyConfig.port),
-                        )
-
-                    if (proxyConfig.username != null) {
-                        Authenticator.setDefault(
-                            object : Authenticator() {
-                                override fun getPasswordAuthentication(): PasswordAuthentication? {
-                                    if (requestingHost == proxyConfig.host &&
-                                        requestingPort == proxyConfig.port
-                                    ) {
-                                        return PasswordAuthentication(
-                                            proxyConfig.username,
-                                            proxyConfig.password.orEmpty().toCharArray(),
-                                        )
-                                    }
-                                    return null
-                                }
-                            },
-                        )
-                    }
+                    dispatcher(customDispatcher)
                 }
             }
         }
     }
-}
-
-internal fun resolveAndroidSystemProxy(): Proxy {
-    val httpsHost = System.getProperty("https.proxyHost")?.takeIf { it.isNotBlank() }
-    val httpsPort = System.getProperty("https.proxyPort")?.toIntOrNull()?.takeIf { it in 1..65535 }
-    if (httpsHost != null && httpsPort != null) {
-        return Proxy(Proxy.Type.HTTP, InetSocketAddress(httpsHost, httpsPort))
-    }
-
-    val httpHost = System.getProperty("http.proxyHost")?.takeIf { it.isNotBlank() }
-    val httpPort = System.getProperty("http.proxyPort")?.toIntOrNull()?.takeIf { it in 1..65535 }
-    if (httpHost != null && httpPort != null) {
-        return Proxy(Proxy.Type.HTTP, InetSocketAddress(httpHost, httpPort))
-    }
-
-    return Proxy.NO_PROXY
-}

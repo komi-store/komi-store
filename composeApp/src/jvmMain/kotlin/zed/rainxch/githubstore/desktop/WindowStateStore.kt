@@ -100,26 +100,27 @@ object WindowStateStore {
         val width = state.size.width.value
         val height = state.size.height.value
         if (width.isNaN() || height.isNaN()) return
-        runCatching {
-            val pos = state.position
-            val (x, y) =
-                if (pos is WindowPosition.Absolute) {
-                    pos.x.value to pos.y.value
-                } else {
-                    null to null
-                }
-            val persisted =
-                PersistedWindowState(
-                    x = x,
-                    y = y,
-                    width = width,
-                    height = height,
-                    placement = state.placement.name,
-                )
-            val parent = configFile.parentFile
-            if (parent != null && !parent.isDirectory) parent.mkdirs()
-            configFile.writeText(json.encodeToString(persisted))
-        }
+        val _ =
+            runCatching {
+                val pos = state.position
+                val (x, y) =
+                    if (pos is WindowPosition.Absolute) {
+                        pos.x.value to pos.y.value
+                    } else {
+                        null to null
+                    }
+                val persisted =
+                    PersistedWindowState(
+                        x = x,
+                        y = y,
+                        width = width,
+                        height = height,
+                        placement = state.placement.name,
+                    )
+                val parent = configFile.parentFile
+                if (parent != null && !parent.isDirectory) parent.mkdirs()
+                configFile.writeText(json.encodeToString(persisted))
+            }
     }
 
     private fun parsePlacement(name: String?): WindowPlacement =

@@ -2,6 +2,7 @@ package zed.rainxch.apps.presentation.mappers
 
 import zed.rainxch.apps.presentation.model.InstalledAppUi
 import zed.rainxch.core.domain.model.installation.InstalledApp
+import zed.rainxch.core.domain.model.installation.isParkedBuildOutdated
 
 fun InstalledApp.toUi(): InstalledAppUi =
     InstalledAppUi(
@@ -31,6 +32,7 @@ fun InstalledApp.toUi(): InstalledAppUi =
         isPendingInstall = isPendingInstall,
         installedVersionName = installedVersionName,
         installedVersionCode = installedVersionCode,
+        installedReleasePublishedAt = installedReleasePublishedAt,
         latestVersionName = latestVersionName,
         latestVersionCode = latestVersionCode,
         latestReleasePublishedAt = latestReleasePublishedAt,
@@ -51,6 +53,10 @@ fun InstalledApp.toUi(): InstalledAppUi =
         pendingInstallAssetName = pendingInstallAssetName,
         skippedReleaseTag = skippedReleaseTag,
         sourceHost = sourceHost,
+        detectAssetRebuildsInRelease = detectAssetRebuildsInRelease,
+        advisory = advisory,
+        updateReason = updateReason,
+        isParkedBuildOutdated = isParkedBuildOutdated,
     )
 
 fun InstalledAppUi.toDomain(): InstalledApp =
@@ -81,6 +87,7 @@ fun InstalledAppUi.toDomain(): InstalledApp =
         isPendingInstall = isPendingInstall,
         installedVersionName = installedVersionName,
         installedVersionCode = installedVersionCode,
+        installedReleasePublishedAt = installedReleasePublishedAt,
         latestVersionName = latestVersionName,
         latestVersionCode = latestVersionCode,
         latestReleasePublishedAt = latestReleasePublishedAt,
@@ -101,4 +108,7 @@ fun InstalledAppUi.toDomain(): InstalledApp =
         pendingInstallAssetName = pendingInstallAssetName,
         skippedReleaseTag = skippedReleaseTag,
         sourceHost = sourceHost,
+        detectAssetRebuildsInRelease = detectAssetRebuildsInRelease,
+        advisory = advisory,
+        updateReason = updateReason,
     )
