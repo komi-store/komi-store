@@ -1312,7 +1312,7 @@
     <string name="tweaks_storage_download_dir_unavailable">無法儲存到 %1$s，壓縮檔會儲存到下載資料夾。</string>
     <string name="tweaks_storage_downloaded_apks_title">已下載的 APK</string>
     <string name="tweaks_storage_empty_size">0 B</string>
-    <string name="tweaks_archive_export_partial">共 %2$d 個下載，已匯出 %1$d 個，其餘無法複製。</string>
+    <string name="tweaks_archive_export_partial">共 %2$d 個下載，已複製 %1$d 個，其餘無法複製。</string>
     <string name="tweaks_storage_using_label">佔用：%1$s</string>
     <string name="tweaks_stub_coming_soon_body">此頁面屬於正在進行的重新設計。設定依然有效 — 只是正從舊佈局遷移到這裡。</string>
     <string name="tweaks_stub_coming_soon_title">後續更新中</string>

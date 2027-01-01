@@ -12,16 +12,16 @@
     <string name="tweaks_download_directory_invalid">Questa cartella non può essere usata per i download. Scegli una cartella locale scrivibile.</string>
     <string name="tweaks_download_directory_not_writable">Questa cartella non esiste o non è scrivibile.</string>
     <string name="tweaks_download_directory_save_failed">Impossibile salvare la cartella di download. Riprova.</string>
-    <string name="tweaks_archive_destination_title">Destinazione per esportare i download</string>
-    <string name="tweaks_archive_destination_body">Solo per l'esportazione. I download in corso non vengono mai salvati in questa destinazione.</string>
-    <string name="tweaks_archive_destination_none">Nessuna destinazione selezionata</string>
-    <string name="tweaks_archive_destination_selected">Selezionata: %1$s</string>
-    <string name="tweaks_archive_destination_choose">Scegli destinazione</string>
+    <string name="tweaks_archive_destination_title">Copia i download in una cartella</string>
+    <string name="tweaks_archive_destination_body">Scegli una cartella, poi tocca Copia ora.</string>
+    <string name="tweaks_archive_destination_none">Nessuna cartella scelta</string>
+    <string name="tweaks_archive_destination_selected">Cartella: %1$s</string>
+    <string name="tweaks_archive_destination_choose">Scegli cartella</string>
     <string name="tweaks_archive_destination_clear">Rimuovi</string>
-    <string name="tweaks_archive_destination_export">Esporta download completati</string>
-    <string name="tweaks_archive_destination_exporting">Esportazione…</string>
-    <string name="tweaks_archive_destination_invalid">Questa destinazione di esportazione non può essere usata. Scegline una valida.</string>
-    <string name="tweaks_archive_destination_export_done">Download completati esportati: %1$d.</string>
-    <string name="tweaks_archive_destination_export_failed">Impossibile esportare i download completati. Riprova.</string>
-    <string name="tweaks_archive_destination_no_downloads">Nessun download completato da esportare.</string>
+    <string name="tweaks_archive_destination_export">Copia ora</string>
+    <string name="tweaks_archive_destination_exporting">Copia in corso…</string>
+    <string name="tweaks_archive_destination_invalid">Questa cartella non può essere usata. Scegline un'altra.</string>
+    <string name="tweaks_archive_destination_export_done">Download copiati: %1$d.</string>
+    <string name="tweaks_archive_destination_export_failed">Impossibile copiare i download. Riprova.</string>
+    <string name="tweaks_archive_destination_no_downloads">Nessun download completato da copiare.</string>
 </resources>

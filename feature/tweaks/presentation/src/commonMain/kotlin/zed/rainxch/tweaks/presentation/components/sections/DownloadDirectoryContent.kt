@@ -26,6 +26,7 @@ import zed.rainxch.tweaks.presentation.components.shell.SettingsGroup
 import zed.rainxch.tweaks.presentation.components.shell.SettingsRow
 import zed.rainxch.tweaks.presentation.rememberDownloadDirectoryPicker
 import zed.rainxch.tweaks.presentation.res.*
+import java.net.URLDecoder
 
 @Composable
 fun DownloadDirectoryContent(
@@ -106,7 +107,7 @@ fun DownloadDirectoryContent(
                     title = stringResource(Res.string.tweaks_archive_destination_title),
                     subtitle =
                         state.archiveDestinationUri?.let {
-                            stringResource(Res.string.tweaks_archive_destination_selected, it)
+                            stringResource(Res.string.tweaks_archive_destination_selected, archiveFolderLabel(it))
                         } ?: stringResource(Res.string.tweaks_archive_destination_none),
                     last = true,
                 )
@@ -127,13 +128,6 @@ fun DownloadDirectoryContent(
                 )
                 if (state.archiveDestinationUri != null) {
                     KomiButton(
-                        onClick = { onAction(TweaksAction.OnClearArchiveDestination) },
-                        label = stringResource(Res.string.tweaks_archive_destination_clear),
-                        variant = KomiButtonVariant.Text,
-                        size = KomiButtonSize.Sm,
-                        enabled = !state.isExportingArchive,
-                    )
-                    KomiButton(
                         onClick = { onAction(TweaksAction.OnExportCompletedDownloads) },
                         label =
                             stringResource(
@@ -143,6 +137,13 @@ fun DownloadDirectoryContent(
                                     Res.string.tweaks_archive_destination_export
                                 },
                             ),
+                        variant = KomiButtonVariant.Primary,
+                        size = KomiButtonSize.Sm,
+                        enabled = !state.isExportingArchive,
+                    )
+                    KomiButton(
+                        onClick = { onAction(TweaksAction.OnClearArchiveDestination) },
+                        label = stringResource(Res.string.tweaks_archive_destination_clear),
                         variant = KomiButtonVariant.Text,
                         size = KomiButtonSize.Sm,
                         enabled = !state.isExportingArchive,
@@ -151,6 +152,13 @@ fun DownloadDirectoryContent(
             }
         }
     }
+}
+
+// The system picker returns an address like content://.../tree/primary%3ADownload%2FKomi.
+internal fun archiveFolderLabel(uri: String): String {
+    val encoded = uri.substringAfterLast('/')
+    val folder = runCatching { URLDecoder.decode(encoded, "UTF-8") }.getOrDefault(encoded)
+    return folder.substringAfter(':').ifEmpty { folder }
 }
 
 @Composable

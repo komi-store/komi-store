@@ -12,16 +12,16 @@
     <string name="tweaks_download_directory_invalid">That folder can't be used for downloads. Choose a writable local folder.</string>
     <string name="tweaks_download_directory_not_writable">That folder doesn't exist or isn't writable.</string>
     <string name="tweaks_download_directory_save_failed">Couldn't save the download folder. Try again.</string>
-    <string name="tweaks_archive_destination_title">Archive export destination</string>
-    <string name="tweaks_archive_destination_body">Export only. Downloads never stage in this destination.</string>
-    <string name="tweaks_archive_destination_none">No destination selected</string>
-    <string name="tweaks_archive_destination_selected">Selected: %1$s</string>
-    <string name="tweaks_archive_destination_choose">Choose destination</string>
+    <string name="tweaks_archive_destination_title">Copy downloads to a folder</string>
+    <string name="tweaks_archive_destination_body">Choose a folder, then tap Copy now.</string>
+    <string name="tweaks_archive_destination_none">No folder chosen</string>
+    <string name="tweaks_archive_destination_selected">Folder: %1$s</string>
+    <string name="tweaks_archive_destination_choose">Choose folder</string>
     <string name="tweaks_archive_destination_clear">Clear</string>
-    <string name="tweaks_archive_destination_export">Export completed downloads</string>
-    <string name="tweaks_archive_destination_exporting">Exporting…</string>
-    <string name="tweaks_archive_destination_invalid">That archive destination can't be used. Pick a valid destination.</string>
-    <string name="tweaks_archive_destination_export_done">Exported %1$d completed downloads.</string>
-    <string name="tweaks_archive_destination_export_failed">Couldn't export completed downloads. Try again.</string>
-    <string name="tweaks_archive_destination_no_downloads">No completed downloads to export.</string>
+    <string name="tweaks_archive_destination_export">Copy now</string>
+    <string name="tweaks_archive_destination_exporting">Copying…</string>
+    <string name="tweaks_archive_destination_invalid">This folder can't be used. Choose another one.</string>
+    <string name="tweaks_archive_destination_export_done">Downloads copied: %1$d.</string>
+    <string name="tweaks_archive_destination_export_failed">Couldn't copy the downloads. Try again.</string>
+    <string name="tweaks_archive_destination_no_downloads">No finished downloads to copy.</string>
 </resources>

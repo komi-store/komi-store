@@ -1354,7 +1354,7 @@
     <string name="tweaks_storage_download_dir_unavailable">Nie można zapisać w %1$s. Archiwa trafiają do folderu Pobrane.</string>
     <string name="tweaks_storage_downloaded_apks_title">Pobrane pliki APK</string>
     <string name="tweaks_storage_empty_size">0 B</string>
-    <string name="tweaks_archive_export_partial">Wyeksportowane pobrania: %1$d z %2$d. Pozostałych nie udało się skopiować.</string>
+    <string name="tweaks_archive_export_partial">Skopiowane pobrania: %1$d z %2$d. Pozostałych nie udało się skopiować.</string>
     <string name="tweaks_storage_using_label">Zajmuje: %1$s</string>
     <string name="tweaks_stub_coming_soon_body">Ten ekran jest częścią trwającego przeprojektowania. Ustawienia nadal działają — są tylko przenoszone tutaj ze starego układu.</string>
     <string name="tweaks_stub_coming_soon_title">Wkrótce w kolejnej aktualizacji</string>

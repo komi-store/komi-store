@@ -1346,7 +1346,7 @@
     <string name="tweaks_storage_download_dir_unavailable">%1$s-এ সংরক্ষণ করা যাচ্ছে না। আর্কাইভ ডাউনলোড ফোল্ডারে রাখা হয়।</string>
     <string name="tweaks_storage_downloaded_apks_title">ডাউনলোড করা APK</string>
     <string name="tweaks_storage_empty_size">০ B</string>
-    <string name="tweaks_archive_export_partial">%2$dটির মধ্যে %1$dটি ডাউনলোড রপ্তানি হয়েছে। বাকিগুলো কপি করা যায়নি।</string>
+    <string name="tweaks_archive_export_partial">%2$dটির মধ্যে %1$dটি ডাউনলোড কপি হয়েছে। বাকিগুলো কপি করা যায়নি।</string>
     <string name="tweaks_storage_using_label">ব্যবহার: %1$s</string>
     <string name="tweaks_stub_coming_soon_body">এই স্ক্রিনটি চলমান নতুন ডিজাইনের অংশ। সেটিংসগুলো এখনো কাজ করে — শুধু পুরোনো লেআউট থেকে এখানে সরানো হচ্ছে।</string>
     <string name="tweaks_stub_coming_soon_title">পরবর্তী আপডেটে আসছে</string>

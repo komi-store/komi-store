@@ -1323,7 +1323,7 @@
     <string name="tweaks_storage_download_dir_unavailable">Impossible d'enregistrer dans %1$s. Les archives vont dans le dossier Téléchargements.</string>
     <string name="tweaks_storage_downloaded_apks_title">APK téléchargés</string>
     <string name="tweaks_storage_empty_size">0 o</string>
-    <string name="tweaks_archive_export_partial">Téléchargements exportés : %1$d sur %2$d. Les autres n'ont pas pu être copiés.</string>
+    <string name="tweaks_archive_export_partial">Téléchargements copiés : %1$d sur %2$d. Les autres n'ont pas pu être copiés.</string>
     <string name="tweaks_storage_using_label">Utilisation : %1$s</string>
     <string name="tweaks_stub_coming_soon_body">Cet écran fait partie de la refonte en cours. Les paramètres fonctionnent toujours — ils sont simplement en cours de migration depuis l'ancienne disposition.</string>
     <string name="tweaks_stub_coming_soon_title">Bientôt disponible</string>

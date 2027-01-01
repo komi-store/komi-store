@@ -1344,7 +1344,7 @@
     <string name="tweaks_storage_download_dir_unavailable">%1$s में सहेजा नहीं जा सकता। आर्काइव डाउनलोड फ़ोल्डर में जाते हैं।</string>
     <string name="tweaks_storage_downloaded_apks_title">डाउनलोड किए गए APK</string>
     <string name="tweaks_storage_empty_size">0 B</string>
-    <string name="tweaks_archive_export_partial">%2$d में से %1$d डाउनलोड निर्यात किए गए। बाकी कॉपी नहीं हो सके।</string>
+    <string name="tweaks_archive_export_partial">%2$d में से %1$d डाउनलोड कॉपी किए गए। बाकी कॉपी नहीं हो सके।</string>
     <string name="tweaks_storage_using_label">उपयोग में: %1$s</string>
     <string name="tweaks_stub_coming_soon_body">यह स्क्रीन प्रगति में पुनर्डिज़ाइन का हिस्सा है। सेटिंग्स अभी भी काम करती हैं — उन्हें पुराने लेआउट से यहाँ स्थानांतरित किया जा रहा है।</string>
     <string name="tweaks_stub_coming_soon_title">अगले अपडेट में आ रहा है</string>

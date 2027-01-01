@@ -1438,7 +1438,7 @@
     <string name="tweaks_storage_using_label">Em uso: %1$s</string>
     <string name="tweaks_storage_downloaded_apks_clear">Limpar</string>
     <string name="tweaks_storage_empty_size">0 B</string>
-    <string name="tweaks_archive_export_partial">Downloads exportados: %1$d de %2$d. Não foi possível copiar os outros.</string>
+    <string name="tweaks_archive_export_partial">Downloads copiados: %1$d de %2$d. Não foi possível copiar os outros.</string>
 
     <string name="tweaks_app_info_app_name">Komi Store</string>
     <string name="tweaks_app_info_tagline">Loja de apps multiplataforma para versões do GitHub, Codeberg e Forgejo.</string>

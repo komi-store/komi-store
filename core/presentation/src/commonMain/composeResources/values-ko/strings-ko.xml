@@ -1339,7 +1339,7 @@
     <string name="tweaks_storage_download_dir_unavailable">%1$s에 저장할 수 없습니다. 압축 파일은 다운로드 폴더에 저장됩니다.</string>
     <string name="tweaks_storage_downloaded_apks_title">다운로드된 APK</string>
     <string name="tweaks_storage_empty_size">0 B</string>
-    <string name="tweaks_archive_export_partial">다운로드 %2$d개 중 %1$d개를 내보냈습니다. 나머지는 복사하지 못했습니다.</string>
+    <string name="tweaks_archive_export_partial">다운로드 %2$d개 중 %1$d개를 복사했습니다. 나머지는 복사하지 못했습니다.</string>
     <string name="tweaks_storage_using_label">사용 중: %1$s</string>
     <string name="tweaks_stub_coming_soon_body">이 화면은 진행 중인 디자인 개편의 일부입니다. 설정은 정상 동작하며 — 이전 레이아웃에서 이곳으로 옮겨지는 중일 뿐입니다.</string>
     <string name="tweaks_stub_coming_soon_title">후속 업데이트 예정</string>

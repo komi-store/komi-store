@@ -1354,7 +1354,7 @@
     <string name="tweaks_storage_download_dir_unavailable">Не удаётся сохранить в %1$s. Архивы попадают в папку «Загрузки».</string>
     <string name="tweaks_storage_downloaded_apks_title">Загруженные APK</string>
     <string name="tweaks_storage_empty_size">0 Б</string>
-    <string name="tweaks_archive_export_partial">Экспортировано загрузок: %1$d из %2$d. Остальные не удалось скопировать.</string>
+    <string name="tweaks_archive_export_partial">Скопировано загрузок: %1$d из %2$d. Остальные не удалось скопировать.</string>
     <string name="tweaks_storage_using_label">Занято: %1$s</string>
     <string name="tweaks_stub_coming_soon_body">Этот экран — часть продолжающегося редизайна. Сами настройки работают — их просто переносят сюда со старого экрана.</string>
     <string name="tweaks_stub_coming_soon_title">Появится в следующем обновлении</string>

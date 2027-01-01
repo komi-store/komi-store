@@ -1324,7 +1324,7 @@
     <string name="tweaks_storage_using_label">Đang dùng: %1$s</string>
     <string name="tweaks_storage_downloaded_apks_clear">Xóa</string>
     <string name="tweaks_storage_empty_size">0 B</string>
-    <string name="tweaks_archive_export_partial">Đã xuất %1$d trong số %2$d tệp đã tải. Không sao chép được các tệp còn lại.</string>
+    <string name="tweaks_archive_export_partial">Đã sao chép %1$d trong số %2$d tệp đã tải. Không sao chép được các tệp còn lại.</string>
     <string name="tweaks_app_info_app_name">Komi Store</string>
 
     <string name="tweaks_app_info_tagline">Cửa hàng ứng dụng đa nền tảng cho các bản phát hành trên GitHub, Codeberg và Forgejo.</string>

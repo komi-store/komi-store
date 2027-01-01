@@ -12,16 +12,16 @@
     <string name="tweaks_download_directory_invalid">Esa carpeta no se puede usar para las descargas. Elige una carpeta local en la que se pueda escribir.</string>
     <string name="tweaks_download_directory_not_writable">Esa carpeta no existe o no se puede escribir en ella.</string>
     <string name="tweaks_download_directory_save_failed">No se pudo guardar la carpeta de descargas. Inténtalo de nuevo.</string>
-    <string name="tweaks_archive_destination_title">Destino para exportar descargas</string>
-    <string name="tweaks_archive_destination_body">Solo para exportar. Las descargas en curso nunca se guardan en este destino.</string>
-    <string name="tweaks_archive_destination_none">Ningún destino seleccionado</string>
-    <string name="tweaks_archive_destination_selected">Seleccionado: %1$s</string>
-    <string name="tweaks_archive_destination_choose">Elegir destino</string>
+    <string name="tweaks_archive_destination_title">Copiar descargas a una carpeta</string>
+    <string name="tweaks_archive_destination_body">Elige una carpeta y toca Copiar ahora.</string>
+    <string name="tweaks_archive_destination_none">Ninguna carpeta elegida</string>
+    <string name="tweaks_archive_destination_selected">Carpeta: %1$s</string>
+    <string name="tweaks_archive_destination_choose">Elegir carpeta</string>
     <string name="tweaks_archive_destination_clear">Quitar</string>
-    <string name="tweaks_archive_destination_export">Exportar descargas completadas</string>
-    <string name="tweaks_archive_destination_exporting">Exportando…</string>
-    <string name="tweaks_archive_destination_invalid">Ese destino de exportación no se puede usar. Elige uno válido.</string>
-    <string name="tweaks_archive_destination_export_done">Descargas completadas exportadas: %1$d.</string>
-    <string name="tweaks_archive_destination_export_failed">No se pudieron exportar las descargas completadas. Inténtalo de nuevo.</string>
-    <string name="tweaks_archive_destination_no_downloads">No hay descargas completadas para exportar.</string>
+    <string name="tweaks_archive_destination_export">Copiar ahora</string>
+    <string name="tweaks_archive_destination_exporting">Copiando…</string>
+    <string name="tweaks_archive_destination_invalid">Esa carpeta no se puede usar. Elige otra.</string>
+    <string name="tweaks_archive_destination_export_done">Descargas copiadas: %1$d.</string>
+    <string name="tweaks_archive_destination_export_failed">No se pudieron copiar las descargas. Inténtalo de nuevo.</string>
+    <string name="tweaks_archive_destination_no_downloads">No hay descargas completadas para copiar.</string>
 </resources>

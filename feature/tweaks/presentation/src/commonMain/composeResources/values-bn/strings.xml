@@ -12,16 +12,16 @@
     <string name="tweaks_download_directory_invalid">এই ফোল্ডারে ডাউনলোড রাখা যাবে না। এই ডিভাইসের এমন একটি ফোল্ডার বেছে নিন যেখানে ফাইল সংরক্ষণ করা যায়।</string>
     <string name="tweaks_download_directory_not_writable">এই ফোল্ডারটি নেই অথবা এতে ফাইল সংরক্ষণ করা যায় না।</string>
     <string name="tweaks_download_directory_save_failed">ডাউনলোড ফোল্ডার সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।</string>
-    <string name="tweaks_archive_destination_title">আর্কাইভ রপ্তানির গন্তব্য</string>
-    <string name="tweaks_archive_destination_body">শুধু রপ্তানির জন্য। ডাউনলোড চলার সময় ফাইল কখনো এখানে রাখা হয় না।</string>
-    <string name="tweaks_archive_destination_none">কোনো গন্তব্য বেছে নেওয়া হয়নি</string>
-    <string name="tweaks_archive_destination_selected">বেছে নেওয়া: %1$s</string>
-    <string name="tweaks_archive_destination_choose">গন্তব্য বেছে নিন</string>
+    <string name="tweaks_archive_destination_title">ডাউনলোড ফোল্ডারে কপি করুন</string>
+    <string name="tweaks_archive_destination_body">একটি ফোল্ডার বেছে নিন, তারপর “এখনই কপি করুন” চাপুন।</string>
+    <string name="tweaks_archive_destination_none">কোনো ফোল্ডার বেছে নেওয়া হয়নি</string>
+    <string name="tweaks_archive_destination_selected">ফোল্ডার: %1$s</string>
+    <string name="tweaks_archive_destination_choose">ফোল্ডার বেছে নিন</string>
     <string name="tweaks_archive_destination_clear">নির্বাচন সরান</string>
-    <string name="tweaks_archive_destination_export">সম্পন্ন ডাউনলোড রপ্তানি করুন</string>
-    <string name="tweaks_archive_destination_exporting">রপ্তানি হচ্ছে…</string>
-    <string name="tweaks_archive_destination_invalid">আর্কাইভের জন্য এই গন্তব্য ব্যবহার করা যাবে না। একটি বৈধ গন্তব্য বেছে নিন।</string>
-    <string name="tweaks_archive_destination_export_done">%1$dটি সম্পন্ন ডাউনলোড রপ্তানি হয়েছে।</string>
-    <string name="tweaks_archive_destination_export_failed">সম্পন্ন ডাউনলোড রপ্তানি করা যায়নি। আবার চেষ্টা করুন।</string>
-    <string name="tweaks_archive_destination_no_downloads">রপ্তানি করার মতো কোনো সম্পন্ন ডাউনলোড নেই।</string>
+    <string name="tweaks_archive_destination_export">এখনই কপি করুন</string>
+    <string name="tweaks_archive_destination_exporting">কপি হচ্ছে…</string>
+    <string name="tweaks_archive_destination_invalid">এই ফোল্ডার ব্যবহার করা যাবে না। অন্য একটি বেছে নিন।</string>
+    <string name="tweaks_archive_destination_export_done">%1$dটি ডাউনলোড কপি হয়েছে।</string>
+    <string name="tweaks_archive_destination_export_failed">ডাউনলোড কপি করা যায়নি। আবার চেষ্টা করুন।</string>
+    <string name="tweaks_archive_destination_no_downloads">কপি করার মতো কোনো সম্পন্ন ডাউনলোড নেই।</string>
 </resources>

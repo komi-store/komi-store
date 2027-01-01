@@ -1386,7 +1386,7 @@
     <string name="tweaks_storage_download_dir_unavailable">تعذّر الحفظ في %1$s. تُحفظ الأرشيفات في مجلد التنزيلات.</string>
     <string name="tweaks_storage_downloaded_apks_title">ملفات APK المنزَّلة</string>
     <string name="tweaks_storage_empty_size">0 ب</string>
-    <string name="tweaks_archive_export_partial">تم تصدير %1$d من أصل %2$d من التنزيلات. تعذّر نسخ البقية.</string>
+    <string name="tweaks_archive_export_partial">تم نسخ %1$d من أصل %2$d من التنزيلات. تعذّر نسخ البقية.</string>
     <string name="tweaks_storage_using_label">يستخدم: %1$s</string>
     <string name="tweaks_stub_coming_soon_body">هذه الشاشة جزء من التصميم الجديد قيد التطوير. الإعدادات لا تزال تعمل — يجري نقلها إلى هنا من التخطيط القديم.</string>
     <string name="tweaks_stub_coming_soon_title">قادم في تحديث لاحق</string>

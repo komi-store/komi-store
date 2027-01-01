@@ -1309,7 +1309,7 @@
     <string name="tweaks_storage_download_dir_unavailable">%1$s には保存できません。アーカイブはダウンロードフォルダーに保存されます。</string>
     <string name="tweaks_storage_downloaded_apks_title">ダウンロード済み APK</string>
     <string name="tweaks_storage_empty_size">0 B</string>
-    <string name="tweaks_archive_export_partial">%2$d 件中 %1$d 件のダウンロードをエクスポートしました。残りはコピーできませんでした。</string>
+    <string name="tweaks_archive_export_partial">%2$d 件中 %1$d 件のダウンロードをコピーしました。残りはコピーできませんでした。</string>
     <string name="tweaks_storage_using_label">使用中: %1$s</string>
     <string name="tweaks_stub_coming_soon_body">この画面は進行中のリデザインの一部です。設定は引き続き動作します — 旧来のレイアウトからここへ移動している途中です。</string>
     <string name="tweaks_stub_coming_soon_title">今後のアップデートで実装予定</string>

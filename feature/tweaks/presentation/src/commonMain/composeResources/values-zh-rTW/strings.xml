@@ -12,16 +12,16 @@
     <string name="tweaks_download_directory_invalid">該資料夾無法用於下載。請選擇可寫入的本機資料夾。</string>
     <string name="tweaks_download_directory_not_writable">該資料夾不存在或無法寫入。</string>
     <string name="tweaks_download_directory_save_failed">無法儲存下載資料夾設定，請重試。</string>
-    <string name="tweaks_archive_destination_title">下載檔案的匯出位置</string>
-    <string name="tweaks_archive_destination_body">僅供匯出。下載過程中的檔案不會暫存在此位置。</string>
-    <string name="tweaks_archive_destination_none">未選擇位置</string>
-    <string name="tweaks_archive_destination_selected">已選擇：%1$s</string>
-    <string name="tweaks_archive_destination_choose">選擇位置</string>
+    <string name="tweaks_archive_destination_title">將下載檔案複製到資料夾</string>
+    <string name="tweaks_archive_destination_body">選擇資料夾，然後點選「立即複製」。</string>
+    <string name="tweaks_archive_destination_none">未選擇資料夾</string>
+    <string name="tweaks_archive_destination_selected">資料夾：%1$s</string>
+    <string name="tweaks_archive_destination_choose">選擇資料夾</string>
     <string name="tweaks_archive_destination_clear">清除</string>
-    <string name="tweaks_archive_destination_export">匯出已完成的下載</string>
-    <string name="tweaks_archive_destination_exporting">正在匯出…</string>
-    <string name="tweaks_archive_destination_invalid">該匯出位置無法使用。請選擇有效的位置。</string>
-    <string name="tweaks_archive_destination_export_done">已匯出 %1$d 個已完成的下載。</string>
-    <string name="tweaks_archive_destination_export_failed">無法匯出已完成的下載，請重試。</string>
-    <string name="tweaks_archive_destination_no_downloads">沒有可匯出的已完成下載。</string>
+    <string name="tweaks_archive_destination_export">立即複製</string>
+    <string name="tweaks_archive_destination_exporting">正在複製…</string>
+    <string name="tweaks_archive_destination_invalid">無法使用此資料夾，請另選一個。</string>
+    <string name="tweaks_archive_destination_export_done">已複製 %1$d 個下載。</string>
+    <string name="tweaks_archive_destination_export_failed">無法複製下載，請重試。</string>
+    <string name="tweaks_archive_destination_no_downloads">沒有可複製的已完成下載。</string>
 </resources>

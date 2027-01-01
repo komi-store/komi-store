@@ -1359,7 +1359,7 @@
     <string name="tweaks_storage_download_dir_unavailable">%1$s konumuna kaydedilemiyor. Arşivler İndirilenler klasörüne gider.</string>
     <string name="tweaks_storage_downloaded_apks_title">İndirilen APK'lar</string>
     <string name="tweaks_storage_empty_size">0 B</string>
-    <string name="tweaks_archive_export_partial">%2$d indirmenin %1$d tanesi dışa aktarıldı. Diğerleri kopyalanamadı.</string>
+    <string name="tweaks_archive_export_partial">%2$d indirmenin %1$d tanesi kopyalandı. Diğerleri kopyalanamadı.</string>
     <string name="tweaks_storage_using_label">Kullanılıyor: %1$s</string>
     <string name="tweaks_stub_coming_soon_body">Bu ekran sürmekte olan yeniden tasarımın bir parçası. Ayarlar hâlâ çalışıyor — sadece eski düzenden buraya taşınıyor.</string>
     <string name="tweaks_stub_coming_soon_title">Yakında bir sonraki sürümde</string>

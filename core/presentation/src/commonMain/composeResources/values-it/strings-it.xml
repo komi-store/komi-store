@@ -1355,7 +1355,7 @@
     <string name="tweaks_storage_download_dir_unavailable">Impossibile salvare in %1$s. Gli archivi vanno nella cartella Download.</string>
     <string name="tweaks_storage_downloaded_apks_title">APK scaricati</string>
     <string name="tweaks_storage_empty_size">0 B</string>
-    <string name="tweaks_archive_export_partial">Download esportati: %1$d di %2$d. Non è stato possibile copiare gli altri.</string>
+    <string name="tweaks_archive_export_partial">Download copiati: %1$d di %2$d. Non è stato possibile copiare gli altri.</string>
     <string name="tweaks_storage_using_label">In uso: %1$s</string>
     <string name="tweaks_stub_coming_soon_body">Questa schermata fa parte del redesign in corso. Le impostazioni funzionano ancora — vengono solo spostate qui dal vecchio layout.</string>
     <string name="tweaks_stub_coming_soon_title">In arrivo</string>
