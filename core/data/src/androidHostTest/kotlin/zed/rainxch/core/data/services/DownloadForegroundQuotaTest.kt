@@ -128,6 +128,15 @@ class DownloadForegroundQuotaTest {
         serviceController.destroy()
     }
 
+    @Test
+    fun aDownloadKeepsItsServiceWhenNotificationsAreNotAllowed() {
+        shadowOf(context as Application).denyPermissions(Manifest.permission.POST_NOTIFICATIONS)
+
+        DownloadForegroundController(context).ensureRunning(listOf(sampleDownload("com.example.silent")))
+
+        assertNotNull(shadowOf(context as Application).nextStartedService)
+    }
+
     private fun sampleDownload(pkg: String): OrchestratedDownload =
         OrchestratedDownload(
             id = "dl-$pkg",

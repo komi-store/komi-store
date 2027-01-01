@@ -33,7 +33,8 @@ class DownloadForegroundController(
 
     fun ensureRunning(active: List<OrchestratedDownload>) {
         if (degraded) return
-        if (!DownloadNotificationFactory.hasNotificationPermission(context)) return
+        // Android 15 cuts the network of an app that leaves the screen without a foreground service.
+        // The service may run without the notification permission, so a missing permission is no reason to skip it.
         // Moving the service to another download's id makes the platform cancel the card it
         // held, so it stays on the current download until that one ends.
         if (running && active.any { it.packageName == foregroundPackage }) return
