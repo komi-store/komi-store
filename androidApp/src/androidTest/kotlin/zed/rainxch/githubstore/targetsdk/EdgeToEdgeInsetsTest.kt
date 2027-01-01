@@ -24,6 +24,8 @@ class EdgeToEdgeInsetsTest : TargetSdk37TestBase() {
     @Test
     fun contentStaysInsideTheReportedSystemBars() {
         rule.waitForTag(KomiTestTags.SCREEN_EXPLORE)
+        switchToManga()
+        rule.waitForTag(KomiTestTags.TOP_BAR_CONTENT)
         rule.waitForIdle()
 
         val decor = rule.activity.window.decorView

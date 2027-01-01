@@ -24,6 +24,8 @@ class PredictiveBackTest : TargetSdk37TestBase() {
     @Test
     fun systemBackPopsTheNavStackInsteadOfFinishingTheApp() {
         rule.waitForTag(KomiTestTags.SCREEN_EXPLORE)
+        switchToManga()
+        rule.waitForTag(KomiTestTags.navItem("AppsScreen"))
         rule.waitForIdle()
         rule.dismissBlockingOverlays()
 
